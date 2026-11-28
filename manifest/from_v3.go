@@ -143,6 +143,7 @@ func FromV3(m *v3.Manifest) Manifest {
 	// dynamic.ParseIsolation both treat as the "shared" default.
 	if m.Tenancy != nil {
 		out.TenantIsolation = m.Tenancy.Isolation
+		out.SharedDatasets = m.Tenancy.SharedDatasets
 	}
 
 	// Frontend federation block. v3.Frontend mirrors FrontendSpec 1:1, so the
@@ -547,6 +548,7 @@ func mapModels(in []v3.Model) []ModelDefinition {
 			Label:     m.Label,
 			Extends:   m.Extends,
 			Scope:     string(m.Scope),
+			TranslationFields: m.TranslationFields,
 		}
 		// An extension table carries the tenancy column implicitly (Validate
 		// forbids declaring it), so it is org-scoped like its target.

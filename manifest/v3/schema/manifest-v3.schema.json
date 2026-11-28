@@ -1006,6 +1006,20 @@
       "additionalProperties": false,
       "description": "Per-tenant data isolation strategy. Defaults to shared+RLS.",
       "properties": {
+        "shared_datasets": {
+          "type": "array",
+          "description": "Versioned units of model data eligible for explicit sharing. Installation and credentials remain separate from dataset ownership.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "version", "models"],
+            "properties": {
+              "key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+              "version": {"type": "integer", "minimum": 1},
+              "models": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+            }
+          }
+        },
         "isolation": {
           "type": "string",
           "enum": [
@@ -1176,6 +1190,11 @@
           "type": "string",
           "enum": ["merchant", "market", "shared", "group"],
           "description": "Organizational boundary this model lives behind (RFC 0006): 'merchant' = belongs to one merchant via its branch; 'market' = shared master visible per its 'markets' jsonb column (required); 'shared' = organization-wide master; 'group' = group view only. Omit = undeclared."
+        },
+        "translation_fields": {
+          "description": "Source text fields translatable by locale in the model's translations JSONB column.",
+          "type": "array", "uniqueItems": true,
+          "items": {"type":"string", "pattern":"^[a-z][a-z0-9_]*$"}
         },
         "attribute_classes": {
           "type": "array",

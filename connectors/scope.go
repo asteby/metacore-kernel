@@ -92,6 +92,9 @@ func (r *Resolver) GetScoped(ctx context.Context, orgID uuid.UUID, connectorKey 
 	if r == nil || r.store == nil {
 		return nil, ErrNoStore
 	}
+	if tenant, strict := branchTenantFrom(ctx); strict {
+		return r.getForBranch(ctx, orgID, connectorKey, tenant, scope)
+	}
 	ss, ok := r.store.(ScopedStore)
 	if scope.IsZero() || !ok {
 		return r.Get(ctx, orgID, connectorKey)

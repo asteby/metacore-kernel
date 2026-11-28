@@ -97,6 +97,8 @@ type Manifest struct {
 	// Empty value is treated as "shared" for backwards compatibility.
 	TenantIsolation string `json:"tenant_isolation,omitempty"`
 
+	SharedDatasets []v3.SharedDataset `json:"shared_datasets,omitempty"`
+
 	Navigation []NavGroup             `json:"navigation,omitempty"`
 	Extensions []ModelExtension       `json:"extensions,omitempty"`
 	Settings   []SettingDef           `json:"settings,omitempty"`
@@ -1358,6 +1360,7 @@ type ModelDefinition struct {
 	// Scope carries v3 Model.scope (merchant | market | shared | group): the organizational boundary the model lives behind
 	// (RFC 0006). Empty = undeclared. The host's data scope reads it; the kernel only validated it.
 	Scope      string      `json:"scope,omitempty"`
+	TranslationFields []string `json:"translation_fields,omitempty"`
 	OrgScoped  bool        `json:"org_scoped,omitempty"`
 	SoftDelete bool        `json:"soft_delete,omitempty"`
 	Columns    []ColumnDef `json:"columns"`

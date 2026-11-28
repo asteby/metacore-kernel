@@ -63,6 +63,9 @@ func (r *Resolver) Get(ctx context.Context, orgID uuid.UUID, connectorKey string
 	if r == nil || r.store == nil {
 		return nil, ErrNoStore
 	}
+	if tenant, ok := branchTenantFrom(ctx); ok {
+		return r.getForBranch(ctx, orgID, connectorKey, tenant, ScopeFrom(ctx))
+	}
 	creds, ok, err := r.store.Get(ctx, orgID, connectorKey)
 	if err != nil {
 		return nil, fmt.Errorf("connectors: store get %q: %w", connectorKey, err)

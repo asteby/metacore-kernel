@@ -763,6 +763,15 @@ type Requirement struct {
 type Tenancy struct {
 	Isolation string `json:"isolation,omitempty"`  // "shared" (default) | "schema" | "database"
 	RLSColumn string `json:"rls_column,omitempty"` // default "organization_id"
+	// SharedDatasets lists model groups the host may explicitly bind to a shared owner.
+	// A declaration grants no access. Tenants retain local ownership by default.
+	SharedDatasets []SharedDataset `json:"shared_datasets,omitempty"`
+}
+
+type SharedDataset struct {
+	Key     string   `json:"key"`
+	Version int      `json:"version"`
+	Models  []string `json:"models"`
 }
 
 // Capability is a single scoped permission grant.
@@ -807,6 +816,8 @@ type Model struct {
 	// branch), market (shared master, visible per its markets column), shared (organization-wide master) or group (group view only).
 	// Empty = undeclared (nothing changes). The kernel only validates coherence (see ScopeKind); the host enforces it.
 	Scope ScopeKind `json:"scope,omitempty"`
+	// TranslationFields lists editable source columns with alternate locales in translations JSONB.
+	TranslationFields []string `json:"translation_fields,omitempty"`
 
 	// SearchKeys declares normalized search keys composed from this model's
 	// columns, e.g. a tire size "{section_width_mm}/{aspect_ratio}R{rim_diameter_in}".
