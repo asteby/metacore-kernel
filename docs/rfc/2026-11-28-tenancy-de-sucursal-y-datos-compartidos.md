@@ -52,7 +52,7 @@ Revisado en Kernel b140dd7, Ops 10bb9d66, SDK 84c877d7, addons dfbfe0c7. En addo
 | Entidad lógica | Identidad estable e invariantes |
 | --- | --- |
 | Tenant de sucursal | (organización, sucursal). El modo de despliegue tiene vida independiente del perfil de datos. Una sucursal inactiva no es un destino válido para nuevas ventas. |
-| Instalación lógica | (organización, sucursal, addon). Requiere artefacto compatible. Instalar, desactivar, actualizar y restaurar respetan este límite. Desinstalar de una sucursal conserva los artefactos y datos que aún usan otras. |
+| Instalación lógica | (organización, sucursal, addon). Registra su activación explícita o como dependencia. Solo las activaciones explícitas habilitan módulos en el menú de la sucursal. Requiere artefacto compatible. Instalar, desactivar, actualizar y restaurar respetan este límite. Desinstalar de una sucursal conserva los artefactos y datos que aún usan otras. |
 | Contrato de addon completo | (addon, versión de compartición, artefacto instalado). El manifiesto declara el contrato y el host comprueba la cobertura de todos los modelos y las rutas aplicables. Una sección dinámica consulta al mismo dueño que la ficha principal. |
 | Espacio de datos | (organización, addon, versión contractual, grupo). Todos los modelos propios del addon resuelven ese único espacio. El grupo puede seguir activo tras la salida de su fundador. |
 | Membresía del addon | (organización, sucursal, addon) enlaza con un solo grupo. El permiso de edición de la membresía se combina con los permisos de la persona sobre la acción y el modelo. La instalación, las cuentas y los secretos pertenecen a la sucursal. |
@@ -102,6 +102,10 @@ La elección de dueño y la escritura requieren la misma instantánea de autoriz
 ## 6. Contrato comercial y experiencia del operador
 
 **Crear sucursal.** El mismo DynamicRecord muestra Nombre, Código y la política de datos. Individual oculta el selector. Compartir datos muestra los componentes de búsqueda, checkbox, paginación y logo que usan los addons de Ops. Los checks se conservan al filtrar y cambiar de página. Cada addon marcado solicita un único grupo y permiso que aplica a todas sus subsecciones. Un módulo con cobertura incompleta aparece como Solo individual.
+
+**Consultar la sucursal.** La barra lateral y Addons instalados muestran el inventario explícito que el servidor autoriza para esa sucursal. Si el administrador marcó un solo addon, el menú contiene ese único módulo. Si eligió Individual, comienza vacío. El servidor registra por separado las dependencias internas. El menú de Todas las sucursales mantiene la administración de la organización según los permisos del usuario.
+
+Un administrador autorizado puede inspeccionar el inventario desde el alta en estado pendiente de verificación. La consulta administrativa valida la organización, la sucursal de destino y los permisos de quien la solicita. Las secciones aparecen en el menú con enlaces desactivados hasta la activación operativa. Los datos del negocio conservan sus controles de acceso durante todo el proceso.
 
 **Crear registro.** Desde Todas las sucursales, la primera elección es Sucursal. Con destino activo, mostrar su nombre al abrir. Después de elegir, cargar addon, permisos, esquema, moneda, idiomas y referencias de ese destino. Mantenerlo visible al editar y al guardar. Una ficha compartida indica los destinatarios autorizados afectados. Un usuario de solo lectura puede usar el artículo en POS si está autorizado a venderlo. Cambiar la sucursal con un borrador requiere descartar o reiniciar la parte dependiente y cancelar respuestas tardías del destino anterior.
 
