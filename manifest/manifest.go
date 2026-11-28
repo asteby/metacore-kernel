@@ -97,6 +97,9 @@ type Manifest struct {
 	// Empty value is treated as "shared" for backwards compatibility.
 	TenantIsolation string `json:"tenant_isolation,omitempty"`
 
+	SharedDatasets []v3.SharedDataset `json:"shared_datasets,omitempty"`
+	AddonSharing   *v3.AddonSharing   `json:"addon_sharing,omitempty"`
+
 	Navigation []NavGroup             `json:"navigation,omitempty"`
 	Extensions []ModelExtension       `json:"extensions,omitempty"`
 	Settings   []SettingDef           `json:"settings,omitempty"`
@@ -188,12 +191,12 @@ type Manifest struct {
 	// the root v3 blocks of the same names, carried verbatim so the legacy
 	// validator and hosts apply the same role rules (v3.CheckRoles). All
 	// optional: empty for an addon that declares none.
-	Role         string          `json:"role,omitempty"`
-	Deprecated   *v3.Deprecation `json:"deprecated,omitempty"`
-	Contracts    []v3.Contract   `json:"contracts,omitempty"`
-	Implements   []v3.Implements `json:"implements,omitempty"`
+	Role         string           `json:"role,omitempty"`
+	Deprecated   *v3.Deprecation  `json:"deprecated,omitempty"`
+	Contracts    []v3.Contract    `json:"contracts,omitempty"`
+	Implements   []v3.Implements  `json:"implements,omitempty"`
 	ExtendsAddon *v3.ExtendsAddon `json:"extends_addon,omitempty"`
-	Replaces     []string        `json:"replaces,omitempty"`
+	Replaces     []string         `json:"replaces,omitempty"`
 
 	// Connectors / Schedules / Webhooks are the host projection of the v3
 	// pipeline-runtime primitives (see manifest/v3.Connector/Schedule/
@@ -909,24 +912,24 @@ type OptionCondition struct {
 // user message can trigger them. The endpoint receives an HMAC-signed
 // webhook produced by kernel/security.WebhookDispatcher.
 type ToolDef struct {
-	ID               string           `json:"id"` // unique within the addon
-	Name             string           `json:"name"`
-	Description      string           `json:"description"`        // shown to the LLM — be specific
-	Category         string           `json:"category,omitempty"` // communication | query | action | integration
-	InputSchema      []ToolInputParam `json:"input_schema,omitempty"`
+	ID          string           `json:"id"` // unique within the addon
+	Name        string           `json:"name"`
+	Description string           `json:"description"`        // shown to the LLM — be specific
+	Category    string           `json:"category,omitempty"` // communication | query | action | integration
+	InputSchema []ToolInputParam `json:"input_schema,omitempty"`
 	// Schema is the v3 tool input_schema as declared (full JSON Schema: enum,
 	// items, nested objects), which InputSchema above flattens lossily. Hosts
 	// hand it to the LLM as-is (agent.ToolDefinition.Schema).
-	Schema map[string]any `json:"schema,omitempty"`
-	TriggerKeywords  []string         `json:"trigger_keywords,omitempty"`
-	TriggerIntents   []string         `json:"trigger_intents,omitempty"`
-	Endpoint         string           `json:"endpoint"`                     // relative or absolute URL
-	Method           string           `json:"method,omitempty"`             // defaults to POST
-	AutoCreateRecord string           `json:"auto_create_record,omitempty"` // host-specific record type
-	Settings         map[string]any   `json:"settings,omitempty"`
-	Timeout          int              `json:"timeout,omitempty"` // seconds
-	CacheTTL         int              `json:"cache_ttl,omitempty"`
-	Priority         int              `json:"priority,omitempty"`
+	Schema           map[string]any `json:"schema,omitempty"`
+	TriggerKeywords  []string       `json:"trigger_keywords,omitempty"`
+	TriggerIntents   []string       `json:"trigger_intents,omitempty"`
+	Endpoint         string         `json:"endpoint"`                     // relative or absolute URL
+	Method           string         `json:"method,omitempty"`             // defaults to POST
+	AutoCreateRecord string         `json:"auto_create_record,omitempty"` // host-specific record type
+	Settings         map[string]any `json:"settings,omitempty"`
+	Timeout          int            `json:"timeout,omitempty"` // seconds
+	CacheTTL         int            `json:"cache_ttl,omitempty"`
+	Priority         int            `json:"priority,omitempty"`
 	// Trigger is the v3 → legacy projection of the tool's handler when it is
 	// wasm/connector/native (mirrors ActionDef.Trigger). Nil for a plain
 	// webhook tool (Endpoint/Method above already cover that case). A native
@@ -1357,10 +1360,11 @@ type ModelDefinition struct {
 	Extends string   `json:"extends,omitempty"`
 	// Scope carries v3 Model.scope (merchant | market | shared | group): the organizational boundary the model lives behind
 	// (RFC 0006). Empty = undeclared. The host's data scope reads it; the kernel only validated it.
-	Scope      string      `json:"scope,omitempty"`
-	OrgScoped  bool        `json:"org_scoped,omitempty"`
-	SoftDelete bool        `json:"soft_delete,omitempty"`
-	Columns    []ColumnDef `json:"columns"`
+	Scope             string      `json:"scope,omitempty"`
+	TranslationFields []string    `json:"translation_fields,omitempty"`
+	OrgScoped         bool        `json:"org_scoped,omitempty"`
+	SoftDelete        bool        `json:"soft_delete,omitempty"`
+	Columns           []ColumnDef `json:"columns"`
 	// DisplayColumns are the kernel-managed columns (id, created_at, updated_at)
 	// the manifest opted into showing in the list table (v3 Column.show_in_table). They
 	// are NOT part of Columns, so DDL, validation and forms never see them; only

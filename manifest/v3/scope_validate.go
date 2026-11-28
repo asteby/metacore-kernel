@@ -46,6 +46,20 @@ const marketsColumnName = "markets"
 func validateScope(m *Manifest) []string {
 	var errs []string
 	for mi, mod := range m.Models {
+		if len(mod.TranslationFields) > 0 {
+			types := make(map[string]string, len(mod.Columns))
+			for _, col := range mod.Columns {
+				types[col.Name] = col.Type
+			}
+			if types["translations"] != "jsonb" {
+				errs = append(errs, fmt.Sprintf("model %q: translation_fields requires a translations jsonb column", mod.Key))
+			}
+			for _, name := range mod.TranslationFields {
+				if types[name] != "text" && types[name] != "varchar" {
+					errs = append(errs, fmt.Sprintf("model %q: translation field %q must be a text column", mod.Key, name))
+				}
+			}
+		}
 		if mod.Scope == "" {
 			continue
 		}

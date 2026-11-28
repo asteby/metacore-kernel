@@ -1989,6 +1989,7 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 	errs = append(errs, validateAttributeClasses(&m)...)
 	// Declared organizational scope (scope_validate.go, RFC 0006).
 	errs = append(errs, validateScope(&m)...)
+	errs = append(errs, validateSharedDatasets(&m)...)
 
 	modelByKey := make(map[string]Model, len(m.Models))
 	for _, mod := range m.Models {
