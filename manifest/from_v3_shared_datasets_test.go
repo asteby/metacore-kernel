@@ -14,3 +14,10 @@ func TestFromV3SharedDatasets(t *testing.T) {
 		t.Fatalf("projected datasets = %v, want %v", m.SharedDatasets, sets)
 	}
 }
+
+func TestFromV3WholeAddonSharing(t *testing.T) {
+	m := FromV3(&v3.Manifest{Tenancy: &v3.Tenancy{AddonSharing: &v3.AddonSharing{Version: 2}}})
+	if m.AddonSharing == nil || m.AddonSharing.Version != 2 || len(m.SharedDatasets) != 0 {
+		t.Fatalf("unexpected addon sharing projection: %+v", m.AddonSharing)
+	}
+}

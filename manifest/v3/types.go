@@ -766,6 +766,12 @@ type Tenancy struct {
 	// SharedDatasets lists model groups the host may explicitly bind to a shared owner.
 	// A declaration grants no access. Tenants retain local ownership by default.
 	SharedDatasets []SharedDataset `json:"shared_datasets,omitempty"`
+	// AddonSharing binds every model the addon owns to one branch data owner.
+	AddonSharing *AddonSharing `json:"addon_sharing,omitempty"`
+}
+
+type AddonSharing struct {
+	Version int `json:"version"`
 }
 
 type SharedDataset struct {

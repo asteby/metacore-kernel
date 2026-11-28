@@ -144,6 +144,7 @@ func FromV3(m *v3.Manifest) Manifest {
 	if m.Tenancy != nil {
 		out.TenantIsolation = m.Tenancy.Isolation
 		out.SharedDatasets = m.Tenancy.SharedDatasets
+		out.AddonSharing = m.Tenancy.AddonSharing
 	}
 
 	// Frontend federation block. v3.Frontend mirrors FrontendSpec 1:1, so the
@@ -543,11 +544,11 @@ func mapModels(in []v3.Model) []ModelDefinition {
 	out := make([]ModelDefinition, 0, len(in))
 	for _, m := range in {
 		def := ModelDefinition{
-			TableName: m.Table,
-			ModelKey:  m.Key,
-			Label:     m.Label,
-			Extends:   m.Extends,
-			Scope:     string(m.Scope),
+			TableName:         m.Table,
+			ModelKey:          m.Key,
+			Label:             m.Label,
+			Extends:           m.Extends,
+			Scope:             string(m.Scope),
 			TranslationFields: m.TranslationFields,
 		}
 		// An extension table carries the tenancy column implicitly (Validate

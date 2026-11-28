@@ -2,6 +2,37 @@ package v3
 
 import "testing"
 
+func TestWholeAddonSharing(t *testing.T) {
+	owner := map[string]any{"name": "data_owner_id", "type": "uuid", "readonly": true, "protected": true}
+	m := aliasManifest(scopeModel("", owner))
+	m["tenancy"] = map[string]any{"addon_sharing": map[string]any{"version": 1}}
+	if err := Validate(mustJSON(t, m)); err != nil {
+		t.Fatal(err)
+	}
+	invalid := scopeModel("")
+	invalid["key"], invalid["table"] = "Variant", "variants"
+	m["models"] = []any{scopeModel("", owner), invalid}
+	if err := Validate(mustJSON(t, m)); err == nil {
+		t.Fatal("accepted child without protected ownership")
+	}
+	m["models"] = []any{scopeModel("", owner)}
+	delete(owner, "protected")
+	if err := Validate(mustJSON(t, m)); err == nil {
+		t.Fatal("accepted writable owner")
+	}
+	owner["protected"] = true
+	for _, spec := range []map[string]any{{"version": 0}, {"version": 1, "models": []string{"Product"}}} {
+		m["tenancy"] = map[string]any{"addon_sharing": spec}
+		if err := Validate(mustJSON(t, m)); err == nil {
+			t.Fatalf("accepted %v", spec)
+		}
+	}
+	m["tenancy"] = map[string]any{"addon_sharing": map[string]any{"version": 1}, "shared_datasets": []any{map[string]any{"key": "subset", "version": 1, "models": []string{"Product"}}}}
+	if err := Validate(mustJSON(t, m)); err == nil {
+		t.Fatal("accepted competing data owners")
+	}
+}
+
 func TestSharedDatasets(t *testing.T) {
 	model := scopeModel("", map[string]any{"name": "data_owner_id", "type": "uuid", "readonly": true})
 	dataset := map[string]any{"key": "catalog", "version": 1, "models": []string{"Product"}}

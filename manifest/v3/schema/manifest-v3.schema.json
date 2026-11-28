@@ -1006,6 +1006,13 @@
       "additionalProperties": false,
       "description": "Per-tenant data isolation strategy. Defaults to shared+RLS.",
       "properties": {
+        "addon_sharing": {
+          "type": "object",
+          "description": "Declares a versioned ownership contract for all models of this addon together. Requires host support for every access path.",
+          "required": ["version"],
+          "additionalProperties": false,
+          "properties": {"version": {"type": "integer", "minimum": 1}}
+        },
         "shared_datasets": {
           "type": "array",
           "description": "Versioned units of model data eligible for explicit sharing. Installation and credentials remain separate from dataset ownership.",
