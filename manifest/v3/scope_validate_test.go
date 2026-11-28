@@ -66,3 +66,27 @@ func TestScopeKind_Valid(t *testing.T) {
 		t.Error("el vacío y las mayúsculas no son valores declarables")
 	}
 }
+
+// El silencio separa: un modelo sin `scope` se trata como merchant, no como
+// compartido (God's Nutrition, 28-nov-2026).
+func TestEffectiveScopeDefaultsToMerchant(t *testing.T) {
+	cases := []struct {
+		declared ScopeKind
+		want     ScopeKind
+	}{
+		{"", ScopeMerchant},
+		{ScopeMerchant, ScopeMerchant},
+		{ScopeMarket, ScopeMarket},
+		{ScopeShared, ScopeShared},
+		{ScopeGroup, ScopeGroup},
+	}
+	for _, c := range cases {
+		if got := c.declared.Effective(); got != c.want {
+			t.Fatalf("Effective(%q) = %q, quería %q", c.declared, got, c.want)
+		}
+	}
+	m := Model{Scope: ""}
+	if got := m.EffectiveScope(); got != ScopeMerchant {
+		t.Fatalf("Model.EffectiveScope() = %q, quería merchant", got)
+	}
+}

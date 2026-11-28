@@ -12,8 +12,9 @@ import "fmt"
 //	shared    maestro global de la organización, visible desde cualquier comercio.       clientes, categorías, marcas
 //	group     solo para la vista de grupo (consolidados, configuración de comercios).
 //
-// Vacío = sin declarar (compatibilidad: nada cambia). El kernel solo valida la coherencia; QUIEN la hace cumplir es el host
-// (Ops: DataScope) y su prueba de aislamiento.
+// Vacío = sin declarar: el kernel lo trata como merchant (ScopeKind.Effective). El silencio separa; compartir se declara.
+// El kernel aplica el alcance en todas sus rutas (el de mercado lo compone siempre, dynamic.New); el host solo aporta el
+// contexto de la llamada — organización, sucursal activa y mercado — y no filtra por su cuenta.
 
 // ScopeKind es el valor de Model.scope.
 type ScopeKind string
@@ -29,6 +30,25 @@ const (
 var ScopeKinds = []ScopeKind{ScopeMerchant, ScopeMarket, ScopeShared, ScopeGroup}
 
 // Valid reporta si k es un valor declarable (el vacío no lo es: «sin declarar» se representa con "").
+
+// Effective es el alcance que el kernel aplica DE VERDAD: el declarado o, en su
+// silencio, merchant.
+//
+// El silencio NO significa «compartido»: una fila de un modelo sin declarar
+// pertenece a la sucursal que la creó, igual que una de `merchant`. Si el
+// silencio significara «visible en todas», un addon que olvidara declarar
+// filtraría el catálogo de una sucursal a otra del mismo mercado — el caso de
+// God's Nutrition (28-nov-2026): todo se mezclaba porque nadie había dicho
+// nada. Separa por defecto; compartir se declara (`shared`, `market`, `group`).
+func (k ScopeKind) Effective() ScopeKind {
+	if k == "" {
+		return ScopeMerchant
+	}
+	return k
+}
+
+// EffectiveScope es el alcance efectivo del modelo (ver ScopeKind.Effective).
+func (m Model) EffectiveScope() ScopeKind { return m.Scope.Effective() }
 func (k ScopeKind) Valid() bool {
 	for _, v := range ScopeKinds {
 		if k == v {

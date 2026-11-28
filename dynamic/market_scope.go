@@ -18,6 +18,9 @@ import (
 // WithMarket (ya existente); MarketScoper (o ApplyMarketScope en consultas escritas a mano) aplica la regla igual en listas, agregados, opciones,
 // búsqueda, facetas y tablero, de modo que nadie filtra por mercado por su cuenta.
 //
+// Desde 2026-11-28 el motor ENVUELVE SIEMPRE el scoper del host con MarketScoper (dynamic.New) y estampa el mercado de la llamada
+// en el alta (stampMarketOnCreate): era opt-in y ningún host lo pidió, así que el alcance «se declaraba y no se aplicaba».
+//
 // Reglas (no cambian por host):
 //   - sin mercado en la llamada: sin filtro (nada cambia para quien no usa mercados);
 //   - tabla sin columna `markets` jsonb: sin filtro;
@@ -96,6 +99,46 @@ func ApplyMarketAccessScope(db *gorm.DB, table string, markets []string) *gorm.D
 		return db
 	}
 	return applyMarketAccessPredicate(db, table, normalizeMarkets(markets))
+}
+
+// stampMarketOnCreate escribe el mercado de la llamada en `markets` cuando la
+// tabla lo declara (jsonb) y el alta no trae ninguno. Es la mitad de escritura
+// de la regla: sin ella, cada fila nueva nacería «de todos los mercados» y el
+// aislamiento dependería de que cada host se acuerde de estampar (el mismo
+// olvido que dejó el catálogo cruzado en God's Nutrition). Un `markets` que el
+// usuario eligió (varios mercados) se respeta tal cual.
+func (s *Service) stampMarketOnCreate(ctx context.Context, table string, input map[string]any) {
+	market := NormalizeMarket(MarketFromContext(ctx))
+	if market == "" || table == "" || input == nil {
+		return
+	}
+	if v, ok := input[MarketsColumn]; ok && !emptyMarketsValue(v) {
+		return
+	}
+	if ColumnDataType(s.db.WithContext(ctx), table, MarketsColumn) != "jsonb" {
+		return
+	}
+	input[MarketsColumn] = []string{market}
+}
+
+// emptyMarketsValue reports whether v carries no market codes (nil, empty
+// slice, empty string or the jsonb literals `[]` / `null`).
+func emptyMarketsValue(v any) bool {
+	switch val := v.(type) {
+	case nil:
+		return true
+	case []string:
+		return len(val) == 0
+	case []any:
+		return len(val) == 0
+	case string:
+		s := strings.TrimSpace(val)
+		return s == "" || s == "[]" || s == "null"
+	case []byte:
+		s := strings.TrimSpace(string(val))
+		return s == "" || s == "[]" || s == "null"
+	}
+	return false
 }
 
 func applyMarketAccessPredicate(db *gorm.DB, table string, markets []string) *gorm.DB {
