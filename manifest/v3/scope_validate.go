@@ -41,6 +41,9 @@ func (k ScopeKind) Valid() bool {
 // marketsColumnName es la columna convencional que el host usa para filtrar por mercado (dynamic.MarketsColumn).
 const marketsColumnName = "markets"
 
+// branchColumnName es la columna por la que el host filtra la visibilidad de una sucursal (dynamic.
+const branchColumnName = "branch_id"
+
 // validateScope comprueba la coherencia de Model.scope: valor conocido y, para `market`, la columna `markets` jsonb que el filtro
 // necesita (sin ella el modelo declararía un alcance que nadie puede hacer cumplir).
 func validateScope(m *Manifest) []string {
@@ -66,6 +69,24 @@ func validateScope(m *Manifest) []string {
 		where := fmt.Sprintf("models[%d] (%s).scope", mi, mod.Key)
 		if !mod.Scope.Valid() {
 			errs = append(errs, fmt.Sprintf("%s %q must be one of merchant, market, shared, group", where, mod.Scope))
+			continue
+		}
+		if mod.Scope == ScopeMerchant {
+			// merchant sin branch_id es letra muerta: el host filtra por esa columna y, sin ella,
+			// el modelo declarese «de una sucursal» pero se ve en todas (gods, 28-nov-2026).
+			var found bool
+			for _, c := range mod.Columns {
+				if c.Name == branchColumnName {
+					found = true
+					if c.Type != "uuid" {
+						errs = append(errs, fmt.Sprintf("%s \"merchant\": column %q must be uuid, got %q", where, branchColumnName, c.Type))
+					}
+					break
+				}
+			}
+			if !found {
+				errs = append(errs, fmt.Sprintf("%s \"merchant\" needs a %q column (uuid): without it the host cannot filter by branch", where, branchColumnName))
+			}
 			continue
 		}
 		if mod.Scope != ScopeMarket {

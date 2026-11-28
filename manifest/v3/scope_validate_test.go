@@ -27,7 +27,7 @@ func TestModelScope_Validation(t *testing.T) {
 		model map[string]interface{}
 	}{
 		{"sin declarar (compatibilidad)", scopeModel("")},
-		{"merchant", scopeModel("merchant")},
+		{"merchant con branch_id uuid", scopeModel("merchant", map[string]interface{}{"name": "branch_id", "type": "uuid"})},
 		{"shared", scopeModel("shared")},
 		{"group", scopeModel("group")},
 		{"market con su columna markets jsonb", scopeModel("market", markets)},
@@ -42,9 +42,11 @@ func TestModelScope_Validation(t *testing.T) {
 		model map[string]interface{}
 		want  string
 	}{
-		"valor desconocido":                  {scopeModel("region"), "must be one of"},
-		"market sin columna markets":         {scopeModel("market"), `needs a "markets" column`},
-		"market con markets que no es jsonb": {scopeModel("market", map[string]interface{}{"name": "markets", "type": "text"}), `must be jsonb`},
+		"valor desconocido":                     {scopeModel("region"), "must be one of"},
+		"merchant sin branch_id":                {scopeModel("merchant"), `needs a "branch_id" column`},
+		"merchant con branch_id que no es uuid": {scopeModel("merchant", map[string]interface{}{"name": "branch_id", "type": "text"}), `must be uuid`},
+		"market sin columna markets":            {scopeModel("market"), `needs a "markets" column`},
+		"market con markets que no es jsonb":    {scopeModel("market", map[string]interface{}{"name": "markets", "type": "text"}), `must be jsonb`},
 	}
 	for name, c := range cases {
 		err := Validate(mustJSON(t, aliasManifest(c.model)))
