@@ -69,6 +69,34 @@ func (f MarketResolverFunc) ResolveMarket(ctx context.Context, orgID uuid.UUID, 
 	return f(ctx, orgID, domain)
 }
 
+// BranchResolver maps a request to one branch of its organization. host is
+// the request domain (lowercase, may be ""); selector is the destination
+// selector the host chose to send (a header value, a path prefix such as
+// "us"): the kernel does not interpret it, it only forwards it. The host
+// implements it over its own domain/destination registry.
+//
+// Contract:
+//   - a found, active branch: return it with a nil error;
+//   - no branch applies and no selector was sent (selector == ""): return the
+//     zero Branch and a nil error; the request runs at organization level;
+//   - unknown destination: return ErrDestinationUnknown (404); not active:
+//     ErrDestinationInactive (409). Wrap them freely, errors.Is is kept;
+//   - any other error answers 500; it is never swallowed.
+//
+// A zero Branch with a nil error while a selector was sent is treated as
+// ErrDestinationUnknown: an explicit destination never falls back to another.
+type BranchResolver interface {
+	ResolveBranch(ctx context.Context, orgID uuid.UUID, host, selector string) (Branch, error)
+}
+
+// BranchResolverFunc adapts a function to BranchResolver.
+type BranchResolverFunc func(ctx context.Context, orgID uuid.UUID, host, selector string) (Branch, error)
+
+// ResolveBranch implements BranchResolver.
+func (f BranchResolverFunc) ResolveBranch(ctx context.Context, orgID uuid.UUID, host, selector string) (Branch, error) {
+	return f(ctx, orgID, host, selector)
+}
+
 // Inbound is a transport-neutral HTTP request handed to Gateway.Handle.
 type Inbound struct {
 	// Method is the HTTP method.
@@ -86,6 +114,10 @@ type Inbound struct {
 	// stripped). Used only when Principal.OrgID is uuid.Nil and a
 	// DomainResolver is configured.
 	Domain string
+	// Destination is the opaque destination selector (a header value or a
+	// path prefix the host extracted). The kernel never interprets it: it is
+	// handed to the BranchResolver. "" = none.
+	Destination string
 	// Principal is the caller, already resolved by the host.
 	Principal Principal
 }
@@ -101,6 +133,7 @@ type Gateway struct {
 	reqHeaders map[string]struct{}
 	domains    DomainResolver
 	markets    MarketResolver
+	branches   BranchResolver
 	log        *slog.Logger
 }
 
@@ -137,6 +170,15 @@ func WithDomainResolver(d DomainResolver) Option {
 // carries a market (a token bound to one) is never re-scoped by the domain.
 func WithMarketResolver(m MarketResolver) Option {
 	return func(g *Gateway) { g.markets = m }
+}
+
+// WithBranchResolver lets Handle fill a missing Principal.Branch from
+// Inbound.Domain and Inbound.Destination once the organization is known. A
+// principal that already carries a branch (a token bound to one) is never
+// re-scoped. An unknown or inactive destination fails the request (404/409)
+// and never falls back to another branch. Without it nothing changes.
+func WithBranchResolver(b BranchResolver) Option {
+	return func(g *Gateway) { g.branches = b }
 }
 
 // WithRequestHeaders adds request headers (case-insensitive) to the
@@ -231,6 +273,14 @@ func (g *Gateway) Handle(ctx context.Context, in Inbound) (Response, error) {
 			in.Principal = p
 		}
 	}
+	if p.Branch.IsZero() && g.branches != nil {
+		branch, err := g.resolveBranch(ctx, p.OrgID, in.Domain, in.Destination)
+		if err != nil {
+			return Response{}, err
+		}
+		p.Branch = branch
+		in.Principal = p
+	}
 	if g.enabled != nil {
 		on, err := g.enabled(ctx, p.OrgID, route.Addon)
 		if err != nil {
@@ -272,6 +322,30 @@ func (g *Gateway) resolveDomain(ctx context.Context, domain string) (uuid.UUID, 
 		return uuid.Nil, fmt.Errorf("%w: domain %q", ErrOrgUnresolved, domain)
 	}
 	return org, nil
+}
+
+// resolveBranch asks the BranchResolver for the request's branch. Typed
+// destination errors pass through; others answer 500; an unresolved explicit
+// selector is ErrDestinationUnknown (no silent fallback).
+func (g *Gateway) resolveBranch(ctx context.Context, org uuid.UUID, domain, selector string) (Branch, error) {
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	selector = strings.TrimSpace(selector)
+	if domain == "" && selector == "" {
+		return Branch{}, nil
+	}
+	b, err := g.branches.ResolveBranch(ctx, org, domain, selector)
+	if err != nil {
+		var typed *Error
+		if errors.As(err, &typed) {
+			return Branch{}, err
+		}
+		return Branch{}, fmt.Errorf("apiroute: branch of domain %q destination %q: %w", domain, selector, err)
+	}
+	b.Code = strings.TrimSpace(b.Code)
+	if b.IsZero() && selector != "" {
+		return Branch{}, fmt.Errorf("%w: destination %q", ErrDestinationUnknown, selector)
+	}
+	return b, nil
 }
 
 // authorize enforces the route's principal kind and scopes. "token" routes
@@ -328,6 +402,11 @@ func (g *Gateway) buildRequest(route Route, params map[string]string, in Inbound
 	if p.UserID != uuid.Nil {
 		auth.UserID = p.UserID.String()
 	}
+	var branch *Branch
+	if !p.Branch.IsZero() {
+		b := p.Branch
+		branch = &b
+	}
 	return Request{
 		Addon:   route.Addon,
 		Route:   route.Key,
@@ -341,6 +420,7 @@ func (g *Gateway) buildRequest(route Route, params map[string]string, in Inbound
 		Auth:    auth,
 		Org:     p.OrgID,
 		Market:  p.Market,
+		Branch:  branch,
 	}
 }
 

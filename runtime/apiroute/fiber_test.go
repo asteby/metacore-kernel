@@ -129,3 +129,34 @@ func TestHandler_DomainHeaderAndHost(t *testing.T) {
 		t.Fatalf("unknown domain: %v %v", err, resp.StatusCode)
 	}
 }
+
+func TestHandler_DestinationHeader(t *testing.T) {
+	var gotHost, gotSel string
+	d := &recorder{}
+	br := BranchResolverFunc(func(_ context.Context, _ uuid.UUID, host, sel string) (Branch, error) {
+		gotHost, gotSel = host, sel
+		return branchUS, nil
+	})
+	serve := func(opts ...HandlerOption) {
+		app := fiber.New()
+		NewHandler(newTestGateway(t, d, WithBranchResolver(br)), func(fiber.Ctx) (Principal, error) {
+			return tokenPrincipal("catalog:read"), nil
+		}, opts...).Mount(app.Group("/api/gw"))
+		req := httptest.NewRequest("GET", "/api/gw/storefront/products/x", nil)
+		req.Header.Set("X-Storefront-Domain", "shop.example")
+		req.Header.Set("X-Destination", " us ")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	serve() // header not configured: the selector is never read
+	if gotHost != "shop.example" || gotSel != "" {
+		t.Fatalf("default: host=%q selector=%q", gotHost, gotSel)
+	}
+	serve(WithDestinationHeader("X-Destination"))
+	if gotSel != "us" || d.req.Branch == nil || d.req.Branch.Code != "us" {
+		t.Fatalf("configured: selector=%q branch=%+v", gotSel, d.req.Branch)
+	}
+}

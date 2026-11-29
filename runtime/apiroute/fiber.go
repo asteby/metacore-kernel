@@ -26,6 +26,8 @@ type Handler struct {
 	gw           *Gateway
 	resolve      PrincipalResolver
 	domainHeader string
+	// destinationHeader is the optional destination selector header.
+	destinationHeader string
 }
 
 // HandlerOption tunes a Handler.
@@ -35,6 +37,14 @@ type HandlerOption func(*Handler)
 // leaves only the Host fallback).
 func WithDomainHeader(name string) HandlerOption {
 	return func(h *Handler) { h.domainHeader = name }
+}
+
+// WithDestinationHeader names the request header whose value is handed to the
+// BranchResolver as Inbound.Destination. Default "" (off): no destination is
+// read and behavior is unchanged. Hosts that select by path prefix leave it
+// off and set Inbound.Destination themselves when calling Gateway.Handle.
+func WithDestinationHeader(name string) HandlerOption {
+	return func(h *Handler) { h.destinationHeader = strings.TrimSpace(name) }
 }
 
 // NewHandler builds the adapter. resolve may be nil: every request is then
@@ -67,6 +77,15 @@ func (h *Handler) domain(c fiber.Ctx) string {
 	return d
 }
 
+// destination returns the destination selector header value, "" when the
+// header is not configured or absent.
+func (h *Handler) destination(c fiber.Ctx) string {
+	if h.destinationHeader == "" {
+		return ""
+	}
+	return strings.TrimSpace(c.Get(h.destinationHeader))
+}
+
 // Mount serves every method and path under r, e.g.
 //
 //	h.Mount(app.Group("/api/gw"))   // GET /api/gw/storefront/products/:handle
@@ -96,13 +115,14 @@ func (h *Handler) Serve(c fiber.Ctx) error {
 		return WriteResponse(c, ErrorResponse(ErrPayloadTooLarge))
 	}
 	in := Inbound{
-		Method:    c.Method(),
-		Path:      "/" + c.Params("*"),
-		Query:     map[string][]string{},
-		Headers:   http.Header{},
-		Body:      body,
-		Domain:    h.domain(c),
-		Principal: p,
+		Method:      c.Method(),
+		Path:        "/" + c.Params("*"),
+		Query:       map[string][]string{},
+		Headers:     http.Header{},
+		Body:        body,
+		Domain:      h.domain(c),
+		Destination: h.destination(c),
+		Principal:   p,
 	}
 	for k, v := range c.Request().URI().QueryArgs().All() {
 		key := string(k)

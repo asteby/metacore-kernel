@@ -142,7 +142,26 @@ type Principal struct {
 	// (organization, market, capability), falling back to the org-level
 	// selection (capability.Select).
 	Market string
+	// Branch is the branch (tenant) the request acts for, resolved by the
+	// host from the credential (a token bound to a branch) or from the
+	// request's domain and destination selector through the Gateway's
+	// BranchResolver. The zero value = no branch (organization level, the
+	// behavior before branch resolution existed). It travels next to Market,
+	// which stays until the market axis is retired.
+	Branch Branch
 }
+
+// Branch identifies a branch of an organization as the gateway carries it.
+// Both fields are opaque to the kernel.
+type Branch struct {
+	// ID is the branch identifier (uuid.Nil = none).
+	ID uuid.UUID `json:"id"`
+	// Code is the branch's stable short code ("" = none).
+	Code string `json:"code,omitempty"`
+}
+
+// IsZero reports whether b names no branch.
+func (b Branch) IsZero() bool { return b.ID == uuid.Nil && b.Code == "" }
 
 // HasScope reports whether the principal holds scope, honouring the "*" and
 // "<area>:*" wildcards.
