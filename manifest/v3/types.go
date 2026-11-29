@@ -1027,6 +1027,15 @@ type Model struct {
 	// Pure UI metadata.
 	TitleField    string `json:"title_field,omitempty"`
 	SubtitleField string `json:"subtitle_field,omitempty"`
+
+	// CurrencyField names the text column of this model that holds the ISO
+	// currency code of each ROW's money values (e.g. "currency_code"). Every
+	// money column of the model is then presented in its own row's currency
+	// instead of one ambient currency. Must be a declared text column. Empty =
+	// by convention the column named "currency_code" when the model has one,
+	// otherwise the model has no per-row currency. An explicit currency_field
+	// or fixed currency on a column always wins over this model default.
+	CurrencyField string `json:"currency_field,omitempty"`
 }
 
 // Stage is one lifecycle stage of a model's StageField column. The kernel
