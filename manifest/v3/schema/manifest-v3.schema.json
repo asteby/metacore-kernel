@@ -1199,7 +1199,7 @@
           "description": "Organizational boundary this model lives behind (RFC 0006): 'merchant' = belongs to one merchant via its branch; 'market' = shared master visible per its 'markets' jsonb column (required); 'shared' = organization-wide master; 'group' = group view only. Omit = undeclared."
         },
         "translation_fields": {
-          "description": "Source text fields translatable by locale in the model's translations JSONB column.",
+          "description": "Compatibility alias of columns[].translatable: true. Source text fields translatable by locale in the model's translations JSONB column. Both forms yield the same effective set.",
           "type": "array", "uniqueItems": true,
           "items": {"type":"string", "pattern":"^[a-z][a-z0-9_]*$"}
         },
@@ -1712,6 +1712,10 @@
         "searchable": {
           "type": "boolean",
           "description": "Index this column (btree) and offer it as a list filter/facet. Scalar column types only."
+        },
+        "translatable": {
+          "type": "boolean",
+          "description": "Canonical declaration that this text/varchar column is a source field with alternate-locale values in the model's 'translations' jsonb column (required on the model). Equivalent to listing the column in the model's translation_fields (compatibility alias); the host applies it to every addon with no per-addon code."
         },
         "show_in_table": {
           "type": "boolean",
