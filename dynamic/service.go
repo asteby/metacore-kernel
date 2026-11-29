@@ -127,6 +127,18 @@ type Config struct {
 	Hooks  *HookRegistry // optional
 	Scoper TenantScoper  // optional — default OrganizationScoper
 
+	// EnableOwnerScope activa el dueño de datos (owner_scope.go): New compone el Scoper del host con OwnerScoper, Create estampa
+	// data_owner_id y Update lo vuelve inmutable. Es OPT-IN del host y el ÚNICO camino a cambios de comportamiento: apagada (por
+	// omisión) el motor se comporta exactamente como antes, y encendida una llamada sin OwnerScope (WithOwnerScope) o con Mode
+	// legacy sigue sin cambios. La columna y su índice los materializan DDLOptions.DataOwnerColumn / TableOptions.DataOwnerColumn /
+	// StructOptions.DataOwnerField, con la misma decisión del host.
+	EnableOwnerScope bool
+
+	// RequireOwner endurece EnableOwnerScope: una llamada SIN OwnerScope en el contexto no ve filas con dueño (1 = 0) y no puede
+	// escribirlas (ErrOwnerScopeRequired). Sin EnableOwnerScope no tiene efecto. Las llamadas con Mode legacy explícito siguen
+	// siendo no-op (organización no inscrita).
+	RequireOwner bool
+
 	// OptionsConfigResolver returns the OptionsConfig for a model. Apps
 	// typically check (a) a compiled HasMetadata interface on the model and
 	// (b) an addon-defined dynamic metadata registry for non-compiled models.
@@ -511,6 +523,8 @@ type Service struct {
 	perms             *permission.Service
 	hooks             *HookRegistry
 	scope             TenantScoper
+	ownerScope        bool // Config.EnableOwnerScope: scope ya viene envuelto en OwnerScoper
+	requireOwner      bool
 	optsResolver      OptionsConfigResolver
 	searchResolver    SearchConfigResolver
 	matchClause       SearchMatchClause
@@ -590,6 +604,14 @@ func New(cfg Config) *Service {
 	// MarketScoper{Inner: …} él mismo. El motor no lo envuelve por defecto ni
 	// estampa `markets` en las altas (revertido de #716): un tenant sin mercados
 	// no debe acumular `markets` en filas nuevas.
+	// El dueño de datos también es OPT-IN: solo con EnableOwnerScope se compone OwnerScoper sobre el scoper del host (y el de
+	// mercado, si lo compuso). Cubre todo lo que pasa por s.scope.ScopeQuery.
+	if cfg.RequireOwner && !cfg.EnableOwnerScope {
+		log.Printf("dynamic: Config.RequireOwner has no effect without Config.EnableOwnerScope")
+	}
+	if cfg.EnableOwnerScope {
+		cfg.Scoper = OwnerScoper{Inner: cfg.Scoper, Require: cfg.RequireOwner}
+	}
 	// Capture whether the host explicitly provided a search clause BEFORE
 	// defaulting — only an explicit clause is threaded into List's builder, so
 	// List's default search behaviour (builder ILIKE) is unchanged unless the
@@ -638,6 +660,8 @@ func New(cfg Config) *Service {
 		sequenceClock:     cfg.SequenceClock,
 		hooks:             cfg.Hooks,
 		scope:             cfg.Scoper,
+		ownerScope:        cfg.EnableOwnerScope,
+		requireOwner:      cfg.EnableOwnerScope && cfg.RequireOwner,
 		optsResolver:      cfg.OptionsConfigResolver,
 		searchResolver:    cfg.SearchConfigResolver,
 		matchClause:       cfg.SearchMatchClause,
@@ -1122,6 +1146,10 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	}
 
 	s.scope.InjectOnCreate(input, user)
+	// Dueño de datos (owner_scope.go): estampa el del alcance (o el del padre, en un hijo inline) y rechaza el que mande el cliente.
+	if err := s.stampOwner(ctx, instance, input); err != nil {
+		return nil, err
+	}
 	input[ColCreatedByID] = user.GetID()
 	input[ColUpdatedByID] = user.GetID()
 
@@ -1354,7 +1382,7 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	// lines. A failing child takes the parent, the lines and the children
 	// already written with it.
 	if inline != nil {
-		written, err := s.writeInlineChildren(ctx, user, inline, idStr)
+		written, err := s.writeInlineChildren(withOwnerInherit(ctx, ownerOf(input)), user, inline, idStr)
 		if err != nil {
 			s.undoInlineChildren(ctx, written)
 			s.undoDocument(ctx, user, model, tableName, instance, idStr, docLines, docWritten)
@@ -1518,6 +1546,11 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		// can mutate `instance` — the canonical event needs the pre-mutation row
 		// as `before`.
 		before = toMap(instance)
+
+		// El dueño no se mueve con una edición (owner_scope.go).
+		if err := s.guardOwnerUpdate(ctx, instance, before, input); err != nil {
+			return err
+		}
 
 		if g := o.writeGuard(); g != nil {
 			stale, gerr := g.Stale(before[g.Field])
@@ -1829,7 +1862,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	// Inline children: synchronised on the same boundary. A child that cannot be
 	// written takes the children already written and the parent's change back.
 	if inlineSync != nil {
-		undo, err := s.applyInlineChildrenUpdate(ctx, user, inlineSync, id.String())
+		undo, err := s.applyInlineChildrenUpdate(withOwnerInherit(ctx, ownerOf(before)), user, inlineSync, id.String())
 		if err != nil {
 			s.undoInlineChildrenUpdate(ctx, undo)
 			s.revertParentUpdate(ctx, tableName, id.String(), before, input)

@@ -1195,8 +1195,8 @@
         },
         "scope": {
           "type": "string",
-          "enum": ["merchant", "market", "shared", "group"],
-          "description": "Organizational boundary this model lives behind (RFC 0006): 'merchant' = belongs to one merchant via its branch; 'market' = shared master visible per its 'markets' jsonb column (required); 'shared' = organization-wide master; 'group' = group view only. Omit = undeclared."
+          "enum": ["tenant", "merchant", "market", "shared", "group"],
+          "description": "Organizational boundary this model lives behind (RFC 0006): 'tenant' (default when omitted) = the row belongs to its data owner (data_owner_id, applied by the kernel); 'merchant' = legacy alias of tenant; 'market' and 'shared' = legacy, inert (validation warns); 'group' = group view only, no owner column. Omit = tenant."
         },
         "translation_fields": {
           "description": "Source text fields translatable by locale in the model's translations JSONB column.",

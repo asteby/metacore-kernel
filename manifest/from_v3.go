@@ -2275,3 +2275,8 @@ func projectToolInput(schema map[string]interface{}) (map[string]any, []ToolInpu
 	}
 	return full, params
 }
+
+// OwnerManaged reporta si el kernel aísla las filas del modelo por dueño de datos (v3.ScopeKind.OwnerManaged sobre su Scope: tenant
+// por omisión, group excluido). Es la ÚNICA lectura de la clase efectiva del modelo para la columna data_owner_id; el kernel no
+// decide por addon ni por vertical.
+func (d ModelDefinition) OwnerManaged() bool { return v3.ScopeKind(d.Scope).OwnerManaged() }

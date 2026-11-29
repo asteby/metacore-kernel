@@ -105,14 +105,7 @@ func applyMarketAccessPredicate(db *gorm.DB, table string, markets []string) *go
 	if len(markets) == 0 {
 		return db.Where("1 = 0")
 	}
-	parts := strings.Split(strings.ReplaceAll(table, `"`, ""), ".")
-	col := quoteIdent(MarketsColumn)
-	if table != "" {
-		for i, part := range parts {
-			parts[i] = quoteIdent(part)
-		}
-		col = strings.Join(parts, ".") + "." + col
-	}
+	col := qualifiedColumn(table, MarketsColumn)
 	shared := "(" + col + " IS NULL OR " + col + " = '[]'::jsonb OR "
 	if len(markets) == 1 {
 		return db.Where(shared+"jsonb_exists("+col+", ?))", markets[0])

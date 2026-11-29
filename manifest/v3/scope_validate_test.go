@@ -28,6 +28,7 @@ func TestModelScope_Validation(t *testing.T) {
 	}{
 		{"sin declarar (compatibilidad)", scopeModel("")},
 		{"merchant con branch_id uuid", scopeModel("merchant", map[string]interface{}{"name": "branch_id", "type": "uuid"})},
+		{"tenant", scopeModel("tenant")},
 		{"shared", scopeModel("shared")},
 		{"group", scopeModel("group")},
 		{"market con su columna markets jsonb", scopeModel("market", markets)},
@@ -67,14 +68,15 @@ func TestScopeKind_Valid(t *testing.T) {
 	}
 }
 
-// El silencio separa: un modelo sin `scope` se trata como merchant, no como
+// El silencio separa: un modelo sin `scope` se trata como tenant, no como
 // compartido (God's Nutrition, 28-nov-2026).
-func TestEffectiveScopeDefaultsToMerchant(t *testing.T) {
+func TestEffectiveScopeDefaultsToTenant(t *testing.T) {
 	cases := []struct {
 		declared ScopeKind
 		want     ScopeKind
 	}{
-		{"", ScopeMerchant},
+		{"", ScopeTenant},
+		{ScopeTenant, ScopeTenant},
 		{ScopeMerchant, ScopeMerchant},
 		{ScopeMarket, ScopeMarket},
 		{ScopeShared, ScopeShared},
@@ -86,7 +88,62 @@ func TestEffectiveScopeDefaultsToMerchant(t *testing.T) {
 		}
 	}
 	m := Model{Scope: ""}
-	if got := m.EffectiveScope(); got != ScopeMerchant {
-		t.Fatalf("Model.EffectiveScope() = %q, quería merchant", got)
+	if got := m.EffectiveScope(); got != ScopeTenant {
+		t.Fatalf("Model.EffectiveScope() = %q, quería tenant", got)
+	}
+}
+
+// El dueño de datos lo aísla el kernel para la clase tenant (por omisión) y su alias merchant; group queda fuera y
+// market/shared son legado inerte.
+func TestScopeKind_OwnerManaged(t *testing.T) {
+	cases := map[ScopeKind]bool{
+		"":            true,
+		ScopeTenant:   true,
+		ScopeMerchant: true,
+		ScopeGroup:    false,
+		ScopeMarket:   false,
+		ScopeShared:   false,
+	}
+	for k, want := range cases {
+		if got := k.OwnerManaged(); got != want {
+			t.Errorf("ScopeKind(%q).OwnerManaged() = %v, quería %v", k, got, want)
+		}
+		if got := (Model{Scope: k}).OwnerManaged(); got != want {
+			t.Errorf("Model{%q}.OwnerManaged() = %v, quería %v", k, got, want)
+		}
+	}
+}
+
+// market y shared se aceptan (no fallan) pero avisan: son legado inerte.
+func TestModelScope_LegacyScopesWarn(t *testing.T) {
+	markets := map[string]interface{}{"name": "markets", "type": "jsonb"}
+	for name, model := range map[string]map[string]interface{}{
+		"market": scopeModel("market", markets),
+		"shared": scopeModel("shared"),
+	} {
+		warns, err := ValidateWithOptions(mustJSON(t, aliasManifest(model)), Options{Strict: true})
+		if err != nil {
+			t.Fatalf("%s: no debe fallar: %v", name, err)
+		}
+		var found bool
+		for _, w := range warns {
+			if strings.Contains(w, "[scope_legacy]") && strings.Contains(w, `"`+name+`"`) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: falta el aviso scope_legacy en %v", name, warns)
+		}
+	}
+	for _, scope := range []string{"", "tenant", "group"} {
+		warns, err := ValidateWithOptions(mustJSON(t, aliasManifest(scopeModel(scope))), Options{Strict: true})
+		if err != nil {
+			t.Fatalf("%q: %v", scope, err)
+		}
+		for _, w := range warns {
+			if strings.Contains(w, "scope_legacy") {
+				t.Errorf("scope %q no debe avisar: %s", scope, w)
+			}
+		}
 	}
 }
