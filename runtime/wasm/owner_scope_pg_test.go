@@ -570,6 +570,11 @@ func TestOwnerWasmPostgres_BatchStampsAfterAlter(t *testing.T) {
 	inv := f.inv(t, true, false)
 	queryNames(t, tenant(a, a), inv, "items")
 	f.addOwnerColumn(t, f.items)
+	// Drop the pooled connections: the driver caches the prepared SELECT * of the old column set
+	// ("cached plan must not change result type"), which is not what this test is about.
+	if sqlDB, err := f.db.DB(); err == nil {
+		sqlDB.SetMaxIdleConns(0)
+	}
 
 	out := executeDataBatch(tenant(a, a), inv, []byte(`{"mutations":[{"op":"create","table":"items","model":"Item","data":{"name":"one"}},{"op":"create","table":"items","model":"Item","data":{"name":"two"}}]}`))
 	if !strings.Contains(string(out), `"success":true`) { // the envelope is plain JSON
