@@ -40,7 +40,7 @@ _, err = region.ResolveProfile("MX", []string{"USD"}, nil)
 
 ## Datos
 
-El catalogo (`countries_data.go`) traslada los 130 paises de
+El catalogo (`countries.json`, embebido con `go:embed` desde `countries_data.go`; es un dato, no codigo) traslada los 130 paises de
 `backend/core/system/countries.go` de Ops (una moneda por pais) y anade
 idiomas. Solo se listan idiomas oficiales o dominantes verificables; donde no
 hay un dato fiable de varios idiomas el pais lleva uno solo. Un test comprueba
