@@ -1,6 +1,9 @@
 package destination
 
 import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -9,7 +12,7 @@ import (
 	"github.com/asteby/metacore-kernel/region"
 )
 
-const nbsp = " "
+const nbsp = "\u00a0"
 
 // numStyle is how a locale writes numbers and where it puts the currency.
 type numStyle struct {
@@ -18,29 +21,91 @@ type numStyle struct {
 	space       string // between number and symbol
 }
 
-// numStyles is the extensible table, keyed by full lower-case tag ("es-mx")
-// or base language ("es"). Lookup order: full tag, base, then "en"
-// (documented fallback). Add a row to support a locale.
-var numStyles = map[string]numStyle{
-	"en":    {dec: ".", group: ","},
-	"es":    {dec: ",", group: ".", symbolAfter: true, space: nbsp},
-	"es-mx": {dec: ".", group: ","},
-	"es-us": {dec: ".", group: ","},
-	"pt":    {dec: ",", group: ".", space: nbsp},
-	"de":    {dec: ",", group: ".", symbolAfter: true, space: nbsp},
-	"fr":    {dec: ",", group: " ", symbolAfter: true, space: nbsp},
-	"it":    {dec: ",", group: ".", symbolAfter: true, space: nbsp},
+type timeStyle struct {
+	months [12]string
+	layout func(t time.Time, months [12]string) string
 }
 
+// localesJSON holds the locale tables, kept apart from the code like the other
+// kernel data files (region/countries.json, errcodes/locales). Supporting a
+// locale is a data change: add a row to locales.json.
+//
+//go:embed locales.json
+var localesJSON []byte
+
+// numStyles is keyed by full lower-case tag or base language. Lookup order:
+// full tag, base, then "en" (documented fallback).
+var numStyles map[string]numStyle
+
 // sharedSymbols are unambiguous in any locale.
-var sharedSymbols = map[string]string{"EUR": "€", "GBP": "£"}
+var sharedSymbols map[string]string
 
 // localSymbols are shown only when the locale's country uses that currency
-// as its default (es-MX: MXN "$", USD "USD"; en-US: USD "$", MXN "MXN"), so
-// "$" is never assumed. Any other currency is written with its ISO code.
-var localSymbols = map[string]string{
-	"USD": "$", "MXN": "$", "CAD": "$", "AUD": "$", "NZD": "$", "ARS": "$", "CLP": "$", "COP": "$",
-	"JPY": "¥", "CNY": "¥", "INR": "₹", "KRW": "₩", "BRL": "R$",
+// as its default, so "$" is never assumed. Any other currency is written with
+// its ISO code.
+var localSymbols map[string]string
+
+var timeStyles map[string]timeStyle
+
+var timeLayouts = map[string]func(t time.Time, m [12]string) string{
+	"mdy": func(t time.Time, m [12]string) string {
+		return fmt.Sprintf("%s %d, %d, %s", m[t.Month()-1], t.Day(), t.Year(), t.Format("3:04 PM MST"))
+	},
+	"dmy": dayMonthYear,
+}
+
+func init() { mustLoadLocales(localesJSON) }
+
+// mustLoadLocales parses the embedded tables and panics on any malformed or
+// incomplete entry, so a bad locales.json fails at startup, not at format time.
+func mustLoadLocales(data []byte) {
+	var raw struct {
+		NumStyles map[string]struct {
+			Dec         string `json:"dec"`
+			Group       string `json:"group"`
+			SymbolAfter bool   `json:"symbolAfter"`
+			Space       string `json:"space"`
+		} `json:"numStyles"`
+		SharedSymbols map[string]string `json:"sharedSymbols"`
+		LocalSymbols  map[string]string `json:"localSymbols"`
+		TimeStyles    map[string]struct {
+			Layout string   `json:"layout"`
+			Months []string `json:"months"`
+		} `json:"timeStyles"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&raw); err != nil {
+		panic(fmt.Sprintf("destination: locales.json: %v", err))
+	}
+	numStyles = make(map[string]numStyle, len(raw.NumStyles))
+	for k, v := range raw.NumStyles {
+		if v.Dec == "" || v.Group == "" {
+			panic(fmt.Sprintf("destination: locales.json: numStyles[%q] needs dec and group", k))
+		}
+		sp := v.Space
+		if sp == "nbsp" {
+			sp = nbsp
+		}
+		numStyles[k] = numStyle{dec: v.Dec, group: v.Group, symbolAfter: v.SymbolAfter, space: sp}
+	}
+	if _, ok := numStyles["en"]; !ok {
+		panic(`destination: locales.json: numStyles needs the "en" fallback`)
+	}
+	sharedSymbols, localSymbols = raw.SharedSymbols, raw.LocalSymbols
+	timeStyles = make(map[string]timeStyle, len(raw.TimeStyles))
+	for k, v := range raw.TimeStyles {
+		lay, ok := timeLayouts[v.Layout]
+		if !ok || len(v.Months) != 12 {
+			panic(fmt.Sprintf("destination: locales.json: timeStyles[%q] needs a known layout and 12 months", k))
+		}
+		var m [12]string
+		copy(m[:], v.Months)
+		timeStyles[k] = timeStyle{months: m, layout: lay}
+	}
+	if _, ok := timeStyles["en"]; !ok {
+		panic(`destination: locales.json: timeStyles needs the "en" fallback`)
+	}
 }
 
 // splitLocale returns the lower-case full tag ("es-mx"), the base language
@@ -132,28 +197,6 @@ func FormatMoney(amount money.Decimal, currency, locale string) (string, error) 
 		num = "-" + num
 	}
 	return num, nil
-}
-
-type timeStyle struct {
-	months [12]string
-	layout func(t time.Time, months [12]string) string
-}
-
-var timeStyles = map[string]timeStyle{
-	"en": {
-		months: [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"},
-		layout: func(t time.Time, m [12]string) string {
-			return fmt.Sprintf("%s %d, %d, %s", m[t.Month()-1], t.Day(), t.Year(), t.Format("3:04 PM MST"))
-		},
-	},
-	"es": {
-		months: [12]string{"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"},
-		layout: dayMonthYear,
-	},
-	"pt": {
-		months: [12]string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"},
-		layout: dayMonthYear,
-	},
 }
 
 func dayMonthYear(t time.Time, m [12]string) string {

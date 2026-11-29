@@ -1,0 +1,22 @@
+{
+  "numStyles": {
+    "en":    {"dec": ".", "group": ","},
+    "es":    {"dec": ",", "group": ".", "symbolAfter": true, "space": "nbsp"},
+    "es-mx": {"dec": ".", "group": ","},
+    "es-us": {"dec": ".", "group": ","},
+    "pt":    {"dec": ",", "group": ".", "space": "nbsp"},
+    "de":    {"dec": ",", "group": ".", "symbolAfter": true, "space": "nbsp"},
+    "fr":    {"dec": ",", "group": " ", "symbolAfter": true, "space": "nbsp"},
+    "it":    {"dec": ",", "group": ".", "symbolAfter": true, "space": "nbsp"}
+  },
+  "sharedSymbols": {"EUR": "€", "GBP": "£"},
+  "localSymbols": {
+    "USD": "$", "MXN": "$", "CAD": "$", "AUD": "$", "NZD": "$", "ARS": "$", "CLP": "$", "COP": "$",
+    "JPY": "¥", "CNY": "¥", "INR": "₹", "KRW": "₩", "BRL": "R$"
+  },
+  "timeStyles": {
+    "en": {"layout": "mdy", "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]},
+    "es": {"layout": "dmy", "months": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]},
+    "pt": {"layout": "dmy", "months": ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]}
+  }
+}
