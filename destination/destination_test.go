@@ -64,6 +64,13 @@ func TestNewAndValidate(t *testing.T) {
 		{"local tz", func(f *Fields) { f.TimeZone = "Local" }, ErrTimeZone},
 		{"bad origin", func(f *Fields) { f.Storefront.Origin = "shop.example" }, ErrStorefront},
 		{"origin with creds", func(f *Fields) { f.Storefront.Origin = "https://u:p@shop.example" }, ErrStorefront},
+		{"ok legal urls", func(f *Fields) {
+			f.Legal.PrivacyURL = "https://acme.example/privacy"
+			f.Legal.TermsURL = "http://acme.example/terms"
+		}, nil},
+		{"javascript privacy url", func(f *Fields) { f.Legal.PrivacyURL = "javascript:alert(1)" }, ErrLegalURL},
+		{"relative terms url", func(f *Fields) { f.Legal.TermsURL = "/terms" }, ErrLegalURL},
+		{"terms url with creds", func(f *Fields) { f.Legal.TermsURL = "https://u:p@acme.example/t" }, ErrLegalURL},
 		{"bad prefix", func(f *Fields) { f.Storefront.PathPrefix = "us" }, ErrStorefront},
 		{"routes lang not allowed", func(f *Fields) { f.Storefront.RoutesLang = "fr" }, ErrStorefront},
 	}
@@ -239,5 +246,87 @@ func TestFormatTime(t *testing.T) {
 		if _, err := FormatTime(utc, tz, "en"); !errors.Is(err, ErrTimeZone) {
 			t.Errorf("tz %q: %v", tz, err)
 		}
+	}
+}
+
+func TestLocaleAndMethods(t *testing.T) {
+	mx, _ := New(fields(asMX))
+	us, _ := New(fields(nil)) // en, es allowed
+	amt := money.MustDecimal("1234.5")
+	tests := []struct {
+		name  string
+		d     Destination
+		lang  string
+		loc   string
+		money string
+	}{
+		{"es+MX", mx, "es", "es-MX", "$1,234.50"},
+		{"en+US", us, "en", "en-US", "$1,234.50"},
+		{"es+US", us, "es", "es-US", "$1,234.50"},
+		{"disallowed falls to source", us, "fr", "en-US", "$1,234.50"},
+		{"mx never english", mx, "en", "es-MX", "$1,234.50"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.d.Locale(tc.lang); got != tc.loc {
+				t.Fatalf("locale %q want %q", got, tc.loc)
+			}
+			got, err := tc.d.FormatMoney(amt, tc.lang)
+			if err != nil || got != tc.money {
+				t.Fatalf("money %q %v want %q", got, err, tc.money)
+			}
+			if _, err := tc.d.FormatTime(time.Now(), tc.lang); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if got, _ := us.FormatTime(time.Date(2026, 1, 1, 3, 0, 0, 0, time.UTC), "en"); got == "" {
+		t.Fatal("empty time")
+	}
+	var zero Destination
+	if zero.Locale("es") != "" {
+		t.Fatal("zero destination has a locale")
+	}
+	if _, err := zero.FormatMoney(amt, "es"); err == nil {
+		t.Fatal("zero destination formatted money")
+	}
+	if _, err := zero.FormatTime(time.Now(), "es"); err == nil {
+		t.Fatal("zero destination formatted time")
+	}
+}
+
+// order mimics a host record: the snapshot is a *Destination with omitempty.
+type order struct {
+	ID          string       `json:"id"`
+	Destination *Destination `json:"destination,omitempty"`
+}
+
+func TestHostEmbedsPointerOmitempty(t *testing.T) {
+	// Legacy order without snapshot: serializes, nil means skipped:
+	// destination_unresolved.
+	b, err := json.Marshal(order{ID: "legacy"})
+	if err != nil || string(b) != `{"id":"legacy"}` {
+		t.Fatalf("legacy marshal: %s %v", b, err)
+	}
+	var o order
+	for _, in := range []string{`{"id":"legacy"}`, `{"id":"legacy","destination":null}`} {
+		o = order{}
+		if err := json.Unmarshal([]byte(in), &o); err != nil || o.Destination != nil {
+			t.Fatalf("legacy %s: %v %v", in, o.Destination, err)
+		}
+	}
+	// With snapshot: round-trips.
+	d, _ := New(fields(nil))
+	b, err = json.Marshal(order{ID: "o1", Destination: &d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o = order{}
+	if err := json.Unmarshal(b, &o); err != nil || o.Destination == nil || o.Destination.Country() != "US" {
+		t.Fatalf("round trip: %v %v", o.Destination, err)
+	}
+	// A value field would not survive the zero value.
+	if _, err := json.Marshal(struct{ D Destination }{}); err == nil {
+		t.Fatal("zero Destination value serialized")
 	}
 }

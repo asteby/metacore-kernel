@@ -26,6 +26,7 @@ var (
 	ErrLanguage   = errors.New("destination: invalid language")
 	ErrTimeZone   = errors.New("destination: invalid time zone")
 	ErrStorefront = errors.New("destination: invalid storefront")
+	ErrLegalURL   = errors.New("destination: invalid legal url")
 )
 
 // Legal is the legal entity that issues the communication.
@@ -113,7 +114,9 @@ func New(f Fields) (Destination, error) {
 // is NOT enforced: a hook for currency exceptions, see docs/region.md);
 // Languages non-empty, duplicate-free and allowed by the country
 // (region.ResolveProfile); Language and SourceLanguage within Languages;
-// TimeZone a loadable IANA name; storefront origin an absolute http(s) URL,
+// TimeZone a loadable IANA name (NOT tied to the country: countries span
+// several zones, so that consistency is the host's); legal privacy/terms URLs,
+// when set, absolute http(s) without credentials like the origin; storefront origin an absolute http(s) URL,
 // prefix starting with "/", routes language within Languages; capture time set.
 func (d Destination) Validate() error {
 	f := d.f
@@ -157,10 +160,12 @@ func (d Destination) Validate() error {
 	if _, err := time.LoadLocation(f.TimeZone); err != nil {
 		return fmt.Errorf("%w: %q", ErrTimeZone, f.TimeZone)
 	}
-	if o := f.Storefront.Origin; o != "" {
-		u, err := url.Parse(o)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-			return fmt.Errorf("%w: origin %q", ErrStorefront, o)
+	if o := f.Storefront.Origin; o != "" && !absHTTP(o) {
+		return fmt.Errorf("%w: origin %q", ErrStorefront, o)
+	}
+	for _, u := range []struct{ name, v string }{{"privacy_url", f.Legal.PrivacyURL}, {"terms_url", f.Legal.TermsURL}} {
+		if u.v != "" && !absHTTP(u.v) {
+			return fmt.Errorf("%w: %s %q", ErrLegalURL, u.name, u.v)
 		}
 	}
 	if p := f.Storefront.PathPrefix; p != "" && !strings.HasPrefix(p, "/") {
@@ -170,6 +175,13 @@ func (d Destination) Validate() error {
 		return fmt.Errorf("%w: routes_lang %q not in %v", ErrStorefront, r, f.Languages)
 	}
 	return nil
+}
+
+// absHTTP reports whether s is an absolute http(s) URL with a host and no
+// credentials (rejects javascript:, data:, relative and userinfo URLs).
+func absHTTP(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil
 }
 
 func has(list []string, v string) bool {
@@ -224,9 +236,10 @@ func (d *Destination) UnmarshalJSON(b []byte) error {
 }
 
 // PickLanguage chooses the language to communicate in. For each candidate in
-// order it tries the full tag ("es-mx", "pt_BR" -> "pt-br") and then the base
-// language, accepting only what the destination allows; when none matches it
-// returns the destination's SourceLanguage. It never returns a language the
+// order it reduces the tag to its base language ("es-MX" -> "es", "pt_BR" ->
+// "pt"; destinations store base languages only) and accepts it only if the
+// destination allows it; when none matches it returns the destination's
+// SourceLanguage. It never returns a language the
 // destination does not allow and never a global default; for an invalid
 // (zero) destination it returns "" and the caller must not send. Pass
 // dest.Language() first to honor the language stored in the snapshot.
@@ -235,12 +248,41 @@ func PickLanguage(dest Destination, candidates ...string) string {
 		return ""
 	}
 	for _, c := range candidates {
-		if full := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(c), "_", "-")); full != "" && has(dest.f.Languages, full) {
-			return full
-		}
 		if base := region.NormalizeLanguage(c); base != "" && has(dest.f.Languages, base) {
 			return base
 		}
 	}
 	return dest.f.SourceLanguage
+}
+
+// Locale returns the BCP 47 locale ("es-MX") renderers pass to the
+// formatters: the language chosen by [PickLanguage] (lang is the candidate; an
+// empty or disallowed one falls back as PickLanguage does) joined with the
+// destination's country, so addons never build lang+"-"+country by hand
+// (language alone renders MXN as "1.234,50 MXN" instead of "$1,234.50"). An
+// invalid destination returns "".
+func (d Destination) Locale(lang string) string {
+	l := PickLanguage(d, lang)
+	if l == "" {
+		return ""
+	}
+	return l + "-" + d.f.Country
+}
+
+// FormatMoney renders amount in the destination's currency with [Destination.Locale]
+// for lang. An invalid destination is an error.
+func (d Destination) FormatMoney(amount money.Decimal, lang string) (string, error) {
+	if err := d.Validate(); err != nil {
+		return "", err
+	}
+	return FormatMoney(amount, d.f.Currency, d.Locale(lang))
+}
+
+// FormatTime renders t in the destination's time zone with [Destination.Locale]
+// for lang. An invalid destination is an error.
+func (d Destination) FormatTime(t time.Time, lang string) (string, error) {
+	if err := d.Validate(); err != nil {
+		return "", err
+	}
+	return FormatTime(t, d.f.TimeZone, d.Locale(lang))
 }

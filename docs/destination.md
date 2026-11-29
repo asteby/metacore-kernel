@@ -26,13 +26,15 @@ global. Un destino que no se pudo resolver NO se envia (el host registra
   (catalogo `region`), `ErrCurrency` (ISO 4217 con `money.ISO`), `ErrLanguage`
   (lista no vacia, sin duplicados y permitida por el pais con
   `region.ResolveProfile`; `language` y `source_language` dentro de `languages`),
-  `ErrTimeZone` (`time.LoadLocation`; `""` y `Local` se rechazan) y
+  `ErrTimeZone` (`time.LoadLocation`; `""` y `Local` se rechazan),
+  `ErrLegalURL` (`legal.privacy_url` y `legal.terms_url`, si vienen, http(s) absoluta
+  sin credenciales como el origen; rechaza `javascript:`) y
   `ErrStorefront` (origen http(s) absoluto sin credenciales, prefijo con `/`,
   `routes_lang` permitido). La moneda no se acota al conjunto del pais: queda el
   gancho de excepciones de `docs/region.md`.
-- `PickLanguage(dest, candidatos...)`: por candidato, etiqueta completa
-  (`es-mx`, `pt_BR` -> `pt-br`) y luego idioma base (`region.NormalizeLanguage`),
-  aceptando solo lo permitido por el destino; si ninguno, `SourceLanguage` del
+- `PickLanguage(dest, candidatos...)`: por candidato, se reduce a idioma base
+  (`es-MX`, `pt_BR` -> `es`, `pt`; con `region.NormalizeLanguage`, el destino solo
+  guarda idiomas base), aceptando solo lo permitido por el destino; si ninguno, `SourceLanguage` del
   destino. Nunca un idioma global ni uno no permitido; con destino invalido
   devuelve `""` (no enviar). Pasa `dest.Language()` primero para respetar el
   idioma de la sesion de compra guardado en el snapshot.
@@ -42,6 +44,11 @@ global. Un destino que no se pudo resolver NO se envia (el host registra
   moneda es la de omision (`es-MX`+MXN, `en-US`/`es-US`+USD); `EUR` y `GBP` son
   inequivocos; en cualquier otro caso va el codigo ISO con espacio duro
   (`USD 1,234.50` en `es-MX`). Moneda desconocida = `ErrCurrency`.
+- `dest.Locale(lang)`, `dest.FormatMoney(amount, lang)`, `dest.FormatTime(t, lang)`:
+  primitivos para los addons. `Locale` elige el idioma con `PickLanguage` y le une
+  el pais del destino (`es-MX`); nadie arma `lang+"-"+pais` a mano (con solo `es`,
+  MXN saldria `1.234,50 MXN` en vez de `$1,234.50`). Destino invalido: `Locale`
+  devuelve `""` y los formateadores devuelven error.
 - `FormatTime(t, tz, locale) (string, error)`: fecha y hora largas en la zona del
   destino (el dia lo decide la zona: `2026-01-01T03:00Z` es 31 de diciembre en
   `America/Mexico_City`). Zona invalida = `ErrTimeZone`; nunca la zona local del
@@ -51,6 +58,16 @@ global. Un destino que no se pudo resolver NO se envia (el host registra
   `fr`, `it` (numeros) y `es`, `en`, `pt` (fechas). Busqueda: etiqueta completa
   (`es-mx`), idioma base, y **fallback documentado a `en`**. Agregar un idioma es
   agregar una fila.
+
+La zona horaria **no se ata al pais** (un pais abarca varias zonas, p. ej. US con
+`Asia/Tokyo` valida): esa coherencia es del host.
+
+## Integracion en el host
+
+Embebe el snapshot como **`*destination.Destination` con `json:"destination,omitempty"`**.
+`nil` (registro previo o destino no resuelto) significa `skipped:
+destination_unresolved`: no se envia. Un campo por valor rompe: el valor cero no
+serializa y `null` no deserializa. Ver `TestHostEmbedsPointerOmitempty`.
 
 El host debe poder resolver zonas IANA (en Windows o imagenes minimas, importa
 `time/tzdata`); sin ello `Validate` falla cerrado.
@@ -69,9 +86,9 @@ d, err := destination.New(destination.Fields{
 if err != nil { /* skipped: destination_unresolved */ }
 
 lang := destination.PickLanguage(d, d.Language(), customerPref) // nunca "es" de MX por omision
-total, _ := destination.FormatMoney(money.MustDecimal("1234.5"), d.Currency(), lang+"-"+d.Country())
+total, _ := d.FormatMoney(money.MustDecimal("1234.5"), lang)
 // "$1,234.50"
-when, _ := destination.FormatTime(time.Now(), d.TimeZone(), lang+"-"+d.Country())
+when, _ := d.FormatTime(time.Now(), lang)
 ```
 
 ## Que NO cubre
