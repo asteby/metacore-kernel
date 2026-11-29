@@ -571,8 +571,8 @@ func TestOwnerWasmPostgres_BatchStampsAfterAlter(t *testing.T) {
 	queryNames(t, tenant(a, a), inv, "items")
 	f.addOwnerColumn(t, f.items)
 
-	out := executeDataBatch(tenant(a, a), inv, []byte(`{"ops":[{"op":"create","table":"items","model":"Item","data":{"name":"one"}},{"op":"create","table":"items","model":"Item","data":{"name":"two"}}]}`))
-	if !strings.Contains(string(out), `"success":true`) {
+	out := executeDataBatch(tenant(a, a), inv, []byte(`{"mutations":[{"op":"create","table":"items","model":"Item","data":{"name":"one"}},{"op":"create","table":"items","model":"Item","data":{"name":"two"}}]}`))
+	if !strings.Contains(string(out), `"success":true`) { // the envelope is plain JSON
 		t.Fatalf("batch: %s", out)
 	}
 	var unowned, total int
