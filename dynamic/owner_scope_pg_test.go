@@ -198,14 +198,12 @@ func TestOwnerScopePostgres_TenantScopesEveryRoute(t *testing.T) {
 				t.Fatalf("fila sin dueño no visible en modo tenant: %v", err)
 			}
 			// agregados
-			agg, err := e.svc.Aggregate(ctx, e.item, e.user, query.Params{
-				Aggregations: []query.Aggregation{{Func: query.AggSum, Field: "qty", Alias: "total"}},
-			}, []string{"qty"})
+			agg, err := e.svc.Aggregate(ctx, e.item, e.user, query.Params{}, []string{"qty"})
 			if err != nil {
 				t.Fatalf("aggregate: %v", err)
 			}
-			if fmt.Sprint(agg["total"]) != "1" {
-				t.Fatalf("suma = %v, quería 1 (solo A)", agg["total"])
+			if fmt.Sprint(agg["qty"]) != "1" {
+				t.Fatalf("suma = %v, quería 1 (solo A)", agg["qty"])
 			}
 			// opciones: listado y resolución por IDs
 			opts, err := e.svc.Options(ctx, e.user, OptionsQuery{Model: e.item, Field: "label"})
