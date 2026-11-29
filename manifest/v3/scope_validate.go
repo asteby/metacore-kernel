@@ -13,8 +13,7 @@ import "fmt"
 //	group     solo para la vista de grupo (consolidados, configuración de comercios).
 //
 // Vacío = sin declarar: el kernel lo trata como merchant (ScopeKind.Effective). El silencio separa; compartir se declara.
-// El kernel aplica el alcance en todas sus rutas (el de mercado lo compone siempre, dynamic.New); el host solo aporta el
-// contexto de la llamada — organización, sucursal activa y mercado — y no filtra por su cuenta.
+// El alcance por mercado es opt-in: el host compone dynamic.MarketScoper; dynamic.New no lo envuelve por defecto.
 
 // ScopeKind es el valor de Model.scope.
 type ScopeKind string
