@@ -85,7 +85,7 @@
  },
  {
   "code": "BA",
-  "name": "Bosnia",
+  "name": "Bosnia and Herzegovina",
   "flag": "🇧🇦",
   "tax_id_name": "PDV",
   "currencies": [
@@ -141,7 +141,7 @@
   "flag": "🇧🇬",
   "tax_id_name": "EIK",
   "currencies": [
-   "BGN"
+   "EUR"
   ],
   "languages": [
    "bg"
@@ -173,7 +173,7 @@
  },
  {
   "code": "BR",
-  "name": "Brasil",
+  "name": "Brazil",
   "flag": "🇧🇷",
   "tax_id_name": "CNPJ",
   "currencies": [
@@ -395,7 +395,7 @@
  },
  {
   "code": "DO",
-  "name": "Rep. Dominicana",
+  "name": "Dominican Republic",
   "flag": "🇩🇴",
   "tax_id_name": "RNC",
   "currencies": [
@@ -1467,7 +1467,7 @@
  },
  {
   "code": "TT",
-  "name": "Trinidad y Tobago",
+  "name": "Trinidad and Tobago",
   "flag": "🇹🇹",
   "tax_id_name": "BIR",
   "currencies": [

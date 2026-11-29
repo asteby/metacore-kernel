@@ -3,8 +3,11 @@
 Paquete `region` (solo stdlib mas `money`, copiable a WASM como `money`).
 Cada sucursal tiene un PAIS; el pais define las monedas y los idiomas
 permitidos; la sucursal puede acotarlos con overrides ordenados (el elemento
-`[0]` es el de omision / fuente). Reemplaza al contrato de «mercado»
-(`org_markets`) y no depende de ninguna industria.
+`[0]` es el de omision / fuente). Es la base para reemplazar el contrato de «mercado»
+(`org_markets`) y no depende de ninguna industria. La migracion pendiente en Ops
+(retirar `system.Countries` y `MarketLanguage` de `backend/core/system/countries.go`
+y usar este paquete) es el trabajo que elimina la copia duplicada; hasta entonces
+Ops conserva su catalogo.
 
 ## Contrato
 
@@ -42,7 +45,9 @@ _, err = region.ResolveProfile("MX", []string{"USD"}, nil)
 
 El catalogo (`countries.json`, embebido con `go:embed` desde `countries_data.go`; es un dato, no codigo) traslada los 130 paises de
 `backend/core/system/countries.go` de Ops (una moneda por pais) y anade
-idiomas. Solo se listan idiomas oficiales o dominantes verificables; donde no
+idiomas. El criterio es «idiomas comerciales soportados» (no solo oficiales);
+**US = [en, es] es una EXCEPCION COMERCIAL explicita** (Gods vende en ingles y
+espanol; una sucursal que quiera solo ingles lo acota con un override). Donde no
 hay un dato fiable de varios idiomas el pais lleva uno solo. Un test comprueba
 que toda moneda existe en `money.ISO`.
 

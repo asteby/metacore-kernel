@@ -125,7 +125,7 @@ func ResolveProfile(country string, currencyOverrides, languageOverrides []strin
 	if !ok {
 		return Profile{}, fmt.Errorf("%w: %q", ErrUnknownCountry, country)
 	}
-	cur, err := narrow(c.Currencies, currencyOverrides, func(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }, ErrCurrencyNotAllowed, c.Code)
+	cur, err := narrow("currency", c.Currencies, currencyOverrides, func(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }, ErrCurrencyNotAllowed, c.Code)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -134,14 +134,14 @@ func ResolveProfile(country string, currencyOverrides, languageOverrides []strin
 			return Profile{}, fmt.Errorf("%w: %q is not an ISO 4217 currency", ErrCurrencyNotAllowed, code)
 		}
 	}
-	lang, err := narrow(c.Languages, languageOverrides, NormalizeLanguage, ErrLanguageNotAllowed, c.Code)
+	lang, err := narrow("language", c.Languages, languageOverrides, NormalizeLanguage, ErrLanguageNotAllowed, c.Code)
 	if err != nil {
 		return Profile{}, err
 	}
 	return Profile{Country: c.Code, Currencies: cur, Languages: lang}, nil
 }
 
-func narrow(allowed, override []string, norm func(string) string, notAllowed error, country string) ([]string, error) {
+func narrow(field string, allowed, override []string, norm func(string) string, notAllowed error, country string) ([]string, error) {
 	if len(override) == 0 {
 		return append([]string(nil), allowed...), nil
 	}
@@ -157,7 +157,7 @@ func narrow(allowed, override []string, norm func(string) string, notAllowed err
 			return nil, fmt.Errorf("%w: %q in %s (allowed %v)", notAllowed, raw, country, allowed)
 		}
 		if seen[v] {
-			return nil, fmt.Errorf("%w: %q", ErrDuplicate, raw)
+			return nil, fmt.Errorf("%w: %s %q in %s", ErrDuplicate, field, raw, country)
 		}
 		seen[v] = true
 		out = append(out, v)
