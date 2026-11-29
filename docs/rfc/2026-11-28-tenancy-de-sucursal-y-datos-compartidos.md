@@ -1,5 +1,7 @@
 # RFC · Tenancy de sucursal y datos compartidos por contrato
 
+**Enmendado por** [Addendum: país por sucursal, dueño general de datos y destino de tienda](2026-11-29-pais-por-sucursal-y-duenyo-general.md) (29 de noviembre de 2026): el mercado deja de ser el eje de visibilidad.
+
 **Estado propuesto para revisión.** 28 de noviembre de 2026. Dirigido a los equipos de Kernel, SDK, Ops, addons de comercio, POS y storefront. Este RFC define el comportamiento requerido para activar una instalación. La presencia de una tabla, una opción de interfaz o una prueba aislada resulta insuficiente para declarar que un tenant ya cumple el contrato.
 
 ## 1. Problema y decisión
