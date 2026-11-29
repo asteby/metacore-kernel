@@ -41,8 +41,11 @@ func WithDomainHeader(name string) HandlerOption {
 
 // WithDestinationHeader names the request header whose value is handed to the
 // BranchResolver as Inbound.Destination. Default "" (off): no destination is
-// read and behavior is unchanged. Hosts that select by path prefix leave it
-// off and set Inbound.Destination themselves when calling Gateway.Handle.
+// read and behavior is unchanged. When set, the name is also added to the
+// response's Vary (merged with an existing one). A host that selects by URL
+// path prefix translates the prefix into this header (e.g. in the edge or
+// storefront proxy) or, without Fiber, sets Inbound.Destination itself when
+// calling Gateway.Handle.
 func WithDestinationHeader(name string) HandlerOption {
 	return func(h *Handler) { h.destinationHeader = strings.TrimSpace(name) }
 }
@@ -133,9 +136,33 @@ func (h *Handler) Serve(c fiber.Ctx) error {
 	}
 	resp, err := h.gw.Handle(c.Context(), in)
 	if err != nil {
-		return WriteResponse(c, ErrorResponse(err))
+		resp = ErrorResponse(err)
 	}
+	h.vary(&resp)
 	return WriteResponse(c, resp)
+}
+
+// vary adds the destination header to the response's Vary (merged with the
+// handler's own), so a shared cache never serves one destination's data for
+// another. No-op when the header is not configured.
+func (h *Handler) vary(resp *Response) {
+	if h.destinationHeader == "" {
+		return
+	}
+	cur := resp.Headers["Vary"]
+	for _, v := range strings.Split(cur, ",") {
+		if v = strings.TrimSpace(v); v == "*" || strings.EqualFold(v, h.destinationHeader) {
+			return
+		}
+	}
+	if resp.Headers == nil {
+		resp.Headers = map[string]string{}
+	}
+	if cur == "" {
+		resp.Headers["Vary"] = h.destinationHeader
+		return
+	}
+	resp.Headers["Vary"] = cur + ", " + h.destinationHeader
 }
 
 // WriteResponse writes a Response to the Fiber context (no body for HEAD).

@@ -85,6 +85,15 @@ func (f MarketResolverFunc) ResolveMarket(ctx context.Context, orgID uuid.UUID, 
 //
 // A zero Branch with a nil error while a selector was sent is treated as
 // ErrDestinationUnknown: an explicit destination never falls back to another.
+//
+// The returned Branch must carry a non-nil ID (a Code alone is not a branch:
+// a nil ID would reach the handlers as an all-zero id); otherwise the request
+// answers 500. It must belong to orgID: a selector or domain of another
+// organization is ErrDestinationUnknown, never that foreign branch. The
+// kernel cannot look inside the host's registry, so it enforces this only
+// when the resolver fills Branch.OrgID (a mismatch is answered as
+// ErrDestinationUnknown); the registry-side check stays the host's
+// responsibility.
 type BranchResolver interface {
 	ResolveBranch(ctx context.Context, orgID uuid.UUID, host, selector string) (Branch, error)
 }
@@ -175,8 +184,11 @@ func WithMarketResolver(m MarketResolver) Option {
 // WithBranchResolver lets Handle fill a missing Principal.Branch from
 // Inbound.Domain and Inbound.Destination once the organization is known. A
 // principal that already carries a branch (a token bound to one) is never
-// re-scoped. An unknown or inactive destination fails the request (404/409)
-// and never falls back to another branch. Without it nothing changes.
+// re-scoped by the domain. A non-empty Inbound.Destination is still resolved
+// and must name that same branch (by ID), else the request fails with
+// ErrDestinationMismatch: an explicit destination is never ignored. An
+// unknown or inactive destination fails the request (404/409) and never falls
+// back to another branch. Without it nothing changes.
 func WithBranchResolver(b BranchResolver) Option {
 	return func(g *Gateway) { g.branches = b }
 }
@@ -237,9 +249,9 @@ func (g *Gateway) MaxBodyBytes() int64 { return g.maxBody }
 // validated, headers allowlisted, Cache-Control/ETag derived, 304 applied).
 // On failure the error wraps one of the typed *Error sentinels (ErrNotFound,
 // ErrMethodNotAllowed, ErrUnauthorized, ErrForbidden, ErrOrgUnresolved,
-// ErrPayloadTooLarge,
-// ErrBadResponse, ErrHandlerFailed) or an *Error from the dispatcher; render
-// it with ErrorResponse.
+// ErrPayloadTooLarge, ErrDestinationUnknown, ErrDestinationInactive,
+// ErrDestinationMismatch, ErrBadResponse, ErrHandlerFailed) or an *Error from
+// the dispatcher; render it with ErrorResponse.
 func (g *Gateway) Handle(ctx context.Context, in Inbound) (Response, error) {
 	if int64(len(in.Body)) > g.maxBody {
 		return Response{}, ErrPayloadTooLarge
@@ -273,11 +285,11 @@ func (g *Gateway) Handle(ctx context.Context, in Inbound) (Response, error) {
 			in.Principal = p
 		}
 	}
-	if p.Branch.IsZero() && g.branches != nil {
-		branch, err := g.resolveBranch(ctx, p.OrgID, in.Domain, in.Destination)
-		if err != nil {
-			return Response{}, err
-		}
+	branch, err := g.branchFor(ctx, p, in)
+	if err != nil {
+		return Response{}, err
+	}
+	if p.Branch != branch {
 		p.Branch = branch
 		in.Principal = p
 	}
@@ -324,9 +336,40 @@ func (g *Gateway) resolveDomain(ctx context.Context, domain string) (uuid.UUID, 
 	return org, nil
 }
 
+// branchFor returns the branch the request acts for. A principal bound to a
+// branch keeps it (validated against its organization); when the request also
+// names a destination explicitly it must resolve to that same branch, so an
+// explicit destination is never silently ignored. Otherwise the resolver
+// decides.
+func (g *Gateway) branchFor(ctx context.Context, p Principal, in Inbound) (Branch, error) {
+	if !p.Branch.IsZero() {
+		if err := p.Branch.validate(p.OrgID); err != nil {
+			return Branch{}, fmt.Errorf("apiroute: principal branch: %w", err)
+		}
+		if g.branches == nil || strings.TrimSpace(in.Destination) == "" {
+			return p.Branch, nil
+		}
+		want, err := g.resolveBranch(ctx, p.OrgID, in.Domain, in.Destination)
+		if err != nil {
+			return Branch{}, err
+		}
+		if want.ID != p.Branch.ID {
+			return Branch{}, fmt.Errorf("%w: destination %q is not the branch the credential is bound to",
+				ErrDestinationMismatch, strings.TrimSpace(in.Destination))
+		}
+		return p.Branch, nil
+	}
+	if g.branches == nil {
+		return Branch{}, nil
+	}
+	return g.resolveBranch(ctx, p.OrgID, in.Domain, in.Destination)
+}
+
 // resolveBranch asks the BranchResolver for the request's branch. Typed
 // destination errors pass through; others answer 500; an unresolved explicit
-// selector is ErrDestinationUnknown (no silent fallback).
+// selector is ErrDestinationUnknown (no silent fallback); a branch of another
+// organization is ErrDestinationUnknown; a branch without ID is a resolver
+// bug (500).
 func (g *Gateway) resolveBranch(ctx context.Context, org uuid.UUID, domain, selector string) (Branch, error) {
 	domain = strings.ToLower(strings.TrimSpace(domain))
 	selector = strings.TrimSpace(selector)
@@ -342,8 +385,17 @@ func (g *Gateway) resolveBranch(ctx context.Context, org uuid.UUID, domain, sele
 		return Branch{}, fmt.Errorf("apiroute: branch of domain %q destination %q: %w", domain, selector, err)
 	}
 	b.Code = strings.TrimSpace(b.Code)
-	if b.IsZero() && selector != "" {
-		return Branch{}, fmt.Errorf("%w: destination %q", ErrDestinationUnknown, selector)
+	if b.IsZero() {
+		if selector != "" {
+			return Branch{}, fmt.Errorf("%w: destination %q", ErrDestinationUnknown, selector)
+		}
+		return Branch{}, nil
+	}
+	if err := b.validate(org); err != nil {
+		if errors.Is(err, ErrDestinationUnknown) {
+			return Branch{}, fmt.Errorf("%w: domain %q destination %q", err, domain, selector)
+		}
+		return Branch{}, fmt.Errorf("apiroute: branch resolver, domain %q destination %q: %w", domain, selector, err)
 	}
 	return b, nil
 }

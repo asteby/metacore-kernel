@@ -53,7 +53,9 @@
 // branch. The destination selector is opaque to the kernel. It reaches the
 // handler as Request.Branch (absent = no branch). An unknown or inactive
 // destination answers 404 "destination_not_found" / 409 "destination_inactive"
-// and never falls back to another branch. Without a resolver nothing changes.
+// and never falls back to another branch. A credential bound to a branch plus
+// a different explicit destination answers 409 "destination_mismatch". Without
+// a resolver nothing changes.
 //
 // Errors: a missing scope answers 403 with code "insufficient_scope", the
 // missing scopes in "required_scopes" (they are part of the route's public

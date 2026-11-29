@@ -1,6 +1,7 @@
 package apiroute
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -152,16 +153,34 @@ type Principal struct {
 }
 
 // Branch identifies a branch of an organization as the gateway carries it.
-// Both fields are opaque to the kernel.
+// ID is required (a Code alone is not a branch); Code and OrgID are optional.
 type Branch struct {
-	// ID is the branch identifier (uuid.Nil = none).
+	// ID is the branch identifier. Required: uuid.Nil with a Code is invalid.
 	ID uuid.UUID `json:"id"`
-	// Code is the branch's stable short code ("" = none).
+	// Code is the branch's stable short code ("" = none). Opaque to the kernel.
 	Code string `json:"code,omitempty"`
+	// OrgID is the organization the branch belongs to. Optional and never
+	// sent to handlers: when the host fills it (resolver result or a branch
+	// bound to a credential), the gateway rejects a branch of another
+	// organization. uuid.Nil = not declared (the host vouches for it).
+	OrgID uuid.UUID `json:"-"`
 }
 
 // IsZero reports whether b names no branch.
 func (b Branch) IsZero() bool { return b.ID == uuid.Nil && b.Code == "" }
+
+// validate checks a non-zero branch: it must have an ID and, when it declares
+// its organization, belong to org. A foreign branch is ErrDestinationUnknown
+// so it is indistinguishable from a missing one.
+func (b Branch) validate(org uuid.UUID) error {
+	if b.ID == uuid.Nil {
+		return errors.New("branch without id")
+	}
+	if b.OrgID != uuid.Nil && org != uuid.Nil && b.OrgID != org {
+		return ErrDestinationUnknown
+	}
+	return nil
+}
 
 // HasScope reports whether the principal holds scope, honouring the "*" and
 // "<area>:*" wildcards.
