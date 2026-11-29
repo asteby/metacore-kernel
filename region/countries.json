@@ -1,0 +1,1605 @@
+[
+ {
+  "code": "AE",
+  "name": "United Arab Emirates",
+  "flag": "🇦🇪",
+  "tax_id_name": "TRN",
+  "currencies": [
+   "AED"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "AL",
+  "name": "Albania",
+  "flag": "🇦🇱",
+  "tax_id_name": "NIPT",
+  "currencies": [
+   "ALL"
+  ],
+  "languages": [
+   "sq"
+  ]
+ },
+ {
+  "code": "AO",
+  "name": "Angola",
+  "flag": "🇦🇴",
+  "tax_id_name": "NIF",
+  "currencies": [
+   "AOA"
+  ],
+  "languages": [
+   "pt"
+  ]
+ },
+ {
+  "code": "AR",
+  "name": "Argentina",
+  "flag": "🇦🇷",
+  "tax_id_name": "CUIT",
+  "currencies": [
+   "ARS"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "AT",
+  "name": "Austria",
+  "flag": "🇦🇹",
+  "tax_id_name": "UID",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "de"
+  ]
+ },
+ {
+  "code": "AU",
+  "name": "Australia",
+  "flag": "🇦🇺",
+  "tax_id_name": "ABN",
+  "currencies": [
+   "AUD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "AZ",
+  "name": "Azerbaijan",
+  "flag": "🇦🇿",
+  "tax_id_name": "VOEN",
+  "currencies": [
+   "AZN"
+  ],
+  "languages": [
+   "az"
+  ]
+ },
+ {
+  "code": "BA",
+  "name": "Bosnia and Herzegovina",
+  "flag": "🇧🇦",
+  "tax_id_name": "PDV",
+  "currencies": [
+   "BAM"
+  ],
+  "languages": [
+   "bs",
+   "hr",
+   "sr"
+  ]
+ },
+ {
+  "code": "BB",
+  "name": "Barbados",
+  "flag": "🇧🇧",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "BBD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "BD",
+  "name": "Bangladesh",
+  "flag": "🇧🇩",
+  "tax_id_name": "BIN",
+  "currencies": [
+   "BDT"
+  ],
+  "languages": [
+   "bn"
+  ]
+ },
+ {
+  "code": "BE",
+  "name": "Belgium",
+  "flag": "🇧🇪",
+  "tax_id_name": "BTW/TVA",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "nl",
+   "fr",
+   "de"
+  ]
+ },
+ {
+  "code": "BG",
+  "name": "Bulgaria",
+  "flag": "🇧🇬",
+  "tax_id_name": "EIK",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "bg"
+  ]
+ },
+ {
+  "code": "BH",
+  "name": "Bahrain",
+  "flag": "🇧🇭",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "BHD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "BO",
+  "name": "Bolivia",
+  "flag": "🇧🇴",
+  "tax_id_name": "NIT",
+  "currencies": [
+   "BOB"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "BR",
+  "name": "Brazil",
+  "flag": "🇧🇷",
+  "tax_id_name": "CNPJ",
+  "currencies": [
+   "BRL"
+  ],
+  "languages": [
+   "pt"
+  ]
+ },
+ {
+  "code": "BS",
+  "name": "Bahamas",
+  "flag": "🇧🇸",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "BSD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "BY",
+  "name": "Belarus",
+  "flag": "🇧🇾",
+  "tax_id_name": "UNP",
+  "currencies": [
+   "BYN"
+  ],
+  "languages": [
+   "be",
+   "ru"
+  ]
+ },
+ {
+  "code": "BZ",
+  "name": "Belize",
+  "flag": "🇧🇿",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "BZD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "CA",
+  "name": "Canada",
+  "flag": "🇨🇦",
+  "tax_id_name": "BN",
+  "currencies": [
+   "CAD"
+  ],
+  "languages": [
+   "en",
+   "fr"
+  ]
+ },
+ {
+  "code": "CD",
+  "name": "DR Congo",
+  "flag": "🇨🇩",
+  "tax_id_name": "NIF",
+  "currencies": [
+   "CDF"
+  ],
+  "languages": [
+   "fr"
+  ]
+ },
+ {
+  "code": "CH",
+  "name": "Switzerland",
+  "flag": "🇨🇭",
+  "tax_id_name": "MWST/TVA",
+  "currencies": [
+   "CHF"
+  ],
+  "languages": [
+   "de",
+   "fr",
+   "it"
+  ]
+ },
+ {
+  "code": "CI",
+  "name": "Ivory Coast",
+  "flag": "🇨🇮",
+  "tax_id_name": "CC",
+  "currencies": [
+   "XOF"
+  ],
+  "languages": [
+   "fr"
+  ]
+ },
+ {
+  "code": "CL",
+  "name": "Chile",
+  "flag": "🇨🇱",
+  "tax_id_name": "RUT",
+  "currencies": [
+   "CLP"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "CM",
+  "name": "Cameroon",
+  "flag": "🇨🇲",
+  "tax_id_name": "NIU",
+  "currencies": [
+   "XAF"
+  ],
+  "languages": [
+   "fr",
+   "en"
+  ]
+ },
+ {
+  "code": "CN",
+  "name": "China",
+  "flag": "🇨🇳",
+  "tax_id_name": "USCC",
+  "currencies": [
+   "CNY"
+  ],
+  "languages": [
+   "zh"
+  ]
+ },
+ {
+  "code": "CO",
+  "name": "Colombia",
+  "flag": "🇨🇴",
+  "tax_id_name": "NIT",
+  "currencies": [
+   "COP"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "CR",
+  "name": "Costa Rica",
+  "flag": "🇨🇷",
+  "tax_id_name": "NITE",
+  "currencies": [
+   "CRC"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "CU",
+  "name": "Cuba",
+  "flag": "🇨🇺",
+  "tax_id_name": "NIT",
+  "currencies": [
+   "CUP"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "CY",
+  "name": "Cyprus",
+  "flag": "🇨🇾",
+  "tax_id_name": "TIC",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "el",
+   "tr"
+  ]
+ },
+ {
+  "code": "CZ",
+  "name": "Czechia",
+  "flag": "🇨🇿",
+  "tax_id_name": "DIC",
+  "currencies": [
+   "CZK"
+  ],
+  "languages": [
+   "cs"
+  ]
+ },
+ {
+  "code": "DE",
+  "name": "Germany",
+  "flag": "🇩🇪",
+  "tax_id_name": "USt-IdNr",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "de"
+  ]
+ },
+ {
+  "code": "DK",
+  "name": "Denmark",
+  "flag": "🇩🇰",
+  "tax_id_name": "CVR",
+  "currencies": [
+   "DKK"
+  ],
+  "languages": [
+   "da"
+  ]
+ },
+ {
+  "code": "DO",
+  "name": "Dominican Republic",
+  "flag": "🇩🇴",
+  "tax_id_name": "RNC",
+  "currencies": [
+   "DOP"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "DZ",
+  "name": "Algeria",
+  "flag": "🇩🇿",
+  "tax_id_name": "NIF",
+  "currencies": [
+   "DZD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "EC",
+  "name": "Ecuador",
+  "flag": "🇪🇨",
+  "tax_id_name": "RUC",
+  "currencies": [
+   "USD"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "EE",
+  "name": "Estonia",
+  "flag": "🇪🇪",
+  "tax_id_name": "KMKR",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "et"
+  ]
+ },
+ {
+  "code": "EG",
+  "name": "Egypt",
+  "flag": "🇪🇬",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "EGP"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "ES",
+  "name": "Spain",
+  "flag": "🇪🇸",
+  "tax_id_name": "CIF/NIF",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "es",
+   "ca",
+   "eu",
+   "gl"
+  ]
+ },
+ {
+  "code": "ET",
+  "name": "Ethiopia",
+  "flag": "🇪🇹",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "ETB"
+  ],
+  "languages": [
+   "am"
+  ]
+ },
+ {
+  "code": "FI",
+  "name": "Finland",
+  "flag": "🇫🇮",
+  "tax_id_name": "ALV-nro",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "fi",
+   "sv"
+  ]
+ },
+ {
+  "code": "FJ",
+  "name": "Fiji",
+  "flag": "🇫🇯",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "FJD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "FR",
+  "name": "France",
+  "flag": "🇫🇷",
+  "tax_id_name": "SIREN",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "fr"
+  ]
+ },
+ {
+  "code": "GB",
+  "name": "United Kingdom",
+  "flag": "🇬🇧",
+  "tax_id_name": "VAT",
+  "currencies": [
+   "GBP"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "GE",
+  "name": "Georgia",
+  "flag": "🇬🇪",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "GEL"
+  ],
+  "languages": [
+   "ka"
+  ]
+ },
+ {
+  "code": "GH",
+  "name": "Ghana",
+  "flag": "🇬🇭",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "GHS"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "GR",
+  "name": "Greece",
+  "flag": "🇬🇷",
+  "tax_id_name": "AFM",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "el"
+  ]
+ },
+ {
+  "code": "GT",
+  "name": "Guatemala",
+  "flag": "🇬🇹",
+  "tax_id_name": "NIT",
+  "currencies": [
+   "GTQ"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "GY",
+  "name": "Guyana",
+  "flag": "🇬🇾",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "GYD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "HK",
+  "name": "Hong Kong",
+  "flag": "🇭🇰",
+  "tax_id_name": "BRN",
+  "currencies": [
+   "HKD"
+  ],
+  "languages": [
+   "zh",
+   "en"
+  ]
+ },
+ {
+  "code": "HN",
+  "name": "Honduras",
+  "flag": "🇭🇳",
+  "tax_id_name": "RTN",
+  "currencies": [
+   "HNL"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "HR",
+  "name": "Croatia",
+  "flag": "🇭🇷",
+  "tax_id_name": "OIB",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "hr"
+  ]
+ },
+ {
+  "code": "HT",
+  "name": "Haiti",
+  "flag": "🇭🇹",
+  "tax_id_name": "NIF",
+  "currencies": [
+   "HTG"
+  ],
+  "languages": [
+   "fr",
+   "ht"
+  ]
+ },
+ {
+  "code": "HU",
+  "name": "Hungary",
+  "flag": "🇭🇺",
+  "tax_id_name": "ANUM",
+  "currencies": [
+   "HUF"
+  ],
+  "languages": [
+   "hu"
+  ]
+ },
+ {
+  "code": "ID",
+  "name": "Indonesia",
+  "flag": "🇮🇩",
+  "tax_id_name": "NPWP",
+  "currencies": [
+   "IDR"
+  ],
+  "languages": [
+   "id"
+  ]
+ },
+ {
+  "code": "IE",
+  "name": "Ireland",
+  "flag": "🇮🇪",
+  "tax_id_name": "VAT",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "en",
+   "ga"
+  ]
+ },
+ {
+  "code": "IL",
+  "name": "Israel",
+  "flag": "🇮🇱",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "ILS"
+  ],
+  "languages": [
+   "he"
+  ]
+ },
+ {
+  "code": "IN",
+  "name": "India",
+  "flag": "🇮🇳",
+  "tax_id_name": "GSTIN",
+  "currencies": [
+   "INR"
+  ],
+  "languages": [
+   "hi",
+   "en"
+  ]
+ },
+ {
+  "code": "IQ",
+  "name": "Iraq",
+  "flag": "🇮🇶",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "IQD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "IR",
+  "name": "Iran",
+  "flag": "🇮🇷",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "IRR"
+  ],
+  "languages": [
+   "fa"
+  ]
+ },
+ {
+  "code": "IS",
+  "name": "Iceland",
+  "flag": "🇮🇸",
+  "tax_id_name": "VSK",
+  "currencies": [
+   "ISK"
+  ],
+  "languages": [
+   "is"
+  ]
+ },
+ {
+  "code": "IT",
+  "name": "Italy",
+  "flag": "🇮🇹",
+  "tax_id_name": "P.IVA",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "it"
+  ]
+ },
+ {
+  "code": "JM",
+  "name": "Jamaica",
+  "flag": "🇯🇲",
+  "tax_id_name": "TRN",
+  "currencies": [
+   "JMD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "JO",
+  "name": "Jordan",
+  "flag": "🇯🇴",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "JOD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "JP",
+  "name": "Japan",
+  "flag": "🇯🇵",
+  "tax_id_name": "Corporate Number",
+  "currencies": [
+   "JPY"
+  ],
+  "languages": [
+   "ja"
+  ]
+ },
+ {
+  "code": "KE",
+  "name": "Kenya",
+  "flag": "🇰🇪",
+  "tax_id_name": "KRA PIN",
+  "currencies": [
+   "KES"
+  ],
+  "languages": [
+   "sw",
+   "en"
+  ]
+ },
+ {
+  "code": "KH",
+  "name": "Cambodia",
+  "flag": "🇰🇭",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "KHR"
+  ],
+  "languages": [
+   "km"
+  ]
+ },
+ {
+  "code": "KR",
+  "name": "South Korea",
+  "flag": "🇰🇷",
+  "tax_id_name": "BRN",
+  "currencies": [
+   "KRW"
+  ],
+  "languages": [
+   "ko"
+  ]
+ },
+ {
+  "code": "KW",
+  "name": "Kuwait",
+  "flag": "🇰🇼",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "KWD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "KZ",
+  "name": "Kazakhstan",
+  "flag": "🇰🇿",
+  "tax_id_name": "BIN/IIN",
+  "currencies": [
+   "KZT"
+  ],
+  "languages": [
+   "kk",
+   "ru"
+  ]
+ },
+ {
+  "code": "LA",
+  "name": "Laos",
+  "flag": "🇱🇦",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "LAK"
+  ],
+  "languages": [
+   "lo"
+  ]
+ },
+ {
+  "code": "LB",
+  "name": "Lebanon",
+  "flag": "🇱🇧",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "LBP"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "LK",
+  "name": "Sri Lanka",
+  "flag": "🇱🇰",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "LKR"
+  ],
+  "languages": [
+   "si",
+   "ta"
+  ]
+ },
+ {
+  "code": "LT",
+  "name": "Lithuania",
+  "flag": "🇱🇹",
+  "tax_id_name": "PVM",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "lt"
+  ]
+ },
+ {
+  "code": "LU",
+  "name": "Luxembourg",
+  "flag": "🇱🇺",
+  "tax_id_name": "TVA",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "fr",
+   "de",
+   "lb"
+  ]
+ },
+ {
+  "code": "LV",
+  "name": "Latvia",
+  "flag": "🇱🇻",
+  "tax_id_name": "PVN",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "lv"
+  ]
+ },
+ {
+  "code": "LY",
+  "name": "Libya",
+  "flag": "🇱🇾",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "LYD"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "MA",
+  "name": "Morocco",
+  "flag": "🇲🇦",
+  "tax_id_name": "ICE",
+  "currencies": [
+   "MAD"
+  ],
+  "languages": [
+   "ar",
+   "fr"
+  ]
+ },
+ {
+  "code": "MD",
+  "name": "Moldova",
+  "flag": "🇲🇩",
+  "tax_id_name": "IDNO",
+  "currencies": [
+   "MDL"
+  ],
+  "languages": [
+   "ro"
+  ]
+ },
+ {
+  "code": "ME",
+  "name": "Montenegro",
+  "flag": "🇲🇪",
+  "tax_id_name": "PIB",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "sr"
+  ]
+ },
+ {
+  "code": "MK",
+  "name": "North Macedonia",
+  "flag": "🇲🇰",
+  "tax_id_name": "EDB",
+  "currencies": [
+   "MKD"
+  ],
+  "languages": [
+   "mk"
+  ]
+ },
+ {
+  "code": "MM",
+  "name": "Myanmar",
+  "flag": "🇲🇲",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "MMK"
+  ],
+  "languages": [
+   "my"
+  ]
+ },
+ {
+  "code": "MN",
+  "name": "Mongolia",
+  "flag": "🇲🇳",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "MNT"
+  ],
+  "languages": [
+   "mn"
+  ]
+ },
+ {
+  "code": "MT",
+  "name": "Malta",
+  "flag": "🇲🇹",
+  "tax_id_name": "VAT",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "mt",
+   "en"
+  ]
+ },
+ {
+  "code": "MU",
+  "name": "Mauritius",
+  "flag": "🇲🇺",
+  "tax_id_name": "BRN",
+  "currencies": [
+   "MUR"
+  ],
+  "languages": [
+   "en",
+   "fr"
+  ]
+ },
+ {
+  "code": "MX",
+  "name": "Mexico",
+  "flag": "🇲🇽",
+  "tax_id_name": "RFC",
+  "currencies": [
+   "MXN"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "MY",
+  "name": "Malaysia",
+  "flag": "🇲🇾",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "MYR"
+  ],
+  "languages": [
+   "ms"
+  ]
+ },
+ {
+  "code": "MZ",
+  "name": "Mozambique",
+  "flag": "🇲🇿",
+  "tax_id_name": "NUIT",
+  "currencies": [
+   "MZN"
+  ],
+  "languages": [
+   "pt"
+  ]
+ },
+ {
+  "code": "NG",
+  "name": "Nigeria",
+  "flag": "🇳🇬",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "NGN"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "NI",
+  "name": "Nicaragua",
+  "flag": "🇳🇮",
+  "tax_id_name": "RUC",
+  "currencies": [
+   "NIO"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "NL",
+  "name": "Netherlands",
+  "flag": "🇳🇱",
+  "tax_id_name": "BTW",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "nl"
+  ]
+ },
+ {
+  "code": "NO",
+  "name": "Norway",
+  "flag": "🇳🇴",
+  "tax_id_name": "MVA",
+  "currencies": [
+   "NOK"
+  ],
+  "languages": [
+   "no"
+  ]
+ },
+ {
+  "code": "NP",
+  "name": "Nepal",
+  "flag": "🇳🇵",
+  "tax_id_name": "PAN",
+  "currencies": [
+   "NPR"
+  ],
+  "languages": [
+   "ne"
+  ]
+ },
+ {
+  "code": "NZ",
+  "name": "New Zealand",
+  "flag": "🇳🇿",
+  "tax_id_name": "IRD",
+  "currencies": [
+   "NZD"
+  ],
+  "languages": [
+   "en",
+   "mi"
+  ]
+ },
+ {
+  "code": "OM",
+  "name": "Oman",
+  "flag": "🇴🇲",
+  "tax_id_name": "VATIN",
+  "currencies": [
+   "OMR"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "PA",
+  "name": "Panama",
+  "flag": "🇵🇦",
+  "tax_id_name": "RUC",
+  "currencies": [
+   "USD"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "PE",
+  "name": "Peru",
+  "flag": "🇵🇪",
+  "tax_id_name": "RUC",
+  "currencies": [
+   "PEN"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "PG",
+  "name": "Papua New Guinea",
+  "flag": "🇵🇬",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "PGK"
+  ],
+  "languages": [
+   "en",
+   "tpi",
+   "ho"
+  ]
+ },
+ {
+  "code": "PH",
+  "name": "Philippines",
+  "flag": "🇵🇭",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "PHP"
+  ],
+  "languages": [
+   "fil",
+   "en"
+  ]
+ },
+ {
+  "code": "PK",
+  "name": "Pakistan",
+  "flag": "🇵🇰",
+  "tax_id_name": "NTN",
+  "currencies": [
+   "PKR"
+  ],
+  "languages": [
+   "ur",
+   "en"
+  ]
+ },
+ {
+  "code": "PL",
+  "name": "Poland",
+  "flag": "🇵🇱",
+  "tax_id_name": "NIP",
+  "currencies": [
+   "PLN"
+  ],
+  "languages": [
+   "pl"
+  ]
+ },
+ {
+  "code": "PR",
+  "name": "Puerto Rico",
+  "flag": "🇵🇷",
+  "tax_id_name": "EIN",
+  "currencies": [
+   "USD"
+  ],
+  "languages": [
+   "es",
+   "en"
+  ]
+ },
+ {
+  "code": "PT",
+  "name": "Portugal",
+  "flag": "🇵🇹",
+  "tax_id_name": "NIF",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "pt"
+  ]
+ },
+ {
+  "code": "PY",
+  "name": "Paraguay",
+  "flag": "🇵🇾",
+  "tax_id_name": "RUC",
+  "currencies": [
+   "PYG"
+  ],
+  "languages": [
+   "es",
+   "gn"
+  ]
+ },
+ {
+  "code": "QA",
+  "name": "Qatar",
+  "flag": "🇶🇦",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "QAR"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "RO",
+  "name": "Romania",
+  "flag": "🇷🇴",
+  "tax_id_name": "CIF",
+  "currencies": [
+   "RON"
+  ],
+  "languages": [
+   "ro"
+  ]
+ },
+ {
+  "code": "RS",
+  "name": "Serbia",
+  "flag": "🇷🇸",
+  "tax_id_name": "PIB",
+  "currencies": [
+   "RSD"
+  ],
+  "languages": [
+   "sr"
+  ]
+ },
+ {
+  "code": "RU",
+  "name": "Russia",
+  "flag": "🇷🇺",
+  "tax_id_name": "INN",
+  "currencies": [
+   "RUB"
+  ],
+  "languages": [
+   "ru"
+  ]
+ },
+ {
+  "code": "RW",
+  "name": "Rwanda",
+  "flag": "🇷🇼",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "RWF"
+  ],
+  "languages": [
+   "rw",
+   "en",
+   "fr"
+  ]
+ },
+ {
+  "code": "SA",
+  "name": "Saudi Arabia",
+  "flag": "🇸🇦",
+  "tax_id_name": "VAT TIN",
+  "currencies": [
+   "SAR"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "SE",
+  "name": "Sweden",
+  "flag": "🇸🇪",
+  "tax_id_name": "Momsnr",
+  "currencies": [
+   "SEK"
+  ],
+  "languages": [
+   "sv"
+  ]
+ },
+ {
+  "code": "SG",
+  "name": "Singapore",
+  "flag": "🇸🇬",
+  "tax_id_name": "UEN",
+  "currencies": [
+   "SGD"
+  ],
+  "languages": [
+   "en",
+   "zh",
+   "ms",
+   "ta"
+  ]
+ },
+ {
+  "code": "SI",
+  "name": "Slovenia",
+  "flag": "🇸🇮",
+  "tax_id_name": "DDV",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "sl"
+  ]
+ },
+ {
+  "code": "SK",
+  "name": "Slovakia",
+  "flag": "🇸🇰",
+  "tax_id_name": "DIC",
+  "currencies": [
+   "EUR"
+  ],
+  "languages": [
+   "sk"
+  ]
+ },
+ {
+  "code": "SN",
+  "name": "Senegal",
+  "flag": "🇸🇳",
+  "tax_id_name": "NINEA",
+  "currencies": [
+   "XOF"
+  ],
+  "languages": [
+   "fr"
+  ]
+ },
+ {
+  "code": "SR",
+  "name": "Suriname",
+  "flag": "🇸🇷",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "SRD"
+  ],
+  "languages": [
+   "nl"
+  ]
+ },
+ {
+  "code": "SV",
+  "name": "El Salvador",
+  "flag": "🇸🇻",
+  "tax_id_name": "NIT",
+  "currencies": [
+   "USD"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "TH",
+  "name": "Thailand",
+  "flag": "🇹🇭",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "THB"
+  ],
+  "languages": [
+   "th"
+  ]
+ },
+ {
+  "code": "TN",
+  "name": "Tunisia",
+  "flag": "🇹🇳",
+  "tax_id_name": "MF",
+  "currencies": [
+   "TND"
+  ],
+  "languages": [
+   "ar"
+  ]
+ },
+ {
+  "code": "TR",
+  "name": "Turkey",
+  "flag": "🇹🇷",
+  "tax_id_name": "VKN",
+  "currencies": [
+   "TRY"
+  ],
+  "languages": [
+   "tr"
+  ]
+ },
+ {
+  "code": "TT",
+  "name": "Trinidad and Tobago",
+  "flag": "🇹🇹",
+  "tax_id_name": "BIR",
+  "currencies": [
+   "TTD"
+  ],
+  "languages": [
+   "en"
+  ]
+ },
+ {
+  "code": "TW",
+  "name": "Taiwan",
+  "flag": "🇹🇼",
+  "tax_id_name": "GUI",
+  "currencies": [
+   "TWD"
+  ],
+  "languages": [
+   "zh"
+  ]
+ },
+ {
+  "code": "TZ",
+  "name": "Tanzania",
+  "flag": "🇹🇿",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "TZS"
+  ],
+  "languages": [
+   "sw",
+   "en"
+  ]
+ },
+ {
+  "code": "UA",
+  "name": "Ukraine",
+  "flag": "🇺🇦",
+  "tax_id_name": "EDRPOU",
+  "currencies": [
+   "UAH"
+  ],
+  "languages": [
+   "uk"
+  ]
+ },
+ {
+  "code": "UG",
+  "name": "Uganda",
+  "flag": "🇺🇬",
+  "tax_id_name": "TIN",
+  "currencies": [
+   "UGX"
+  ],
+  "languages": [
+   "en",
+   "sw"
+  ]
+ },
+ {
+  "code": "US",
+  "name": "United States",
+  "flag": "🇺🇸",
+  "tax_id_name": "EIN",
+  "currencies": [
+   "USD"
+  ],
+  "languages": [
+   "en",
+   "es"
+  ]
+ },
+ {
+  "code": "UY",
+  "name": "Uruguay",
+  "flag": "🇺🇾",
+  "tax_id_name": "RUT",
+  "currencies": [
+   "UYU"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "UZ",
+  "name": "Uzbekistan",
+  "flag": "🇺🇿",
+  "tax_id_name": "INN",
+  "currencies": [
+   "UZS"
+  ],
+  "languages": [
+   "uz"
+  ]
+ },
+ {
+  "code": "VE",
+  "name": "Venezuela",
+  "flag": "🇻🇪",
+  "tax_id_name": "RIF",
+  "currencies": [
+   "VES"
+  ],
+  "languages": [
+   "es"
+  ]
+ },
+ {
+  "code": "VN",
+  "name": "Vietnam",
+  "flag": "🇻🇳",
+  "tax_id_name": "MST",
+  "currencies": [
+   "VND"
+  ],
+  "languages": [
+   "vi"
+  ]
+ },
+ {
+  "code": "ZA",
+  "name": "South Africa",
+  "flag": "🇿🇦",
+  "tax_id_name": "VAT",
+  "currencies": [
+   "ZAR"
+  ],
+  "languages": [
+   "en",
+   "zu",
+   "af"
+  ]
+ }
+]
