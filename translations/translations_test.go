@@ -207,6 +207,8 @@ func TestApplyNotMultilingual(t *testing.T) {
 		"source twice":         {Fields: opts.Fields, Locales: []string{"es", "es-MX", "ES"}},
 		"blank entries":        {Fields: opts.Fields, Locales: []string{"es", " ", ""}},
 		"explicit source only": {Fields: opts.Fields, Locales: []string{"en", "en-US"}, Source: "en"},
+		"source not offered":   {Fields: opts.Fields, Locales: []string{"en"}, Source: "es"},
+		"source not offered 2": {Fields: opts.Fields, Locales: []string{"en", "fr"}, Source: "es"},
 	} {
 		_, err := Apply([]byte(`{}`), []Patch{upd("en", "name", nil, s("x"))}, o)
 		if !errors.Is(err, ErrNotMultilingual) {

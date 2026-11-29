@@ -93,7 +93,7 @@ type ConflictError struct {
 }
 
 func (e *ConflictError) Error() string {
-	return "la traducción cambió; vuelve a cargar el registro (" + e.Locale + "/" + e.Field + ")"
+	return "translations: conflict on " + e.Locale + "/" + e.Field + "; reload the record"
 }
 
 // LocaleNotAllowedError: the locale is not an allowed non-source language.
@@ -136,11 +136,20 @@ func (o Options) AllowedLocales() []string {
 		src = Language(o.Locales[0])
 	}
 	var out []string
+	srcOffered := false
 	for _, l := range o.Locales {
 		l = Language(l)
+		if l == src {
+			srcOffered = true
+		}
 		if l != "" && l != src && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
+	}
+	// Fail closed: a source language the destination does not offer is an
+	// inconsistent policy, so nothing is patchable.
+	if !srcOffered {
+		return nil
 	}
 	return out
 }

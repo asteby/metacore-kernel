@@ -61,6 +61,8 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 
 - Los idiomas se normalizan a lengua (OPS comparaba el texto tal cual).
 - El idioma fuente se excluye por valor, no por posicion: en OPS un perfil con el idioma fuente repetido (`["es","es","en"]`) habria permitido parchear el fuente.
+- Si `Source` no esta entre los `Locales` del destino, el paquete falla cerrado con `ErrNotMultilingual` (OPS exigia al menos 2 idiomas).
+- Borrar exige `Delete: true`; un parche sin `Value` ni `Delete` es `ErrInvalidPatch`. El host que migre desde OPS debe mapear `value: null` a `Delete: true`.
 - La validacion de forma del cuerpo HTTP (los cuatro claves `locale/field/expected/value`, distinguir clave ausente de `null`) sigue siendo del host; el paquete recibe parches ya tipados.
 
 OPS migrara a este paquete en un PR aparte.
