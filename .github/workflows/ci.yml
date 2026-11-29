@@ -71,6 +71,12 @@ jobs:
       - run: go test -count=1 -v ./installer/
       # data_mutate sobre tabla sin columnas de auditoría (legacy), Postgres real.
       - run: go test -count=1 -v -run 'Postgres' ./runtime/wasm/
+      # Muro del dueno en las importaciones WASM (owner_scope_pg_test.go): el `-run Postgres` de arriba las alcanza por nombre, pero este paso falla
+      # si alguna se salta o deja de correr (el caso de TestOwnerPG_* en dynamic).
+      - run: |
+          go test -count=1 -v -run "TestOwnerWasmPostgres_" ./runtime/wasm/ | tee owner-wasm-pg.log
+          ! grep -q -- "--- SKIP" owner-wasm-pg.log
+          test "$(grep -c -- "^--- PASS: TestOwnerWasmPostgres_" owner-wasm-pg.log)" -eq "$(grep -c "^func TestOwnerWasmPostgres_" runtime/wasm/owner_scope_pg_test.go)"
       # Bus durable y libro de entregas en Postgres real: reclamo SKIP LOCKED entre
       # réplicas, publicar/matar/reiniciar y el índice del barredor (CONCURRENTLY,
       # candado entre réplicas). Sin este paso se SALTAN en silencio.

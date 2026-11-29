@@ -243,7 +243,7 @@ func executeDataMutate(ctx context.Context, inv *invocation, reqJSON []byte) []b
 		rollback()
 		return fail(code, eErr.Error())
 	}
-	res, code, mErr := applyMutation(work, &req, data, inc, orgID, tbl, now, dynamic.ActorIDFromContext(ctx), dynamic.BranchIDFromContext(ctx), stageFor(inv, req.Table, req.Model), stagePolicyFor(execCtx, inv, addonKey, orgID, &req), exts, updateStampFor(execCtx, inv, work, orgID, &req))
+	res, code, mErr := applyMutation(work, &req, data, inc, orgID, tbl, now, dynamic.ActorIDFromContext(ctx), dynamic.BranchIDFromContext(ctx), stageFor(inv, req.Table, req.Model), stagePolicyFor(execCtx, inv, addonKey, orgID, &req), exts, updateStampFor(execCtx, inv, work, orgID, &req), inv.ownerPolicyFor(ctx))
 	if mErr != nil {
 		rollback()
 		// A write to an absent table/column is `source_unavailable`, never a
@@ -394,7 +394,7 @@ func stageFor(inv *invocation, table, model string) *dynamic.StageMachine {
 	return inv.stageMachine(table, model)
 }
 
-func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]any, orgID uuid.UUID, tbl string, now time.Time, actorID, branchID string, stage *dynamic.StageMachine, stagePol stagePolicyFn, exts []dynamic.ExtensionTable, updStamp func(before, data, inc map[string]any) (string, error)) (*mutationResult, string, error) {
+func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]any, orgID uuid.UUID, tbl string, now time.Time, actorID, branchID string, stage *dynamic.StageMachine, stagePol stagePolicyFn, exts []dynamic.ExtensionTable, updStamp func(before, data, inc map[string]any) (string, error), own ownerPolicy) (*mutationResult, string, error) {
 	out := &mutationResult{rowID: req.ID}
 	// "<Ext>.<col>" leaves the owner INSERT/UPDATE and is written to the
 	// extension table after the owner row exists. Validation already proved
@@ -426,6 +426,11 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 			return nil, "db_error", baseProbeErr(err)
 		}
 
+		// Data owner wall: a guest never sets data_owner_id (owner_scope.go).
+		if err := own.guardOwnerInput(columns, data, inc, nil); err != nil {
+			return nil, ownerCode(err), err
+		}
+
 		// Tenant column, when the table has one. A CHILD table (a document's
 		// line items) does not: inserting organization_id there died with 42703.
 		// Omitting it is only half the fix — a row with no tenant column of its
@@ -434,7 +439,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		// column keep exactly the behaviour they had.
 		if columns["organization_id"] {
 			vals["organization_id"] = orgID
-		} else if err := verifyChildCreateTenancy(work, tbl, data, orgID); err != nil {
+		} else if err := verifyChildCreateTenancy(work, tbl, data, orgID, own); err != nil {
 			var unverifiable *errChildCreateUnverifiable
 			if errors.As(err, &unverifiable) {
 				return nil, "forbidden", err
@@ -467,6 +472,13 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 				continue
 			}
 			vals[c] = v
+		}
+		ownerID, oErr := own.stampOwner(work, tbl, columns)
+		if oErr != nil {
+			return nil, ownerCode(oErr), oErr
+		}
+		if ownerID != "" {
+			vals[ownerColumn] = ownerID
 		}
 		for c := range vals {
 			cols = append(cols, c)
@@ -507,7 +519,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if err != nil {
 			return nil, "db_error", baseProbeErr(err)
 		}
-		scope, err := resolveOrgScope(work, tbl, columns)
+		scope, err := resolveOrgScope(work, tbl, columns, own)
 		if err != nil {
 			return nil, "db_error", err
 		}
@@ -522,6 +534,9 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 				fmt.Errorf("row %s not found in %s for this organization", out.rowID, req.Table)
 		}
 		out.before = before
+		if err := own.guardOwnerInput(columns, data, inc, before); err != nil {
+			return nil, ownerCode(err), err
+		}
 		// Stamp phase: snapshots follow a changed source, a changed covered
 		// column drops the supervisor authorization. Before the UPDATE so the
 		// stamped columns ride the same statement.
@@ -587,7 +602,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if err != nil {
 			return nil, "db_error", baseProbeErr(err)
 		}
-		scope, err := resolveOrgScope(work, tbl, columns)
+		scope, err := resolveOrgScope(work, tbl, columns, own)
 		if err != nil {
 			return nil, "db_error", err
 		}

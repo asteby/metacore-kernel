@@ -88,6 +88,10 @@ type invocation struct {
 	// entityMode is the host's entity-wall mode for this invocation
 	// (Host.WithEntityScope); off = no wall.
 	entityMode entityscope.Mode
+	// ownerEnabled / ownerRequire: the host's data owner wall options
+	// (Host.WithOwnerScope); see owner_scope.go.
+	ownerEnabled bool
+	ownerRequire bool
 	// sourceOwners resolves table→owners for source_unavailable classification
 	// (Host.WithSourceOwners); sourceInfoCache memoises it per invocation.
 	sourceOwners    SourceOwnersFn

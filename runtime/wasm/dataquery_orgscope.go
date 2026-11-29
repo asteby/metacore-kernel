@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+
+	"github.com/asteby/metacore-kernel/dynamic"
 )
 
 // Tenant scoping for data_query when the target table has no
@@ -30,9 +32,10 @@ import (
 // orgScopeFK is one single-column foreign key from the child table to a parent
 // that carries `organization_id`.
 type orgScopeFK struct {
-	Column       string // child column
-	ParentTable  string // schema-qualified, already quoted
-	ParentColumn string // referenced column on the parent
+	Owner        dynamic.OwnerFilter // owner predicate of the parent table (zero: no wall or no owner column)
+	Column       string              // child column
+	ParentTable  string              // schema-qualified, already quoted
+	ParentColumn string              // referenced column on the parent
 }
 
 // errNoOrgScopePath reports that a table without `organization_id` also has no
@@ -89,8 +92,8 @@ ORDER BY att.attname`
 // The clauses bind the caller's organization to `ph` (a placeholder like
 // "$1"), which is the ONLY parameter they introduce — callers keep full
 // control of their own numbering.
-func orgScopeClauses(work *gorm.DB, tbl string, cols map[string]bool, ph string) ([]string, error) {
-	spec, err := resolveOrgScope(work, tbl, cols)
+func orgScopeClauses(work *gorm.DB, tbl string, cols map[string]bool, ph string, own ownerPolicy) ([]string, error) {
+	spec, err := resolveOrgScope(work, tbl, cols, own)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +106,7 @@ func orgScopeClauses(work *gorm.DB, tbl string, cols map[string]bool, ph string)
 // about the tenant and is dropped — this walk is deliberately ONE level deep:
 // recursing would make the visible row set depend on the shape of the schema
 // several joins away, which is hard to reason about and easy to get wrong.
-func orgScopedForeignKeys(work *gorm.DB, tbl string) ([]orgScopeFK, error) {
+func orgScopedForeignKeys(work *gorm.DB, tbl string, own ownerPolicy) ([]orgScopeFK, error) {
 	rows, err := work.Raw(fkCandidatesSQL, tbl).Rows()
 	if err != nil {
 		return nil, err
@@ -137,10 +140,21 @@ func orgScopedForeignKeys(work *gorm.DB, tbl string) ([]orgScopeFK, error) {
 		if !parentCols["organization_id"] {
 			continue
 		}
+		// Owner inheritance: a child row is visible only through a parent inside the
+		// caller's owner scope. A parent without the live column adds nothing; a
+		// parent whose schema cannot be read fails the whole read (closed).
+		var parentOwner dynamic.OwnerFilter
+		if own.active && parentCols[ownerColumn] {
+			parentOwner, err = own.filter(work, parent)
+			if err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, orgScopeFK{
 			Column:       c.fkCol,
 			ParentTable:  parent,
 			ParentColumn: c.parentCol,
+			Owner:        parentOwner,
 		})
 	}
 	return out, nil
@@ -176,39 +190,58 @@ type orgScopeSpec struct {
 	hasOrgColumn bool
 	fks          []orgScopeFK
 	table        string
+	owner        dynamic.OwnerFilter // owner predicate of the table itself (zero: none)
 }
 
 // resolveOrgScope determines how `tbl` is scoped to an organization. It returns
 // errNoOrgScopePath when the table has neither an organization_id nor a usable
 // parent link — the fail-closed case.
-func resolveOrgScope(work *gorm.DB, tbl string, cols map[string]bool) (*orgScopeSpec, error) {
-	if cols["organization_id"] {
-		return &orgScopeSpec{hasOrgColumn: true, table: tbl}, nil
+func resolveOrgScope(work *gorm.DB, tbl string, cols map[string]bool, own ownerPolicy) (*orgScopeSpec, error) {
+	spec := &orgScopeSpec{table: tbl}
+	if own.active && cols[ownerColumn] {
+		f, err := own.filter(work, tbl)
+		if err != nil {
+			return nil, err
+		}
+		spec.owner = f
 	}
-	fks, err := orgScopedForeignKeys(work, tbl)
+	if cols["organization_id"] {
+		spec.hasOrgColumn = true
+		return spec, nil
+	}
+	fks, err := orgScopedForeignKeys(work, tbl, own)
 	if err != nil {
 		return nil, err
 	}
 	if len(fks) == 0 {
 		return nil, &errNoOrgScopePath{table: tbl}
 	}
-	return &orgScopeSpec{fks: fks, table: tbl}, nil
+	spec.fks = fks
+	return spec, nil
 }
 
 // clauses renders the scope as WHERE fragments binding the organization to ph.
 func (s *orgScopeSpec) clauses(ph string) []string {
+	out := make([]string, 0, len(s.fks)+2)
 	if s.hasOrgColumn {
-		return []string{"organization_id = " + ph}
+		out = append(out, "organization_id = "+ph)
 	}
-	out := make([]string, 0, len(s.fks))
 	for i, fk := range s.fks {
 		alias := fmt.Sprintf("__org_scope_%d", i)
+		ownerSQL := ""
+		if q := fk.Owner.SQL(alias); q != "" {
+			ownerSQL = " AND " + q
+		}
 		out = append(out, fmt.Sprintf(
-			"EXISTS (SELECT 1 FROM %s %s WHERE %s.%s = %s.%s AND %s.organization_id = %s)",
+			"EXISTS (SELECT 1 FROM %s %s WHERE %s.%s = %s.%s AND %s.organization_id = %s%s)",
 			fk.ParentTable, alias,
 			alias, quoteIdent(fk.ParentColumn),
 			s.table, quoteIdent(fk.Column),
-			alias, ph))
+			alias, ph, ownerSQL))
+	}
+	// The table's own owner column, when it has one and the wall is active.
+	if q := s.owner.SQL(""); q != "" {
+		out = append(out, q)
 	}
 	return out
 }

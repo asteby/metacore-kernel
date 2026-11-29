@@ -27,7 +27,7 @@ import (
 //
 //	cubre     alcance de lectura por dueño (OwnerScoper), estampado en Create, inmutabilidad en Update, herencia en hijos inline,
 //	          columna gestionada + índice (audit.go) para la clase tenant efectiva (Model.scope; group excluido).
-//	no cubre  verificación de FK cruzadas por dueño, unicidades con dueño, WASM/db_query, importaciones y jobs: PRs siguientes. Los
+//	no cubre  verificación de FK cruzadas por dueño, unicidades con dueño, db_query (WASM data_* ya lo aplica: runtime/wasm/owner_scope.go), importaciones y jobs: PRs siguientes. Los
 //	          puntos de extensión son OwnerScopeFromContext (lo que cada ruta debe consultar), ApplyOwnerScope (consultas
 //	          escritas a mano) y Service.stampOwner / guardOwnerUpdate (escrituras).
 
@@ -180,25 +180,71 @@ func statementTable(db *gorm.DB) (string, bool) {
 
 // applyOwnerPredicate es el predicado de dueño: mira el esquema (la tabla puede no tener dueño) y falla CERRADO ante cualquier duda.
 func applyOwnerPredicate(db *gorm.DB, table string, sc OwnerScope) *gorm.DB {
-	if table == "" {
-		return failedQuery(db, fmt.Errorf("dynamic: owner scope: cannot resolve the table of this query (no table, alias or subquery): %w", ErrOwnerScopeRequired))
-	}
-	typ, err := columnDataType(db, table, ColDataOwnerID)
+	f, err := ResolveOwnerFilter(db, table, sc)
 	if err != nil {
 		return failedQuery(db, err)
 	}
-	switch typ {
-	case "":
+	switch {
+	case !f.Live:
 		return db // el modelo no tiene dueño (scope: group, tabla del host)
-	case "uuid":
-	default:
-		return failedQuery(db, fmt.Errorf("dynamic: owner scope: %s.%s must be uuid, got %q", table, ColDataOwnerID, typ))
-	}
-	ids := ownerIDStrings(sc.Read)
-	if len(ids) == 0 {
+	case f.Denied():
 		return db.Where("1 = 0")
 	}
-	return db.Where(qualifiedColumn(table, ColDataOwnerID)+" IN ?", ids)
+	return db.Where(qualifiedColumn(table, ColDataOwnerID)+" IN ?", f.ids)
+}
+
+// OwnerFilter is the owner predicate of ONE table for ONE scope, resolved against the live schema. It is the single decision point for
+// "does this table have an owner": the gorm path (applyOwnerPredicate) and hosts that write SQL by hand (the WASM data imports) both go
+// through ResolveOwnerFilter, so reads and writes can never disagree about it. The zero value means "no owner on this table".
+type OwnerFilter struct {
+	// Live reports that the table has a live data_owner_id uuid column: it is filtered, and stamped on create.
+	Live bool
+	ids  []string
+}
+
+// ResolveOwnerFilter looks the table up in the schema and returns its owner filter for sc. The caller decides whether the scope applies
+// (legacy and no scope are no-ops and must not call this). It fails CLOSED: an unresolvable table, an unreadable schema or a column of
+// another type is an error, never an unfiltered read. A table without the column is not an error: it has no owner to filter.
+func ResolveOwnerFilter(db *gorm.DB, table string, sc OwnerScope) (OwnerFilter, error) {
+	if table == "" {
+		return OwnerFilter{}, fmt.Errorf("dynamic: owner scope: cannot resolve the table of this query (no table, alias or subquery): %w", ErrOwnerScopeRequired)
+	}
+	typ, err := columnDataType(db, table, ColDataOwnerID)
+	if err != nil {
+		return OwnerFilter{}, err
+	}
+	switch typ {
+	case "":
+		return OwnerFilter{}, nil
+	case "uuid":
+	default:
+		return OwnerFilter{}, fmt.Errorf("dynamic: owner scope: %s.%s must be uuid, got %q", table, ColDataOwnerID, typ)
+	}
+	return OwnerFilter{Live: true, ids: ownerIDStrings(sc.Read)}, nil
+}
+
+// Denied reports that the filter matches nothing (tenant scope with no visible owner on a table that has one).
+func (f OwnerFilter) Denied() bool { return f.Live && len(f.ids) == 0 }
+
+// SQL renders the predicate for hand-written SQL: `<qualifier>."data_owner_id" IN ('<uuid>', ...)`, or `1 = 0` when no owner is visible.
+// qualifier is an already-quoted table or alias ("" for the bare column). The ids are uuid.UUID values formatted by uuid.String (hex and
+// dashes only), so they are inlined as literals and callers need no extra placeholders. Empty when the table has no owner.
+func (f OwnerFilter) SQL(qualifier string) string {
+	if !f.Live {
+		return ""
+	}
+	if len(f.ids) == 0 {
+		return "1 = 0"
+	}
+	col := quoteIdent(ColDataOwnerID)
+	if qualifier != "" {
+		col = qualifier + "." + col
+	}
+	lits := make([]string, len(f.ids))
+	for i, id := range f.ids {
+		lits[i] = "'" + id + "'"
+	}
+	return col + " IN (" + strings.Join(lits, ", ") + ")"
 }
 
 // failedQuery marca db con err sin contaminar el handle compartido: la consulta falla al ejecutarse en vez de correr sin filtro.

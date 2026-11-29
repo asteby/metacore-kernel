@@ -66,8 +66,40 @@ Con `EnableOwnerScope` apagado el nombre `data_owner_id` no es del kernel (un ad
 
 ## Qué NO cubre todavía
 
-Verificación de FK cruzadas por dueño, unicidades que incluyan al dueño, (efecto colateral: las validaciones de unicidad y los singletons corren DENTRO del filtro del dueño, mientras los índices únicos siguen siendo por organización: un duplicado entre dueños pasa la validación y falla en la base con error de restricción en vez de 422, y una segunda sucursal que cree un singleton falla igual), WASM / `db_query`, importaciones, jobs y las tablas de
+Verificación de FK cruzadas por dueño, unicidades que incluyan al dueño, (efecto colateral: las validaciones de unicidad y los singletons corren DENTRO del filtro del dueño, mientras los índices únicos siguen siendo por organización: un duplicado entre dueños pasa la validación y falla en la base con error de restricción en vez de 422, y una segunda sucursal que cree un singleton falla igual), `db_query` / `db_exec` (RLS por dueño: PR aparte), importaciones, jobs y las tablas de
 extensión 1:1 (`extends`, sin columna de dueño). Una escritura que no pase por `Service.Create` (SQL directo, importación)
 deja el dueño en NULL y, en modo tenant, esa fila no se vera: es lo que los siguientes PRs cierran. Puntos de extensión:
 `OwnerScopeFromContext` (lo que cada ruta debe consultar), `ApplyOwnerScope` (consultas escritas a mano) y
 `Service.stampOwner` / `guardOwnerUpdate` (escrituras).
+
+## Importaciones WASM (`data_query`, `data_mutate`, `data_batch`)
+
+Los guests WASM llegan a las mismas tablas por una segunda puerta. Las tres importaciones de datos aplican el MISMO `OwnerScope` que el
+host lleva en el contexto de la invocación (`dynamic.WithOwnerScope`), igual que `EntityScope`:
+
+```go
+host.WithOwnerScope(wasm.OwnerScopeOptions{Require: true}) // opt-in del host; Require = fallo cerrado sin alcance
+```
+
+| Importación | Modo tenant | Legacy / sin alcance (sin `Require`) |
+| --- | --- | --- |
+| `data_query` (filas y agregados) | `data_owner_id IN (Read)` en tablas con la columna viva; `Read` vacío = `1 = 0` | sin cambios, sin consultar el esquema |
+| `data_mutate` create | estampa `Write`; un `data_owner_id` del guest (en `data` o `inc`) → `forbidden`; sin `Write` → `forbidden` | sin cambios (con `WithOwnerScope`, el valor del guest se descarta) |
+| `data_mutate` update / delete | el id se busca dentro de `Read`: un id de otro dueño responde `not_found` igual que uno inexistente; no se puede cambiar el dueño (reenviar el guardado se descarta) | sin cambios |
+| `data_batch` | igual que `data_mutate` por entrada; cualquier fallo revierte el lote completo | sin cambios |
+
+- «Tiene dueño» lo decide la columna viva (`dynamic.ResolveOwnerFilter`, la misma fuente que `OwnerScoper`): una tabla sin `data_owner_id`
+  se acota solo por organización. Tipo distinto de `uuid` o esquema ilegible → la llamada falla (nunca corre sin filtro).
+- Tablas hijas sin `organization_id` heredan por la FK al padre (patrón de `dataquery_orgscope.go`): la fila es visible solo si su padre
+  está en `Read` cuando el padre tiene la columna; un alta solo puede colgarse de un padre visible. Una tabla hija con su propia columna
+  de dueño se estampa con `Write` (no hereda el dueño del padre).
+- `Require` sin alcance en el contexto equivale a tenant con `Read` vacío y sin `Write`: no se ve ni se escribe en tablas con dueño;
+  `Mode: legacy` explícito sigue siendo no-op.
+- Los ids del alcance se incrustan como literales uuid en el SQL (son `uuid.UUID` del host, nunca texto del guest).
+
+Pruebas: `runtime/wasm/owner_scope_test.go` (unitarias) y `runtime/wasm/owner_scope_pg_test.go` (`TestOwnerWasmPostgres_*`, Postgres real;
+el CI las ejecuta por su prefijo y falla si alguna se salta).
+
+**No cubre todavía**: `db_query` / `db_exec` (RLS por dueño, PR aparte); verificación de FK cruzadas por dueño; unicidades con dueño; las
+lecturas internas que una mutación hace por su cuenta (secuencias, snapshots, reglas entre registros, aprobaciones); la ejecución de
+acciones y los eventos que republica el kernel con filas ya escritas.
