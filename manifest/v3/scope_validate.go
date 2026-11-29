@@ -34,8 +34,6 @@ const (
 // ScopeKinds son los valores declarables, en el orden en que se documentan.
 var ScopeKinds = []ScopeKind{ScopeTenant, ScopeMerchant, ScopeMarket, ScopeShared, ScopeGroup}
 
-// Valid reporta si k es un valor declarable (el vacío no lo es: «sin declarar» se representa con "").
-
 // Effective es el alcance que el kernel aplica DE VERDAD: el declarado o, en su
 // silencio, tenant.
 //
@@ -85,6 +83,8 @@ func scopeLegacyWarnings(m *Manifest) []string {
 
 // EffectiveScope es el alcance efectivo del modelo (ver ScopeKind.Effective).
 func (m Model) EffectiveScope() ScopeKind { return m.Scope.Effective() }
+
+// Valid reporta si k es un valor declarable (el vacío no lo es: «sin declarar» se representa con "").
 func (k ScopeKind) Valid() bool {
 	for _, v := range ScopeKinds {
 		if k == v {
