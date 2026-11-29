@@ -59,9 +59,10 @@ jobs:
           grep -q -- '--- PASS: TestSequencesV2_CON01_ConcurrentCreates/Postgres' con01.log
       # Muro del dueño de datos (owner_scope_pg_test.go): el `-run Postgres` de arriba los alcanza por nombre (TestOwnerScopePostgres_*), pero
       # un cambio de nombre los dejaria fuera EN SILENCIO (ya paso: TestOwnerPG_*). Este paso falla si alguno se salta o no corre.
-      - run: |
+      - shell: bash
+        run: |
           go test -count=1 -v -run "TestOwnerScopePostgres_" ./dynamic/ | tee owner-pg.log
-          ! grep -q -- "--- SKIP" owner-pg.log
+          if grep -q -- "--- SKIP" owner-pg.log; then echo "a TestOwnerScopePostgres_ test was skipped" >&2; exit 1; fi
           test "$(grep -c -- "^--- PASS: TestOwnerScopePostgres_" owner-pg.log)" -eq "$(grep -c "^func TestOwnerScopePostgres_" dynamic/owner_scope_pg_test.go)"
       # El installer también tiene tests que necesitan Postgres real (gated por
       # TEST_POSTGRES_DSN y que, sin esto, se SALTAN en silencio): el pre-flight de
@@ -73,9 +74,10 @@ jobs:
       - run: go test -count=1 -v -run 'Postgres' ./runtime/wasm/
       # Muro del dueno en las importaciones WASM (owner_scope_pg_test.go): el `-run Postgres` de arriba las alcanza por nombre, pero este paso falla
       # si alguna se salta o deja de correr (el caso de TestOwnerPG_* en dynamic).
-      - run: |
+      - shell: bash
+        run: |
           go test -count=1 -v -run "TestOwnerWasmPostgres_" ./runtime/wasm/ | tee owner-wasm-pg.log
-          ! grep -q -- "--- SKIP" owner-wasm-pg.log
+          if grep -q -- "--- SKIP" owner-wasm-pg.log; then echo "a TestOwnerWasmPostgres_ test was skipped" >&2; exit 1; fi
           test "$(grep -c -- "^--- PASS: TestOwnerWasmPostgres_" owner-wasm-pg.log)" -eq "$(grep -c "^func TestOwnerWasmPostgres_" runtime/wasm/owner_scope_pg_test.go)"
       # Bus durable y libro de entregas en Postgres real: reclamo SKIP LOCKED entre
       # réplicas, publicar/matar/reiniciar y el índice del barredor (CONCURRENTLY,

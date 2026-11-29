@@ -427,7 +427,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		}
 
 		// Data owner wall: a guest never sets data_owner_id (owner_scope.go).
-		if err := own.guardOwnerInput(columns, data, inc, nil); err != nil {
+		if err := own.guardOwnerInput(work, tbl, columns, data, inc, nil); err != nil {
 			return nil, ownerCode(err), err
 		}
 
@@ -534,7 +534,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 				fmt.Errorf("row %s not found in %s for this organization", out.rowID, req.Table)
 		}
 		out.before = before
-		if err := own.guardOwnerInput(columns, data, inc, before); err != nil {
+		if err := own.guardOwnerInput(work, tbl, columns, data, inc, before); err != nil {
 			return nil, ownerCode(err), err
 		}
 		// Stamp phase: snapshots follow a changed source, a changed covered

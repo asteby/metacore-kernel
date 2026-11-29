@@ -102,13 +102,46 @@ func (inv *invocation) ownerPolicyFor(ctx context.Context) ownerPolicy {
 	return ownerPolicy{managed: true, active: true, scope: sc}
 }
 
+// errOwnerSchemaDisagree reports that the zero-row probe of a table and the
+// catalog lookup behind dynamic.ResolveOwnerFilter disagree about whether it has
+// a live data_owner_id column (a search_path that resolves a bare name to another
+// schema than current_schema(), a stale catalog cache, a table altered in
+// between). Neither answer can be trusted, so the call fails closed.
+var errOwnerSchemaDisagree = errors.New("data owner scope: the table's data_owner_id column is reported differently by the row probe and by the catalog; refusing to guess")
+
 // filter resolves the owner predicate of tbl (quote-qualified). The zero filter
 // is returned, without touching the schema, when the wall is not active.
-func (p ownerPolicy) filter(work *gorm.DB, tbl string) (dynamic.OwnerFilter, error) {
+//
+// In tenant mode the catalog is ALWAYS consulted (dynamic.ResolveOwnerFilter, the
+// single source of truth shared with the CRUD routes), whatever the probe saw.
+// probed is what the zero-row probe saw of the column; a different answer from
+// the catalog is an error, never an unfiltered read or an unstamped write.
+func (p ownerPolicy) filter(work *gorm.DB, tbl string, probed bool) (dynamic.OwnerFilter, error) {
 	if !p.active {
 		return dynamic.OwnerFilter{}, nil
 	}
-	return dynamic.ResolveOwnerFilter(work, tbl, p.scope)
+	f, err := dynamic.ResolveOwnerFilter(work, tbl, p.scope)
+	if err != nil {
+		return dynamic.OwnerFilter{}, err
+	}
+	if f.Live != probed {
+		return dynamic.OwnerFilter{}, fmt.Errorf("%w (table %s)", errOwnerSchemaDisagree, tbl)
+	}
+	return f, nil
+}
+
+// hasOwnerColumn reports whether the guest-input guard applies to tbl: the wall
+// manages the column and the table has it. In tenant mode the answer comes from
+// the live catalog (through filter), not from the probe alone.
+func (p ownerPolicy) hasOwnerColumn(work *gorm.DB, tbl string, cols map[string]bool) (bool, error) {
+	if !p.managed {
+		return false, nil
+	}
+	if !p.active {
+		return cols[ownerColumn], nil
+	}
+	f, err := p.filter(work, tbl, cols[ownerColumn])
+	return f.Live, err
 }
 
 // ownerColumn is the managed column name, for readability at call sites.
@@ -122,9 +155,10 @@ const ownerColumn = dynamic.ColDataOwnerID
 //   - tenant mode: in `data`, a create refuses it and an update accepts only the
 //     stored value (before != nil), dropping it;
 //   - otherwise (managed, legacy or no scope): the value is dropped silently.
-func (p ownerPolicy) guardOwnerInput(cols map[string]bool, data, inc map[string]any, before map[string]any) error {
-	if !p.managed || !cols[ownerColumn] {
-		return nil
+func (p ownerPolicy) guardOwnerInput(work *gorm.DB, tbl string, cols map[string]bool, data, inc map[string]any, before map[string]any) error {
+	has, err := p.hasOwnerColumn(work, tbl, cols)
+	if err != nil || !has {
+		return err
 	}
 	if _, sent := inc[ownerColumn]; sent {
 		return errOwnerForged
@@ -144,10 +178,10 @@ func (p ownerPolicy) guardOwnerInput(cols map[string]bool, data, inc map[string]
 // live owner column or the wall is not active. A tenant call without a Write
 // owner fails closed.
 func (p ownerPolicy) stampOwner(work *gorm.DB, tbl string, cols map[string]bool) (string, error) {
-	if !p.active || !cols[ownerColumn] {
+	if !p.active {
 		return "", nil
 	}
-	f, err := p.filter(work, tbl)
+	f, err := p.filter(work, tbl, cols[ownerColumn])
 	if err != nil {
 		return "", err
 	}
@@ -174,7 +208,13 @@ func ownerUUID(v any) (uuid.UUID, bool) {
 	case string:
 		s = x
 	case []byte:
+		if len(x) == 16 { // raw uuid bytes, as some drivers return a uuid column
+			id, err := uuid.FromBytes(x)
+			return id, err == nil && id != uuid.Nil
+		}
 		s = string(x)
+	case [16]byte:
+		return uuid.UUID(x), uuid.UUID(x) != uuid.Nil
 	case uuid.UUID:
 		return x, x != uuid.Nil
 	case fmt.Stringer:

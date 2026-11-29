@@ -144,8 +144,8 @@ func orgScopedForeignKeys(work *gorm.DB, tbl string, own ownerPolicy) ([]orgScop
 		// caller's owner scope. A parent without the live column adds nothing; a
 		// parent whose schema cannot be read fails the whole read (closed).
 		var parentOwner dynamic.OwnerFilter
-		if own.active && parentCols[ownerColumn] {
-			parentOwner, err = own.filter(work, parent)
+		if own.active {
+			parentOwner, err = own.filter(work, parent, parentCols[ownerColumn])
 			if err != nil {
 				return nil, err
 			}
@@ -198,8 +198,8 @@ type orgScopeSpec struct {
 // parent link — the fail-closed case.
 func resolveOrgScope(work *gorm.DB, tbl string, cols map[string]bool, own ownerPolicy) (*orgScopeSpec, error) {
 	spec := &orgScopeSpec{table: tbl}
-	if own.active && cols[ownerColumn] {
-		f, err := own.filter(work, tbl)
+	if own.active {
+		f, err := own.filter(work, tbl, cols[ownerColumn])
 		if err != nil {
 			return nil, err
 		}

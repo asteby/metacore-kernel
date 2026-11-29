@@ -90,6 +90,10 @@ host.WithOwnerScope(wasm.OwnerScopeOptions{Require: true}) // opt-in del host; R
 
 - «Tiene dueño» lo decide la columna viva (`dynamic.ResolveOwnerFilter`, la misma fuente que `OwnerScoper`): una tabla sin `data_owner_id`
   se acota solo por organización. Tipo distinto de `uuid` o esquema ilegible → la llamada falla (nunca corre sin filtro).
+- En modo tenant el catálogo se consulta SIEMPRE, lo haya visto o no la sonda de cero filas de la importación. Si la sonda y el catálogo
+  discrepan sobre la columna (tabla alterada tras cachear la respuesta, nombre sin esquema que el `search_path` resuelve a otro esquema que
+  `current_schema()`), la llamada falla (`db_error`): ni lecturas sin filtro ni altas sin dueño. Esto aplica a la tabla, a los padres por FK
+  y a la guarda de `data_owner_id` del guest.
 - Tablas hijas sin `organization_id` heredan por la FK al padre (patrón de `dataquery_orgscope.go`): la fila es visible solo si su padre
   está en `Read` cuando el padre tiene la columna; un alta solo puede colgarse de un padre visible. Una tabla hija con su propia columna
   de dueño se estampa con `Write` (no hereda el dueño del padre).

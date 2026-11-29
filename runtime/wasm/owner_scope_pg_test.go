@@ -481,3 +481,203 @@ func TestOwnerWasmPostgres_ChildInheritsParentOwner(t *testing.T) {
 		t.Fatalf("line under a foreign order: want forbidden, got %+v", bad)
 	}
 }
+
+// ---- The catalog is the only source of truth (fail closed on disagreement) ----
+//
+// The zero-row probe of a table and the catalog lookup behind
+// dynamic.ResolveOwnerFilter can disagree about data_owner_id: the table was
+// altered after the catalog answer was cached, or a bare table name resolves
+// through the search_path to another schema than current_schema(). In tenant
+// mode the wall consults the catalog ALWAYS and refuses to guess: no rows leak
+// and nothing is written without an owner.
+
+func (f *ownerFixture) dropOwnerColumn(t *testing.T, tbl string) {
+	t.Helper()
+	if err := f.db.Exec(fmt.Sprintf(`ALTER TABLE %s DROP COLUMN data_owner_id`, tbl)).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *ownerFixture) addOwnerColumn(t *testing.T, tbl string) {
+	t.Helper()
+	if err := f.db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN data_owner_id uuid`, tbl)).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantClosed(t *testing.T, what string, env dmEnvelope) {
+	t.Helper()
+	if env.Success {
+		t.Fatalf("%s: must fail closed, but succeeded: %+v", what, env)
+	}
+}
+
+// The column appears after the catalog answered "no owner" (stale cache): reads,
+// creates, updates and deletes through the wasm host all refuse.
+func TestOwnerWasmPostgres_StaleCatalogAfterAlterFailsClosed(t *testing.T) {
+	f := newOwnerFixture(t)
+	a, b := f.branchA, f.branchB
+	f.dropOwnerColumn(t, f.items)
+	inv := f.inv(t, true, false)
+
+	// Warm the catalog cache with "no owner": this works, the table has none.
+	if got := queryNames(t, tenant(a, a), inv, "items"); len(got) != 0 {
+		t.Fatalf("empty table returned %v", got)
+	}
+
+	f.addOwnerColumn(t, f.items)
+	foreign := f.seedItem(t, &b, "b-secret")
+
+	out := executeDataQueryRecords(tenant(a, a), inv, []byte(`{"table":"items"}`))
+	if env := unmarshalDataQuery(t, out); env.Success || strings.Contains(string(out), "b-secret") {
+		t.Fatalf("stale catalog leaked another owner's rows: %s", out)
+	}
+
+	// Writes run in their own transaction, where the catalog is read fresh: they
+	// see the live column, so they stamp the caller's owner and never touch a
+	// row of another owner (the same not_found as a missing id).
+	env := mutateOut(t, tenant(a, a), inv, `{"op":"create","table":"items","model":"Item","data":{"name":"mine"}}`)
+	if !env.Success {
+		t.Fatalf("create: %+v", env.Error)
+	}
+	if got, _ := f.ownerOfItem(t, env.Data.ID); got != a.String() {
+		t.Fatalf("created owner = %q, want %s (a row without owner would be invisible to its author)", got, a)
+	}
+	for op, body := range map[string]string{
+		"update": fmt.Sprintf(`{"op":"update","table":"items","model":"Item","id":"%s","data":{"name":"hijack"}}`, foreign),
+		"delete": fmt.Sprintf(`{"op":"delete","table":"items","model":"Item","id":"%s"}`, foreign),
+	} {
+		env := mutateOut(t, tenant(a, a), inv, body)
+		if env.Success || env.Error.Code != "not_found" {
+			t.Fatalf("%s of a foreign row: want not_found, got %+v", op, env)
+		}
+	}
+	if got, ok := f.ownerOfItem(t, foreign); !ok || got != b.String() {
+		t.Fatalf("the foreign row was touched: ok=%v owner=%q", ok, got)
+	}
+	var name string
+	if err := f.db.Raw(fmt.Sprintf(`SELECT name FROM %s WHERE id = ?`, f.items), foreign).Row().Scan(&name); err != nil || name != "b-secret" {
+		t.Fatalf("the foreign row changed: %q %v", name, err)
+	}
+}
+
+// A batch after the column was added stamps every row with the caller's owner
+// (the transaction reads the catalog fresh); no row is left without one.
+func TestOwnerWasmPostgres_BatchStampsAfterAlter(t *testing.T) {
+	f := newOwnerFixture(t)
+	a := f.branchA
+	f.dropOwnerColumn(t, f.items)
+	inv := f.inv(t, true, false)
+	queryNames(t, tenant(a, a), inv, "items")
+	f.addOwnerColumn(t, f.items)
+
+	out := executeDataBatch(tenant(a, a), inv, []byte(`{"ops":[{"op":"create","table":"items","model":"Item","data":{"name":"one"}},{"op":"create","table":"items","model":"Item","data":{"name":"two"}}]}`))
+	if !strings.Contains(string(out), `"success":true`) {
+		t.Fatalf("batch: %s", out)
+	}
+	var unowned, total int
+	if err := f.db.Raw(fmt.Sprintf(`SELECT count(*) FILTER (WHERE data_owner_id IS NULL), count(*) FROM %s`, f.items)).Row().Scan(&unowned, &total); err != nil || total != 2 || unowned != 0 {
+		t.Fatalf("rows=%d unowned=%d (%v), want 2 stamped rows", total, unowned, err)
+	}
+}
+
+// Children without organization_id inherit the owner through the parent FK. A
+// parent whose owner column the catalog does not know yet must not let child
+// rows of another owner through, nor accept a child under it.
+func TestOwnerWasmPostgres_StaleCatalogChildByFKFailsClosed(t *testing.T) {
+	f := newOwnerFixture(t)
+	a, c := f.branchA, f.branchC
+	f.dropOwnerColumn(t, f.orders)
+	inv := f.inv(t, true, false)
+
+	order := uuid.NewString()
+	if err := f.db.Exec(fmt.Sprintf(`INSERT INTO %s (id, organization_id, name) VALUES (?, ?, 'o')`, f.orders), order, f.org).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Exec(fmt.Sprintf(`INSERT INTO %s (id, order_id, qty) VALUES (?, ?, 7)`, f.lines), uuid.NewString(), order).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Warm the catalog cache of the parent with "no owner".
+	if env := unmarshalDataQuery(t, executeDataQueryRecords(tenant(a, a), inv, []byte(`{"table":"lines"}`))); !env.Success || len(env.Data.Rows) != 1 {
+		t.Fatalf("warm-up read: %+v", env)
+	}
+
+	f.addOwnerColumn(t, f.orders)
+	if err := f.db.Exec(fmt.Sprintf(`UPDATE %s SET data_owner_id = ?`, f.orders), c.String()).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	out := executeDataQueryRecords(tenant(a, a), inv, []byte(`{"table":"lines"}`))
+	if env := unmarshalDataQuery(t, out); env.Success {
+		t.Fatalf("a child under another owner's parent leaked through a stale catalog: %s", out)
+	}
+	if env := mutateOut(t, tenant(a, a), inv, fmt.Sprintf(`{"op":"create","table":"lines","model":"Line","data":{"order_id":"%s","qty":2}}`, order)); env.Success || env.Error.Code != "forbidden" {
+		t.Fatalf("child under a foreign owner's parent: want forbidden, got %+v", env)
+	}
+	var n int
+	if err := f.db.Raw(fmt.Sprintf(`SELECT count(*) FROM %s`, f.lines)).Row().Scan(&n); err != nil || n != 1 {
+		t.Fatalf("lines = %d (%v), want the single seeded one", n, err)
+	}
+}
+
+// A bare table name that the search_path resolves to a schema other than
+// current_schema(): the probe sees the column, a catalog lookup on
+// current_schema() does not. The wall must not read that as "no owner".
+func TestOwnerWasmPostgres_SearchPathMismatchFailsClosed(t *testing.T) {
+	f := newOwnerFixture(t)
+	a, b := f.branchA, f.branchB
+	sfx := strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	empty, other, tbl := "ow_empty_"+sfx, "ow_real_"+sfx, "ow_sp_items_"+sfx
+
+	sqlDB, err := f.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1) // SET search_path is per connection: keep exactly one
+	t.Cleanup(func() {
+		f.db.Exec("RESET search_path")
+		f.db.Exec("DROP SCHEMA IF EXISTS " + other + " CASCADE")
+		f.db.Exec("DROP SCHEMA IF EXISTS " + empty + " CASCADE")
+	})
+	for _, ddl := range []string{
+		"CREATE SCHEMA " + empty,
+		"CREATE SCHEMA " + other,
+		fmt.Sprintf(`CREATE TABLE %s.%s (id uuid PRIMARY KEY, organization_id uuid NOT NULL, data_owner_id uuid, name text, created_at timestamptz NOT NULL DEFAULT NOW(), updated_at timestamptz NOT NULL DEFAULT NOW(), deleted_at timestamptz)`, other, tbl),
+		fmt.Sprintf("SET search_path TO %s, %s", empty, other),
+	} {
+		if err := f.db.Exec(ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, o := range []struct {
+		owner uuid.UUID
+		name  string
+	}{{a, "a-row"}, {b, "b-secret"}} {
+		if err := f.db.Exec(fmt.Sprintf(`INSERT INTO %s.%s (id, organization_id, data_owner_id, name) VALUES (?, ?, ?, ?)`, other, tbl), uuid.NewString(), f.org, o.owner.String(), o.name).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bus, _, _ := captureBus(t, "inventory.*")
+	inv := testInvocation(f.db, bus, f.org, f.enforcer(), func(l string) string {
+		if l == "items" {
+			return tbl // bare: resolved by the search_path, not by a schema qualifier
+		}
+		return l
+	})
+	inv.ownerEnabled = true
+
+	// Control: legacy reads see both rows, so the setup really resolves the table.
+	if got := queryNames(t, context.Background(), inv, "items"); len(got) != 2 {
+		t.Fatalf("setup is wrong, legacy sees %v", got)
+	}
+	out := executeDataQueryRecords(tenant(a, a), inv, []byte(`{"table":"items"}`))
+	if env := unmarshalDataQuery(t, out); env.Success || strings.Contains(string(out), "b-secret") {
+		t.Fatalf("search_path mismatch leaked another owner's rows: %s", out)
+	}
+	wantClosed(t, "create", mutateOut(t, tenant(a, a), inv, `{"op":"create","table":"items","model":"Item","data":{"name":"orphan"}}`))
+	var n int
+	if err := f.db.Raw(fmt.Sprintf(`SELECT count(*) FROM %s.%s`, other, tbl)).Row().Scan(&n); err != nil || n != 2 {
+		t.Fatalf("rows = %d (%v), want the 2 seeded: a create slipped in without an owner", n, err)
+	}
+}

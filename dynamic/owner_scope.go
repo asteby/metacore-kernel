@@ -27,7 +27,7 @@ import (
 //
 //	cubre     alcance de lectura por dueño (OwnerScoper), estampado en Create, inmutabilidad en Update, herencia en hijos inline,
 //	          columna gestionada + índice (audit.go) para la clase tenant efectiva (Model.scope; group excluido).
-//	no cubre  verificación de FK cruzadas por dueño, unicidades con dueño, db_query (WASM data_* ya lo aplica: runtime/wasm/owner_scope.go), importaciones y jobs: PRs siguientes. Los
+//	no cubre  verificación de FK cruzadas por dueño, unicidades con dueño, db_query (the WASM data_* imports apply it: runtime/wasm/owner_scope.go), importaciones y jobs: PRs siguientes. Los
 //	          puntos de extensión son OwnerScopeFromContext (lo que cada ruta debe consultar), ApplyOwnerScope (consultas
 //	          escritas a mano) y Service.stampOwner / guardOwnerUpdate (escrituras).
 
