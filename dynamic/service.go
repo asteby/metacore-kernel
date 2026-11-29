@@ -586,18 +586,10 @@ func New(cfg Config) *Service {
 	if cfg.Scoper == nil {
 		cfg.Scoper = OrganizationScoper{}
 	}
-	// EL ALCANCE POR MERCADO ES DEL KERNEL, no del host. Nació como composición
-	// opcional (MarketScoper{Inner: …}) y ningún host la compuso: Ops entregaba
-	// BranchAwareScoper a secas, así que un modelo que declaraba `scope: market`
-	// (Product, Category, Customer) se veía igual desde todos los mercados —
-	// «declarado y no aplicado» (God's Nutrition, 28-nov-2026). Envolverlo aquí
-	// hace que TODA ruta del motor (lista, agregado, opciones, búsqueda, facetas)
-	// y todo host lo apliquen sin poder olvidarlo. Es inocuo donde la llamada no
-	// trae mercado (dynamic.WithMarket) o la tabla no tiene `markets` jsonb, que
-	// es el caso de todo host que no usa mercados.
-	if _, ya := cfg.Scoper.(MarketScoper); !ya {
-		cfg.Scoper = MarketScoper{Inner: cfg.Scoper}
-	}
+	// El alcance por mercado es OPT-IN: el host que lo quiere compone
+	// MarketScoper{Inner: …} él mismo. El motor no lo envuelve por defecto ni
+	// estampa `markets` en las altas (revertido de #716): un tenant sin mercados
+	// no debe acumular `markets` en filas nuevas.
 	// Capture whether the host explicitly provided a search clause BEFORE
 	// defaulting — only an explicit clause is threaded into List's builder, so
 	// List's default search behaviour (builder ILIKE) is unchanged unless the
@@ -1052,10 +1044,6 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	}
 
 	s.scope.InjectOnCreate(input, user)
-	// El mercado de la llamada se estampa igual que la organización y la
-	// sucursal: una fila creada desde un mercado nace atada a él (ver
-	// market_scope.go). Sin mercado en la llamada o sin columna `markets`, no-op.
-	s.stampMarketOnCreate(ctx, tableName, input)
 	input[ColCreatedByID] = user.GetID()
 	input[ColUpdatedByID] = user.GetID()
 
