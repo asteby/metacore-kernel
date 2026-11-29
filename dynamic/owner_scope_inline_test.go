@@ -20,11 +20,21 @@ import (
 
 func newOwnerInlineService(t *testing.T, enable, require bool) (*Service, *gorm.DB) {
 	t.Helper()
+	return newOwnerInlineServiceShape(t, enable, require, true, true)
+}
+
+// newOwnerInlineServiceShape arma el servicio con las 3 decisiones del host por separado: opción del motor (enable), columna viva en la
+// tabla (hasCol) y campo en la estructura (hasField), para probar sus combinaciones.
+func newOwnerInlineServiceShape(t *testing.T, enable, require, hasCol, hasField bool) (*Service, *gorm.DB) {
+	t.Helper()
 	db := setupTestDB(t)
 	defs := icDefs()
 	types := map[string]reflect.Type{}
 	for name, def := range defs {
-		cols := "id TEXT PRIMARY KEY, organization_id TEXT, data_owner_id TEXT, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME, created_by_id TEXT, updated_by_id TEXT, deleted_by_id TEXT"
+		cols := "id TEXT PRIMARY KEY, organization_id TEXT, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME, created_by_id TEXT, updated_by_id TEXT, deleted_by_id TEXT"
+		if hasCol {
+			cols += ", data_owner_id TEXT"
+		}
 		for _, c := range def.Columns {
 			sqlType := "TEXT"
 			if c.Type == "decimal" {
@@ -33,7 +43,7 @@ func newOwnerInlineService(t *testing.T, enable, require bool) (*Service, *gorm.
 			cols += ", " + c.Name + " " + sqlType
 		}
 		mustExec(t, db, fmt.Sprintf("CREATE TABLE %s (%s)", def.TableName, cols))
-		typ, err := BuildStructTypeWithOptions(def, StructOptions{DataOwnerField: true})
+		typ, err := BuildStructTypeWithOptions(def, StructOptions{DataOwnerField: hasField})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,4 +234,81 @@ func TestOwnerCreate_GroupModelIsExcluded(t *testing.T) {
 	if n := icCount(t, db, "og_things"); n != 1 {
 		t.Fatalf("filas = %d", n)
 	}
+}
+
+// Combinaciones de las decisiones del host (opción del motor × columna viva × campo en la estructura) y del modo del alcance. Las
+// escrituras y las lecturas deciden «¿tiene dueño?» con la misma fuente (la columna viva) y ninguna combinación debe filtrar un
+// data_owner_id forjado ni producir un INSERT que nombre una columna inexistente.
+func TestOwnerCreate_FlagCombinations(t *testing.T) {
+	a := uuid.New()
+	forged := uuid.NewString()
+	legacy := WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy})
+	user := newUser(uuid.New())
+	cases := []struct {
+		name                     string
+		enable, hasCol, hasField bool
+		ctx                      context.Context
+		wantErr                  error
+		wantColumn               bool // la tabla tiene data_owner_id
+		skipStoredCheck          bool
+	}{
+		{name: "tenant + columna + campo: estampa el Write y rechaza lo forjado", enable: true, hasCol: true, hasField: true, ctx: tenantCtx(a, a), wantErr: ErrOwnerImmutable, wantColumn: true},
+		{name: "legacy + columna + campo: el forjado se descarta (NULL)", enable: true, hasCol: true, hasField: true, ctx: legacy, wantColumn: true},
+		{name: "sin alcance + columna + campo: el forjado se descarta (NULL)", enable: true, hasCol: true, hasField: true, ctx: context.Background(), wantColumn: true},
+		{name: "tenant + campo sin columna: no hay dueño, no hay 42703 ni rechazo", enable: true, hasCol: false, hasField: true, ctx: tenantCtx(a, a), wantColumn: false},
+		{name: "legacy + campo sin columna: el INSERT no nombra la columna", enable: true, hasCol: false, hasField: true, ctx: legacy, wantColumn: false},
+		{name: "tenant + columna sin campo: falla CERRADO (no deja la fila con dueño NULL)", enable: true, hasCol: true, hasField: false, ctx: tenantCtx(a, a), wantErr: ErrOwnerScopeRequired, wantColumn: true},
+		{name: "legacy + columna sin campo: sin cambios", enable: true, hasCol: true, hasField: false, ctx: legacy, wantColumn: true},
+		{name: "opción apagada + columna + campo: el kernel no gestiona el nombre", enable: false, hasCol: true, hasField: true, ctx: tenantCtx(a, a), wantColumn: true, skipStoredCheck: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db := newOwnerInlineServiceShape(t, tc.enable, false, tc.hasCol, tc.hasField)
+			id := uuid.NewString()
+			_, err := svc.Create(tc.ctx, "IcRule", user, map[string]any{"id": id, "name": "R", ColDataOwnerID: forged})
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err=%v, quería %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			if !tc.wantColumn || tc.skipStoredCheck {
+				return
+			}
+			owners := ownersOf(t, db, "ic_rules")
+			if len(owners) != 1 {
+				t.Fatalf("filas=%d", len(owners))
+			}
+			if owners[0] != nil {
+				t.Fatalf("el dueño forjado %s no puede sobrevivir: guardado %v", forged, owners[0])
+			}
+		})
+	}
+}
+
+// Edición: el dueño forjado nunca llega al UPDATE en legacy / sin alcance.
+func TestOwnerUpdate_ForgedOwnerNeverWritten(t *testing.T) {
+	a := uuid.New()
+	forged := uuid.NewString()
+	legacy := WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy})
+	user := newUser(uuid.New())
+	for name, ctx := range map[string]context.Context{"legacy": legacy, "sin alcance": context.Background()} {
+		t.Run(name, func(t *testing.T) {
+			svc, db := newOwnerInlineService(t, true, false)
+			id := uuid.New()
+			if _, err := svc.Create(ctx, "IcRule", user, map[string]any{"id": id.String(), "name": "R"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Update(ctx, "IcRule", user, id, map[string]any{"name": "R2", ColDataOwnerID: forged}); err != nil {
+				t.Fatalf("update: %v", err)
+			}
+			if owners := ownersOf(t, db, "ic_rules"); len(owners) != 1 || owners[0] != nil {
+				t.Fatalf("el dueño no puede cambiar en legacy: %v", owners)
+			}
+		})
+	}
+	_ = a
 }

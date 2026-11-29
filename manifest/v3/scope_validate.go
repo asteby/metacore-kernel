@@ -70,6 +70,15 @@ func scopeLegacyWarnings(m *Manifest) []string {
 		if mod.Scope == ScopeMarket || mod.Scope == ScopeShared {
 			out = append(out, fmt.Sprintf("[scope_legacy] models[%d] (%s).scope %q is legacy and inert: the kernel isolates by data owner (tenant by default; use \"group\" to opt out)", mi, mod.Key, mod.Scope))
 		}
+		// group queda fuera del aislamiento por dueño: si aun así declara su propia data_owner_id, el motor decide por la columna viva
+		// y la filtrará y estampará igual (docs/data-owner.md). Se avisa para que el autor lo retire o lo asuma.
+		if !mod.Scope.OwnerManaged() {
+			for _, c := range mod.Columns {
+				if c.Name == "data_owner_id" {
+					out = append(out, fmt.Sprintf("[scope_owner_column] models[%d] (%s).scope %q is not owner-managed but declares a data_owner_id column: the kernel filters and stamps any live data_owner_id column, so it will isolate this model by owner anyway", mi, mod.Key, mod.Scope))
+				}
+			}
+		}
 	}
 	return out
 }

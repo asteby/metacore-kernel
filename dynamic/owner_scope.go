@@ -89,6 +89,15 @@ func withOwnerInherit(ctx context.Context, owner string) context.Context {
 	return context.WithValue(ctx, ownerInheritKey{}, owner)
 }
 
+// clearOwnerInherit retira la herencia del contexto: la consume el alta del hijo y no debe filtrarse a lo que hagan sus hooks (otros
+// registros sin relación con el padre).
+func clearOwnerInherit(ctx context.Context) context.Context {
+	if ownerInheritFromContext(ctx) == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, ownerInheritKey{}, "")
+}
+
 func ownerInheritFromContext(ctx context.Context) string {
 	v, _ := ctx.Value(ownerInheritKey{}).(string)
 	return v
@@ -247,23 +256,84 @@ func (s *Service) ownerEnforced(ctx context.Context) (OwnerScope, bool, error) {
 	return sc, true, nil
 }
 
-// stampOwner estampa el dueño en un alta (Create) y rechaza el que envíe el cliente. No-op: opción apagada, legacy, o modelo sin
-// columna de dueño (scope: group). El dueño es el heredado del padre (hijos inline) o, si no, el Write del alcance.
-func (s *Service) stampOwner(ctx context.Context, instance any, input map[string]any) error {
+// ownerInput es lo que el cliente mandó en data_owner_id. Service.Create/Update lo sacan SIEMPRE del cuerpo (takeOwnerInput) antes de
+// cualquier otra cosa: la columna es gestionada, así que ninguna ruta (legacy, sin alcance ni tenant) la deja pasar al INSERT/UPDATE.
+type ownerInput struct {
+	sent  bool
+	value any
+}
+
+// ownerField reporta si el kernel gestiona data_owner_id en este modelo: opción del host encendida Y el campo existe en la estructura.
+// Con la opción apagada el nombre no es del kernel (un addon puede declarar su propia columna data_owner_id) y no se toca.
+func (s *Service) ownerField(instance any) bool {
 	if !s.ownerScope {
-		return nil
+		return false
 	}
-	if _, owned := structColumnSet(instance)[ColDataOwnerID]; !owned {
-		return nil
+	_, ok := structColumnSet(instance)[ColDataOwnerID]
+	return ok
+}
+
+// ownerColumnLive es la fuente de verdad de «la tabla tiene dueño»: su columna viva, la misma que mira el filtro de lectura
+// (applyOwnerPredicate). known=false: no se pudo averiguar el esquema (se asume que la columna del campo está).
+func (s *Service) ownerColumnLive(ctx context.Context, table string) (live, known bool) {
+	cols := s.liveColumns(ctx, table)
+	if cols == nil {
+		return false, false
+	}
+	_, live = cols[ColDataOwnerID]
+	return live, true
+}
+
+// takeOwnerInput saca data_owner_id del cuerpo del cliente (en el sitio) cuando el kernel gestiona el campo, y devuelve lo que traía.
+// Debe llamarse antes de clonar el cuerpo original (repetición tras aprobación): un dueño forjado no sobrevive ni ahí.
+func (s *Service) takeOwnerInput(instance any, input map[string]any) ownerInput {
+	if !s.ownerField(instance) {
+		return ownerInput{}
+	}
+	v, sent := input[ColDataOwnerID]
+	delete(input, ColDataOwnerID)
+	return ownerInput{sent: sent, value: v}
+}
+
+// ownerWritable decide si esta escritura debe estampar/vigilar el dueño, con la MISMA fuente que la lectura (la columna viva):
+//
+//	columna viva + campo   → gestionado (se estampa y se vigila)
+//	sin columna            → sin dueño: no se estampa y writeDB omite el campo (no hay 42703)
+//	columna viva sin campo → la lectura ya filtra la tabla pero el kernel no puede estamparla: con alcance activo la escritura FALLA
+//	                         CERRADO (si no, la fila quedaría con dueño NULL, invisible para su propio autor)
+func (s *Service) ownerWritable(ctx context.Context, table string, instance any) (sc OwnerScope, manage bool, err error) {
+	if !s.ownerScope {
+		return OwnerScope{}, false, nil
+	}
+	hasField := s.ownerField(instance)
+	live, known := s.ownerColumnLive(ctx, table)
+	if known && !live {
+		return OwnerScope{}, false, nil
+	}
+	if !hasField && !(known && live) {
+		return OwnerScope{}, false, nil
 	}
 	sc, active, err := s.ownerEnforced(ctx)
 	if err != nil {
-		return err
+		return sc, false, err
 	}
 	if !active {
-		return nil
+		return sc, false, nil
 	}
-	if _, sent := input[ColDataOwnerID]; sent {
+	if !hasField {
+		return sc, false, fmt.Errorf("dynamic: owner scope: table %q has %s but its model has no such field (set StructOptions.DataOwnerField): %w", table, ColDataOwnerID, ErrOwnerScopeRequired)
+	}
+	return sc, true, nil
+}
+
+// stampOwner estampa el dueño en un alta (Create) y rechaza el que envió el cliente (in, ya sacado del cuerpo). No-op: opción apagada,
+// legacy, sin alcance o modelo sin dueño (scope: group, sin columna). El dueño es el heredado del padre (hijos inline) o el Write.
+func (s *Service) stampOwner(ctx context.Context, table string, instance any, input map[string]any, in ownerInput) error {
+	sc, manage, err := s.ownerWritable(ctx, table, instance)
+	if err != nil || !manage {
+		return err
+	}
+	if in.sent {
 		return ErrOwnerImmutable
 	}
 	owner := ownerInheritFromContext(ctx)
@@ -277,26 +347,17 @@ func (s *Service) stampOwner(ctx context.Context, instance any, input map[string
 	return nil
 }
 
-// guardOwnerUpdate impide que una edición mueva la fila de dueño: un data_owner_id igual al guardado se descarta en silencio (un
-// formulario que reenvía el registro entero no falla); uno distinto se rechaza. before es la fila ya cargada (y acotada).
-func (s *Service) guardOwnerUpdate(ctx context.Context, instance any, before, input map[string]any) error {
-	if !s.ownerScope {
-		return nil
-	}
-	if _, owned := structColumnSet(instance)[ColDataOwnerID]; !owned {
-		return nil
-	}
-	if _, active, err := s.ownerEnforced(ctx); err != nil || !active {
+// guardOwnerUpdate impide que una edición mueva la fila de dueño: un data_owner_id igual al guardado se acepta (un formulario que
+// reenvía el registro entero no falla; no se reescribe); uno distinto se rechaza. before es la fila ya cargada (y acotada). Fuera del
+// modo tenant el valor del cliente ya se descartó (takeOwnerInput) y no se rechaza nada.
+func (s *Service) guardOwnerUpdate(ctx context.Context, table string, instance any, before map[string]any, in ownerInput) error {
+	_, manage, err := s.ownerWritable(ctx, table, instance)
+	if err != nil || !manage || !in.sent {
 		return err
 	}
-	sent, present := input[ColDataOwnerID]
-	if !present {
-		return nil
-	}
-	if sent == nil || fmt.Sprint(sent) != fmt.Sprint(before[ColDataOwnerID]) {
+	if in.value == nil || fmt.Sprint(in.value) != fmt.Sprint(before[ColDataOwnerID]) {
 		return ErrOwnerImmutable
 	}
-	delete(input, ColDataOwnerID)
 	return nil
 }
 

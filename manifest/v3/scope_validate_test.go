@@ -147,3 +147,30 @@ func TestModelScope_LegacyScopesWarn(t *testing.T) {
 		}
 	}
 }
+
+// group que declara su propia data_owner_id: el motor la filtrará igual (decide por la columna viva), así que se avisa.
+func TestModelScope_GroupWithOwnerColumnWarns(t *testing.T) {
+	owner := map[string]interface{}{"name": "data_owner_id", "type": "uuid"}
+	warns, err := ValidateWithOptions(mustJSON(t, aliasManifest(scopeModel("group", owner))), Options{Strict: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, w := range warns {
+		found = found || strings.Contains(w, "[scope_owner_column]")
+	}
+	if !found {
+		t.Errorf("falta el aviso scope_owner_column en %v", warns)
+	}
+	for _, scope := range []string{"", "tenant"} {
+		warns, err := ValidateWithOptions(mustJSON(t, aliasManifest(scopeModel(scope, owner))), Options{Strict: true})
+		if err != nil {
+			t.Fatalf("%q: %v", scope, err)
+		}
+		for _, w := range warns {
+			if strings.Contains(w, "scope_owner_column") {
+				t.Errorf("scope %q no debe avisar: %s", scope, w)
+			}
+		}
+	}
+}

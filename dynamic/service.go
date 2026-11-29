@@ -1118,6 +1118,8 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	// Audit columns are runtime-owned: whatever the client sent for them is
 	// discarded, then the actor is stamped (docs/audit-columns.md).
 	stripAuditInput(input)
+	// data_owner_id es gestionado: se saca SIEMPRE del cuerpo del cliente (tambien en legacy / sin alcance), antes de la copia original.
+	ownerIn := s.takeOwnerInput(instance, input)
 	orig := cloneMap(input)
 
 	// Document lines (document_forms) are rows of the line model, not columns:
@@ -1147,9 +1149,11 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 
 	s.scope.InjectOnCreate(input, user)
 	// Dueño de datos (owner_scope.go): estampa el del alcance (o el del padre, en un hijo inline) y rechaza el que mande el cliente.
-	if err := s.stampOwner(ctx, instance, input); err != nil {
+	if err := s.stampOwner(ctx, tableName, instance, input, ownerIn); err != nil {
 		return nil, err
 	}
+	// La herencia del padre ya se consumio: no se filtra a los hooks del hijo.
+	ctx = clearOwnerInherit(ctx)
 	input[ColCreatedByID] = user.GetID()
 	input[ColUpdatedByID] = user.GetID()
 
@@ -1438,6 +1442,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 
 	// Audit columns are runtime-owned: discard what the client sent for them.
 	stripAuditInput(input)
+	ownerIn := s.takeOwnerInput(instance, input)
 	// Mass assignment: la identidad de la fila y su tenant no se mueven por
 	// el body, y el host puede vedar mas campos (UpdateDenyFields).
 	s.stripUpdateDeny(model, input)
@@ -1548,7 +1553,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		before = toMap(instance)
 
 		// El dueño no se mueve con una edición (owner_scope.go).
-		if err := s.guardOwnerUpdate(ctx, instance, before, input); err != nil {
+		if err := s.guardOwnerUpdate(ctx, tableName, instance, before, ownerIn); err != nil {
 			return err
 		}
 

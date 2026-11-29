@@ -266,6 +266,17 @@ func ownerInstance(t *testing.T, owned bool) any {
 	return reflect.New(typ).Interface()
 }
 
+// stampFor emula lo que hace Service.Create con el cuerpo del cliente: saca data_owner_id (takeOwnerInput) y estampa.
+func stampFor(s *Service, ctx context.Context, instance any, in map[string]any) error {
+	oi := s.takeOwnerInput(instance, in)
+	return s.stampOwner(ctx, "", instance, in, oi)
+}
+
+func guardFor(s *Service, ctx context.Context, instance any, before, in map[string]any) error {
+	oi := s.takeOwnerInput(instance, in)
+	return s.guardOwnerUpdate(ctx, "", instance, before, oi)
+}
+
 func TestStampOwner(t *testing.T) {
 	a, parent := uuid.New(), uuid.New()
 	owned, plain := ownerInstance(t, true), ownerInstance(t, false)
@@ -273,61 +284,73 @@ func TestStampOwner(t *testing.T) {
 
 	t.Run("estampa el Write del alcance", func(t *testing.T) {
 		in := map[string]any{"label": "x"}
-		if err := on.stampOwner(tenantCtx(a, a), owned, in); err != nil || in[ColDataOwnerID] != a.String() {
+		if err := stampFor(on, tenantCtx(a, a), owned, in); err != nil || in[ColDataOwnerID] != a.String() {
 			t.Fatalf("err=%v in=%v", err, in)
 		}
 	})
 	t.Run("el hijo hereda el dueño del padre, no el Write", func(t *testing.T) {
 		in := map[string]any{}
 		ctx := withOwnerInherit(tenantCtx(a, a, parent), parent.String())
-		if err := on.stampOwner(ctx, owned, in); err != nil || in[ColDataOwnerID] != parent.String() {
+		if err := stampFor(on, ctx, owned, in); err != nil || in[ColDataOwnerID] != parent.String() {
 			t.Fatalf("err=%v in=%v", err, in)
+		}
+	})
+	t.Run("la herencia se puede retirar del contexto", func(t *testing.T) {
+		ctx := withOwnerInherit(context.Background(), parent.String())
+		if ownerInheritFromContext(clearOwnerInherit(ctx)) != "" {
+			t.Fatal("clearOwnerInherit debe vaciar la herencia")
+		}
+		if ownerInheritFromContext(ctx) != parent.String() {
+			t.Fatal("el contexto original no cambia")
 		}
 	})
 	t.Run("rechaza el dueño enviado por el cliente", func(t *testing.T) {
 		for _, sent := range []any{uuid.NewString(), a.String(), nil, ""} {
 			in := map[string]any{ColDataOwnerID: sent}
-			if err := on.stampOwner(tenantCtx(a, a), owned, in); !errors.Is(err, ErrOwnerImmutable) || !errors.Is(err, ErrInvalidInput) {
+			if err := stampFor(on, tenantCtx(a, a), owned, in); !errors.Is(err, ErrOwnerImmutable) || !errors.Is(err, ErrInvalidInput) {
 				t.Fatalf("enviado %v: err=%v", sent, err)
 			}
 		}
 	})
 	t.Run("sin dueño de escritura no hay alta", func(t *testing.T) {
-		err := on.stampOwner(tenantCtx(uuid.Nil, a), owned, map[string]any{})
+		err := stampFor(on, tenantCtx(uuid.Nil, a), owned, map[string]any{})
 		if !errors.Is(err, ErrOwnerScopeRequired) || !errors.Is(err, ErrForbidden) {
 			t.Fatalf("err=%v", err)
 		}
 	})
-	t.Run("legacy y sin alcance: no-op total (el cliente conserva su campo)", func(t *testing.T) {
+	t.Run("legacy y sin alcance: no estampa ni rechaza, pero el campo del cliente se DESCARTA", func(t *testing.T) {
 		for name, ctx := range map[string]context.Context{
 			"legacy": WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy, Write: a}),
 			"sin":    context.Background(),
 		} {
-			in := map[string]any{ColDataOwnerID: "lo-que-mande-el-addon"}
-			if err := on.stampOwner(ctx, owned, in); err != nil || in[ColDataOwnerID] != "lo-que-mande-el-addon" {
-				t.Fatalf("%s: err=%v in=%v", name, err, in)
+			in := map[string]any{ColDataOwnerID: uuid.NewString(), "label": "x"}
+			if err := stampFor(on, ctx, owned, in); err != nil {
+				t.Fatalf("%s: err=%v", name, err)
+			}
+			if _, forged := in[ColDataOwnerID]; forged || in["label"] != "x" {
+				t.Fatalf("%s: un data_owner_id forjado no puede llegar al INSERT: %v", name, in)
 			}
 		}
 	})
 	t.Run("RequireOwner sin alcance rechaza; legacy explícito no", func(t *testing.T) {
 		req := &Service{ownerScope: true, requireOwner: true}
-		if err := req.stampOwner(context.Background(), owned, map[string]any{}); !errors.Is(err, ErrOwnerScopeRequired) {
+		if err := stampFor(req, context.Background(), owned, map[string]any{}); !errors.Is(err, ErrOwnerScopeRequired) {
 			t.Fatalf("err=%v", err)
 		}
 		legacy := WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy})
-		if err := req.stampOwner(legacy, owned, map[string]any{}); err != nil {
+		if err := stampFor(req, legacy, owned, map[string]any{}); err != nil {
 			t.Fatalf("legacy: %v", err)
 		}
 	})
-	t.Run("modelo sin columna de dueño (group): ni estampa ni rechaza", func(t *testing.T) {
+	t.Run("modelo sin campo de dueño (group): ni estampa ni rechaza ni toca el cuerpo", func(t *testing.T) {
 		in := map[string]any{ColDataOwnerID: "x"}
-		if err := on.stampOwner(tenantCtx(a, a), plain, in); err != nil || in[ColDataOwnerID] != "x" {
+		if err := stampFor(on, tenantCtx(a, a), plain, in); err != nil || in[ColDataOwnerID] != "x" {
 			t.Fatalf("err=%v in=%v", err, in)
 		}
 	})
-	t.Run("opción apagada: no-op aunque haya alcance", func(t *testing.T) {
-		in := map[string]any{}
-		if err := (&Service{}).stampOwner(tenantCtx(a, a), owned, in); err != nil || len(in) != 0 {
+	t.Run("opción apagada: no-op total (el nombre no es del kernel)", func(t *testing.T) {
+		in := map[string]any{ColDataOwnerID: "del-addon"}
+		if err := stampFor(&Service{}, tenantCtx(a, a), owned, in); err != nil || in[ColDataOwnerID] != "del-addon" {
 			t.Fatalf("err=%v in=%v", err, in)
 		}
 	})
@@ -340,11 +363,11 @@ func TestGuardOwnerUpdate(t *testing.T) {
 	before := map[string]any{ColDataOwnerID: a.String()}
 
 	in := map[string]any{"label": "x"}
-	if err := on.guardOwnerUpdate(tenantCtx(a, a), owned, before, in); err != nil {
+	if err := guardFor(on, tenantCtx(a, a), owned, before, in); err != nil {
 		t.Fatalf("sin dueño en el body: %v", err)
 	}
 	in = map[string]any{ColDataOwnerID: a.String(), "label": "x"}
-	if err := on.guardOwnerUpdate(tenantCtx(a, a), owned, before, in); err != nil {
+	if err := guardFor(on, tenantCtx(a, a), owned, before, in); err != nil {
 		t.Fatalf("mismo dueño: %v", err)
 	}
 	if _, still := in[ColDataOwnerID]; still {
@@ -352,21 +375,28 @@ func TestGuardOwnerUpdate(t *testing.T) {
 	}
 	for _, sent := range []any{b.String(), nil, ""} {
 		in = map[string]any{ColDataOwnerID: sent}
-		if err := on.guardOwnerUpdate(tenantCtx(a, a), owned, before, in); !errors.Is(err, ErrOwnerImmutable) {
+		if err := guardFor(on, tenantCtx(a, a), owned, before, in); !errors.Is(err, ErrOwnerImmutable) {
 			t.Fatalf("enviado %v: err=%v", sent, err)
 		}
 	}
-	// Legacy / apagado: no-op.
-	in = map[string]any{ColDataOwnerID: b.String()}
+	// Legacy / sin alcance: no rechaza, pero el dueño del cliente NO llega al UPDATE.
 	legacy := WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy})
-	if err := on.guardOwnerUpdate(legacy, owned, before, in); err != nil || in[ColDataOwnerID] != b.String() {
-		t.Fatalf("legacy: err=%v in=%v", err, in)
+	for name, ctx := range map[string]context.Context{"legacy": legacy, "sin": context.Background()} {
+		in = map[string]any{ColDataOwnerID: b.String(), "label": "x"}
+		if err := guardFor(on, ctx, owned, before, in); err != nil {
+			t.Fatalf("%s: err=%v", name, err)
+		}
+		if _, forged := in[ColDataOwnerID]; forged {
+			t.Fatalf("%s: el dueño forjado no puede llegar al UPDATE: %v", name, in)
+		}
 	}
-	if err := (&Service{}).guardOwnerUpdate(tenantCtx(a, a), owned, before, in); err != nil {
-		t.Fatalf("apagado: %v", err)
+	// Opción apagada y modelo sin campo: no se toca el cuerpo.
+	in = map[string]any{ColDataOwnerID: b.String()}
+	if err := guardFor(&Service{}, tenantCtx(a, a), owned, before, in); err != nil || in[ColDataOwnerID] != b.String() {
+		t.Fatalf("apagado: err=%v in=%v", err, in)
 	}
-	if err := on.guardOwnerUpdate(tenantCtx(a, a), ownerInstance(t, false), before, in); err != nil {
-		t.Fatalf("sin columna: %v", err)
+	if err := guardFor(on, tenantCtx(a, a), ownerInstance(t, false), before, in); err != nil || in[ColDataOwnerID] != b.String() {
+		t.Fatalf("sin campo: err=%v in=%v", err, in)
 	}
 }
 

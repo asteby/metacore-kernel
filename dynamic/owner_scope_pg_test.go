@@ -175,7 +175,7 @@ func (e *ownerPG) list(t *testing.T, ctx context.Context) []string {
 }
 
 // Cada ruta que pasa por el alcance del motor acota por dueño: solo se ve lo de Read.
-func TestOwnerPG_TenantScopesEveryRoute(t *testing.T) {
+func TestOwnerScopePostgres_TenantScopesEveryRoute(t *testing.T) {
 	{
 		{
 			e := newOwnerPG(t, ownerPGOpts{enable: true})
@@ -263,7 +263,7 @@ func TestOwnerPG_TenantScopesEveryRoute(t *testing.T) {
 }
 
 // Read con varios dueños = su unión; Read vacío = nada (falla CERRADO).
-func TestOwnerPG_ReadSetAndClosedFailure(t *testing.T) {
+func TestOwnerScopePostgres_ReadSetAndClosedFailure(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true})
 	if got := e.list(t, e.ctxFor(e.owners[0], e.owners[1])); !reflect.DeepEqual(got, idSet(e.rowA, e.rowB)) {
 		t.Fatalf("unión A+B = %v", got)
@@ -282,7 +282,7 @@ func TestOwnerPG_ReadSetAndClosedFailure(t *testing.T) {
 }
 
 // Legacy no cambia nada; RequireOwner solo cierra la llamada SIN contexto.
-func TestOwnerPG_LegacyChangesNothing_RequireClosesSilence(t *testing.T) {
+func TestOwnerScopePostgres_LegacyChangesNothing_RequireClosesSilence(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true})
 	every := idSet(e.rowA, e.rowB, e.rN)
 	legacy := WithOwnerScope(context.Background(), OwnerScope{Mode: OwnerModeLegacy})
@@ -291,14 +291,15 @@ func TestOwnerPG_LegacyChangesNothing_RequireClosesSilence(t *testing.T) {
 			t.Fatalf("%s: lista = %v, quería todo %v", name, got, every)
 		}
 	}
-	// El alta legacy no estampa ni rechaza: el addon que ya escribía su data_owner_id lo sigue haciendo.
+	// El alta legacy no estampa ni rechaza, pero data_owner_id es gestionado: lo que mande el cliente se DESCARTA (no se puede forjar el
+	// dueño antes de inscribir la organización).
 	own := uuid.New()
 	out, err := e.svc.Create(legacy, e.item, e.user, map[string]any{"label": "viejo", "data_owner_id": own.String()})
 	if err != nil {
 		t.Fatalf("create legacy: %v", err)
 	}
-	if got := e.ownerOfRow(t, e.itemT, uuid.MustParse(fmt.Sprint(out["id"]))); fmt.Sprint(got) != own.String() {
-		t.Fatalf("legacy debe conservar lo enviado: %v", got)
+	if got := e.ownerOfRow(t, e.itemT, uuid.MustParse(fmt.Sprint(out["id"]))); got != nil {
+		t.Fatalf("legacy no puede guardar un dueño enviado por el cliente: %v", got)
 	}
 
 	req := newOwnerPG(t, ownerPGOpts{enable: true, require: true})
@@ -314,7 +315,7 @@ func TestOwnerPG_LegacyChangesNothing_RequireClosesSilence(t *testing.T) {
 }
 
 // Sin EnableOwnerScope el kernel se comporta como siempre aunque el contexto traiga un alcance tenant.
-func TestOwnerPG_DisabledIgnoresScope(t *testing.T) {
+func TestOwnerScopePostgres_DisabledIgnoresScope(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: false})
 	if got := e.list(t, e.ctxFor(e.owners[0])); !reflect.DeepEqual(got, idSet(e.rowA, e.rowB, e.rN)) {
 		t.Fatalf("opción apagada: lista = %v", got)
@@ -328,7 +329,7 @@ func TestOwnerPG_DisabledIgnoresScope(t *testing.T) {
 	}
 }
 
-func TestOwnerPG_StampsAndIsImmutable(t *testing.T) {
+func TestOwnerScopePostgres_StampsAndIsImmutable(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true})
 	ctx := e.ctxFor(e.owners[0], e.owners[1])
 
@@ -373,7 +374,7 @@ func TestOwnerPG_StampsAndIsImmutable(t *testing.T) {
 }
 
 // Hijos inline: en el alta heredan el dueño del padre; en la edición, el del PADRE guardado (no el Write de la llamada).
-func TestOwnerPG_InlineChildrenInheritParentOwner(t *testing.T) {
+func TestOwnerScopePostgres_InlineChildrenInheritParentOwner(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true})
 	ctx := e.ctxFor(e.owners[0], e.owners[1])
 
@@ -407,7 +408,7 @@ func TestOwnerPG_InlineChildrenInheritParentOwner(t *testing.T) {
 }
 
 // scope: group no tiene columna de dueño: sin filtro, sin estampado y sin rechazo, ni con RequireOwner.
-func TestOwnerPG_GroupModelIsExcluded(t *testing.T) {
+func TestOwnerScopePostgres_GroupModelIsExcluded(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true, require: true})
 	if has := columnExists(t, e.db, e.groupT, "data_owner_id"); has {
 		t.Fatal("el modelo group no debe llevar data_owner_id")
@@ -454,7 +455,7 @@ func ownerIndexValid(t *testing.T, db *gorm.DB, name string) (exists, valid bool
 }
 
 // La columna gestionada sobre una tabla YA POBLADA: aditiva, sin tocar las filas, índice válido, idempotente, y solo con la opción.
-func TestOwnerPG_EnsureAuditColumnsAddsOwnerColumnOnPopulatedTable(t *testing.T) {
+func TestOwnerScopePostgres_EnsureAuditColumnsAddsOwnerColumnOnPopulatedTable(t *testing.T) {
 	db, sfx := pgTestDB(t)
 	table := "owner_legacy_" + sfx
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (id uuid PRIMARY KEY, organization_id uuid, label text,
@@ -523,7 +524,7 @@ func TestOwnerPG_EnsureAuditColumnsAddsOwnerColumnOnPopulatedTable(t *testing.T)
 }
 
 // SyncSchema/CreateTable (camino del instalador) con la opción del host.
-func TestOwnerPG_CreateTableWithOptionsAddsOwnerColumn(t *testing.T) {
+func TestOwnerScopePostgres_CreateTableWithOptionsAddsOwnerColumn(t *testing.T) {
 	db, sfx := pgTestDB(t)
 	addon := "ownerpg" + sfx
 	org := uuid.New()
@@ -559,7 +560,7 @@ func TestOwnerPG_CreateTableWithOptionsAddsOwnerColumn(t *testing.T) {
 }
 
 // Una tabla con esquema se busca en SU esquema (no en current_schema()): si no, parecería «sin dueño» y el filtro fallaría ABIERTO.
-func TestOwnerPG_SchemaQualifiedTableIsFiltered(t *testing.T) {
+func TestOwnerScopePostgres_SchemaQualifiedTableIsFiltered(t *testing.T) {
 	e := newOwnerPG(t, ownerPGOpts{enable: true})
 	ctx := e.ctxFor(e.owners[0])
 	var rows []map[string]any
