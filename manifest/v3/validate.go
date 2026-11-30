@@ -1897,6 +1897,7 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 			where := fmt.Sprintf("models[%d].columns[%d]", mi, ci)
 			errs = append(errs, validateOptionWhen(where, c.DependsOn, c.Options.Static)...)
 		}
+		summaryKeys := map[string]struct{}{}
 		for ri, rel := range mod.Relations {
 			where := fmt.Sprintf("models[%d].relations[%d]", mi, ri)
 			switch rel.Kind {
@@ -1915,6 +1916,7 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 				errs = append(errs, fmt.Sprintf("%s.foreign_key is empty", where))
 			}
 			errs = append(errs, validateInlineRelation(where, rel, colsByModel, requiredAddons)...)
+			errs = append(errs, validateRelationSummary(&m, where, rel, ownCols, summaryKeys, colsByModel)...)
 			// Tier-1 rollups: target must be a column on the PARENT (this
 			// model); from (if present) must be a column on the CHILD
 			// (relation.Through); fn must be in the enum; exactly one of

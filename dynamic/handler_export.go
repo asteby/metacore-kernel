@@ -8,6 +8,7 @@ import (
 
 	"github.com/asteby/metacore-kernel/importer"
 	"github.com/asteby/metacore-kernel/modelbase"
+	"github.com/asteby/metacore-kernel/relsummary"
 	"github.com/asteby/metacore-kernel/query"
 	"github.com/gofiber/fiber/v3"
 )
@@ -312,6 +313,10 @@ func exportColsFromMeta(cols []modelbase.ColumnDef) ([]exportCol, map[string]exp
 	byKey := make(map[string]exportCol, len(cols)*2)
 	for _, col := range cols {
 		if col.Hidden || col.Key == "" || col.Key == "actions" {
+			continue
+		}
+		// A relation summary is a list-only virtual column (not in the export query).
+		if col.Type == relsummary.ColumnType {
 			continue
 		}
 		// Pure image columns (no avatar-with-name) are useless in a spreadsheet.

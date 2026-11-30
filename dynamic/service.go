@@ -913,6 +913,10 @@ func (s *Service) List(ctx context.Context, model string, user modelbase.AuthUse
 	if err := s.mergeExtensions(ctx, exts, items); err != nil {
 		return nil, query.PageMeta{}, err
 	}
+	// Relation summary columns (one batched query per summary per page, scoped
+	// like the child model's own list); before the mask so a gated summary key
+	// is removed like any column.
+	s.mergeRelationSummaries(ctx, model, tableMeta, mask, user, params, items)
 	items = mask.RedactRows(items)
 	s.resolveMediaURLs(ctx, user, tableMeta, items)
 	items = query.ProjectMaps(items, params.Fields)

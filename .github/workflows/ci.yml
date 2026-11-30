@@ -50,6 +50,10 @@ jobs:
           go-version: '1.27'
           cache: true
       - run: go test -count=1 -v -run 'Postgres' ./dynamic/
+      - run: |
+          go test -count=1 -v -run 'TestRelationSummaryPostgres_' ./dynamic/ | tee relsum.log
+          ! grep -q -- '--- SKIP: TestRelationSummaryPostgres_' relsum.log
+          grep -q -- '--- PASS: TestRelationSummaryPostgres_OwnerScopeBatchAndNumeric' relsum.log
       # Totales por moneda (K2): las pruebas viven en TestPostgres_* para que el filtro de arriba las ejecute; aquí se exige que NO se salten.
       - run: |
           go test -count=1 -v -run 'TestPostgres_AggregateTotalsByCurrency' ./dynamic/ | tee aggcur.log

@@ -930,6 +930,7 @@ func mapModelRelations(in []v3.ModelRelation) []RelationDef {
 			Addon:        r.Addon,
 			Widget:       r.Widget,
 			Rollups:      mapRollups(r.Rollups),
+			Summary:      r.Summary,
 		})
 	}
 	return out

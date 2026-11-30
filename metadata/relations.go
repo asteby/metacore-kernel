@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/asteby/metacore-kernel/modelbase"
+	"github.com/asteby/metacore-kernel/relsummary"
 )
 
 // AutoDeriveRefs is a TableTransformer that stamps ColumnDef.Ref on every
@@ -53,6 +54,7 @@ func deriveRefsFromDef(def modelbase.ModelDefiner, meta *modelbase.TableMetadata
 		return
 	}
 	byCol := make(map[string]string, len(relations))
+	var summaries []modelbase.ColumnDef
 	for _, r := range relations {
 		switch {
 		case strings.EqualFold(r.Kind, "belongs_to"):
@@ -85,9 +87,14 @@ func deriveRefsFromDef(def modelbase.ModelDefiner, meta *modelbase.TableMetadata
 				Min:          r.Min,
 				Addon:        r.Addon,
 				Widget:       r.Widget,
+				Summary:      r.Summary,
 			})
+			if strings.EqualFold(r.Kind, "one_to_many") && r.Summary != nil {
+				summaries = append(summaries, summaryColumn(r))
+			}
 		}
 	}
+	meta.Columns = appendSummaryColumns(meta.Columns, summaries)
 	for i := range meta.Columns {
 		col := &meta.Columns[i]
 		if col.Ref != "" {
@@ -97,4 +104,54 @@ func deriveRefsFromDef(def modelbase.ModelDefiner, meta *modelbase.TableMetadata
 			col.Ref = target
 		}
 	}
+}
+
+// summaryColumn is the virtual ColumnDef a relation's summary is served as: a
+// read-only, non-sortable, non-filterable table cell of type relation_summary.
+// Its value comes from dynamic.Service.List (relsummary.Value); the column
+// stores nothing. ReadPermission rides the same gate as any column's.
+func summaryColumn(r modelbase.RelationDef) modelbase.ColumnDef {
+	s := r.Summary
+	label := s.Label
+	if label == "" {
+		label = r.Label
+	}
+	if label == "" {
+		label = s.Key
+	}
+	return modelbase.ColumnDef{
+		Key:            s.Key,
+		Label:          label,
+		Type:           relsummary.ColumnType,
+		CellStyle:      relsummary.ColumnType,
+		Readonly:       true,
+		Visibility:     "table",
+		CardRole:       s.CardRole,
+		ReadPermission: s.ReadPermission,
+		StyleConfig: map[string]interface{}{
+			"relation":  r.Name,
+			"limit":     relsummary.ClampLimit(s.Limit),
+			"separator": relsummary.Separator(s.Separator),
+		},
+	}
+}
+
+// appendSummaryColumns adds the summary columns after the physical ones. A
+// summary whose key already names a column is dropped: a physical column always
+// wins (the manifest validator rejects the collision; this guards compiled
+// models).
+func appendSummaryColumns(cols, summaries []modelbase.ColumnDef) []modelbase.ColumnDef {
+	for _, sc := range summaries {
+		taken := false
+		for _, c := range cols {
+			if c.Key == sc.Key {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			cols = append(cols, sc)
+		}
+	}
+	return cols
 }
