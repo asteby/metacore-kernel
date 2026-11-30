@@ -129,3 +129,71 @@ func TestHandler_DomainHeaderAndHost(t *testing.T) {
 		t.Fatalf("unknown domain: %v %v", err, resp.StatusCode)
 	}
 }
+
+func TestHandler_DestinationHeader(t *testing.T) {
+	var gotHost, gotSel string
+	d := &recorder{}
+	br := BranchResolverFunc(func(_ context.Context, _ uuid.UUID, host, sel string) (Branch, error) {
+		gotHost, gotSel = host, sel
+		return branchUS, nil
+	})
+	serve := func(opts ...HandlerOption) {
+		app := fiber.New()
+		NewHandler(newTestGateway(t, d, WithBranchResolver(br)), func(fiber.Ctx) (Principal, error) {
+			return tokenPrincipal("catalog:read"), nil
+		}, opts...).Mount(app.Group("/api/gw"))
+		req := httptest.NewRequest("GET", "/api/gw/storefront/products/x", nil)
+		req.Header.Set("X-Storefront-Domain", "shop.example")
+		req.Header.Set("X-Destination", " us ")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	serve() // header not configured: the selector is never read
+	if gotHost != "shop.example" || gotSel != "" {
+		t.Fatalf("default: host=%q selector=%q", gotHost, gotSel)
+	}
+	serve(WithDestinationHeader("X-Destination"))
+	if gotSel != "us" || d.req.Branch == nil || d.req.Branch.Code != "us" {
+		t.Fatalf("configured: selector=%q branch=%+v", gotSel, d.req.Branch)
+	}
+}
+
+func TestHandler_DestinationHeaderVary(t *testing.T) {
+	cases := []struct{ name, handlerVary, want string }{
+		{"none", "", "X-Destination"},
+		{"merged", "Accept-Language", "Accept-Language, X-Destination"},
+		{"already there", "x-destination, Accept", "x-destination, Accept"},
+	}
+	for _, c := range cases {
+		d := &recorder{resp: Response{Headers: map[string]string{"Vary": c.handlerVary}}}
+		app := fiber.New()
+		NewHandler(newTestGateway(t, d), func(fiber.Ctx) (Principal, error) {
+			return tokenPrincipal("catalog:read"), nil
+		}, WithDestinationHeader("X-Destination")).Mount(app.Group("/api/gw"))
+		resp, err := app.Test(httptest.NewRequest("GET", "/api/gw/storefront/products/x", nil), fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Vary"); got != c.want {
+			t.Fatalf("%s: Vary = %q, want %q", c.name, got, c.want)
+		}
+	}
+	// Not configured: no Vary added.
+	d := &recorder{}
+	app := fiber.New()
+	NewHandler(newTestGateway(t, d), func(fiber.Ctx) (Principal, error) {
+		return tokenPrincipal("catalog:read"), nil
+	}).Mount(app.Group("/api/gw"))
+	resp, err := app.Test(httptest.NewRequest("GET", "/api/gw/storefront/products/x", nil), fiber.TestConfig{Timeout: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Vary"); got != "" {
+		t.Fatalf("unconfigured Vary = %q", got)
+	}
+}
