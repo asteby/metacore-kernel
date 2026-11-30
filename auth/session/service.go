@@ -491,11 +491,12 @@ func (s *Service) SetOrganization(ctx context.Context, userID, id, orgID uuid.UU
 		Update("organization_id", orgID).Error
 }
 
-// Peek returns the session a raw refresh token points at WITHOUT verifying the
-// secret. It exists so a host can load the owner's policy before Rotate; never
-// treat its result as proof of identity.
+// Peek returns the session a raw refresh token points at, after verifying the
+// token's secret (current, previous or already-used) in constant time. It does
+// NOT judge state (revoked, expired, reused): that is Rotate's job. It exists so
+// a host can load the owner's policy before Rotate; a wrong secret is ErrInvalid.
 func (s *Service) Peek(ctx context.Context, raw string) (*Session, error) {
-	id, _, err := parseToken(raw)
+	id, secret, err := parseToken(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -505,6 +506,13 @@ func (s *Service) Peek(ctx context.Context, raw string) (*Session, error) {
 			return nil, ErrInvalid
 		}
 		return nil, err
+	}
+	h := hashSecret(secret)
+	ok := subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1 ||
+		(row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) ||
+		histContains(row.UsedHashes, h)
+	if !ok {
+		return nil, ErrInvalid
 	}
 	return &row, nil
 }

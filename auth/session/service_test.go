@@ -484,3 +484,16 @@ func TestRememberAbsoluteCapIs90Days(t *testing.T) {
 		t.Fatalf("absolute cap %v exceeds 90d", got)
 	}
 }
+
+func TestPeekVerifiesTheSecret(t *testing.T) {
+	s, _ := newSvc(t)
+	ctx := context.Background()
+	is := issue(t, s, uuid.New(), false)
+	if row, err := s.Peek(ctx, is.Token); err != nil || row.ID != is.Session.ID {
+		t.Fatalf("a valid token peeks: %v", err)
+	}
+	bad := formatToken(is.Session.ID, "D0000000000000000000000000000000000000000000")
+	if _, err := s.Peek(ctx, bad); err != ErrInvalid {
+		t.Fatalf("a wrong secret must not reveal the session: %v", err)
+	}
+}
