@@ -367,6 +367,13 @@ type Installer struct {
 	// via WithModelTarget.
 	ModelTarget dynamic.ModelTargetResolver
 
+	// DataOwnerColumn, when true, makes install/upgrade add the managed data_owner_id column (+ index organization_id,
+	// data_owner_id) to every tenant-class model table (dynamic.OwnerScoper; see dynamic/owner_scope.go). It is the host's
+	// opt-in, the same decision as dynamic.Config.EnableOwnerScope: false (default) leaves the schema exactly as before. The
+	// column is nullable with no default (catalog-only on PostgreSQL 11+); on populated tables the index is built
+	// CONCURRENTLY when no transaction is open. Wired via WithDataOwnerColumn.
+	DataOwnerColumn bool
+
 	// Revocations, when set, makes Install/Upgrade/Enable refuse revoked
 	// addon versions and enables CheckRevocations. See revocations.go.
 	Revocations RevocationSource
@@ -400,6 +407,13 @@ type Installer struct {
 // MaterializeModels field). Returns the receiver so it chains on construction.
 func (i *Installer) WithModelMaterializer(fn func(db *gorm.DB, m manifest.Manifest) error) *Installer {
 	i.MaterializeModels = fn
+	return i
+}
+
+// WithDataOwnerColumn opts the installer into the managed data_owner_id column (see the DataOwnerColumn field). Returns the
+// receiver so it chains on construction.
+func (i *Installer) WithDataOwnerColumn(on bool) *Installer {
+	i.DataOwnerColumn = on
 	return i
 }
 
@@ -757,7 +771,7 @@ func (i *Installer) installSteps(orgID uuid.UUID, b *bundle.Bundle, t *installTx
 	// metadata-driven creation first, every ALTER lands on an existing table and
 	// the migrations are pure additive alignment on top.
 	for _, def := range b.Manifest.ModelDefinitions {
-		if err := dynamic.CreateTableWithOptions(i.DB, b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: i.ModelTarget}); err != nil {
+		if err := dynamic.CreateTableWithOptions(i.DB, b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: i.ModelTarget, DataOwnerColumn: i.DataOwnerColumn}); err != nil {
 			return nil, nil, err
 		}
 		if err := dynamic.SyncSchema(i.DB, b.Manifest.Key, orgID, iso, def); err != nil {
@@ -772,7 +786,7 @@ func (i *Installer) installSteps(orgID uuid.UUID, b *bundle.Bundle, t *installTx
 	if err := t.check("models"); err != nil {
 		return nil, nil, err
 	}
-	if err := ensureAuditInPrimarySchema(i.DB, i.MigrationSchema, b.Manifest, orgID, iso); err != nil {
+	if err := ensureAuditInPrimarySchema(i.DB, i.MigrationSchema, b.Manifest, orgID, iso, i.DataOwnerColumn); err != nil {
 		return nil, nil, err
 	}
 	if err := dynamic.ApplyWithOptions(i.DB, b.Manifest.Key, orgID, iso, b.Migrations, migrationOptions(i.MigrationSchema, b.Manifest)); err != nil {
@@ -1965,13 +1979,14 @@ func (i *Installer) upgradeApplier() schemaApplier {
 	if i.schemaApplier != nil {
 		return i.schemaApplier
 	}
-	return defaultSchemaApplier{migrationSchema: i.MigrationSchema, modelTarget: i.ModelTarget, materialize: i.MaterializeModels}
+	return defaultSchemaApplier{migrationSchema: i.MigrationSchema, modelTarget: i.ModelTarget, materialize: i.MaterializeModels, dataOwner: i.DataOwnerColumn}
 }
 
 type defaultSchemaApplier struct {
 	migrationSchema func(addonKey string) string
 	modelTarget     dynamic.ModelTargetResolver
 	materialize     func(db *gorm.DB, m manifest.Manifest) error
+	dataOwner       bool // Installer.DataOwnerColumn
 }
 
 func (a defaultSchemaApplier) ApplyForUpgrade(db *gorm.DB, orgID uuid.UUID, iso dynamic.Isolation, b *bundle.Bundle) error {
@@ -1991,7 +2006,7 @@ func (a defaultSchemaApplier) applyModels(db *gorm.DB, orgID uuid.UUID, iso dyna
 		return fmt.Errorf("EnsureSchema: %w", err)
 	}
 	for _, def := range b.Manifest.ModelDefinitions {
-		if err := dynamic.CreateTableWithOptions(db, b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: a.modelTarget}); err != nil {
+		if err := dynamic.CreateTableWithOptions(db, b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: a.modelTarget, DataOwnerColumn: a.dataOwner}); err != nil {
 			return fmt.Errorf("CreateTable %s: %w", def.ModelKey, err)
 		}
 		if err := dynamic.SyncSchema(db, b.Manifest.Key, orgID, iso, def); err != nil {
@@ -2003,7 +2018,7 @@ func (a defaultSchemaApplier) applyModels(db *gorm.DB, orgID uuid.UUID, iso dyna
 			return fmt.Errorf("materialize models: %w", err)
 		}
 	}
-	return ensureAuditInPrimarySchema(db, a.migrationSchema, b.Manifest, orgID, iso)
+	return ensureAuditInPrimarySchema(db, a.migrationSchema, b.Manifest, orgID, iso, a.dataOwner)
 }
 
 // ensureAuditInPrimarySchema applies the audit-column standard to the tables a
@@ -2012,7 +2027,7 @@ func (a defaultSchemaApplier) applyModels(db *gorm.DB, orgID uuid.UUID, iso dyna
 // materialized its tables and BEFORE the SQL migrations, so a migration may
 // assume deleted_at / created_by_id on those tables (the customers@037 trigger
 // on invoices). A table absent from that schema is skipped.
-func ensureAuditInPrimarySchema(db *gorm.DB, migrationSchema func(addonKey string) string, m manifest.Manifest, orgID uuid.UUID, iso dynamic.Isolation) error {
+func ensureAuditInPrimarySchema(db *gorm.DB, migrationSchema func(addonKey string) string, m manifest.Manifest, orgID uuid.UUID, iso dynamic.Isolation, dataOwner bool) error {
 	if migrationSchema == nil {
 		return nil
 	}
@@ -2021,7 +2036,7 @@ func ensureAuditInPrimarySchema(db *gorm.DB, migrationSchema func(addonKey strin
 		return nil
 	}
 	for _, def := range m.ModelDefinitions {
-		if err := dynamic.EnsureAuditColumns(db, primary, def); err != nil {
+		if err := dynamic.EnsureAuditColumnsWith(db, primary, def, dynamic.AuditOptions{DataOwnerColumn: dataOwner}); err != nil {
 			return fmt.Errorf("audit columns %s: %w", def.ModelKey, err)
 		}
 	}

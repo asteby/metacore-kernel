@@ -12,14 +12,19 @@ import "fmt"
 //	shared    maestro global de la organización, visible desde cualquier comercio.       clientes, categorías, marcas
 //	group     solo para la vista de grupo (consolidados, configuración de comercios).
 //
-// Vacío = sin declarar: ScopeKind.Effective lo declara merchant (clase efectiva; hoy ningún código de ejecución del kernel la consume, solo los
-// hosts y las pruebas). El silencio separa; compartir se declara.
+// Vacío = sin declarar: el kernel lo trata como tenant (ScopeKind.Effective). El silencio separa; compartir se declara.
+// `market` y `shared` se aceptan como LEGADO INERTE: el kernel no los consume para el dueño de datos y la validación avisa (no falla).
+// `group` es la excepción declarable: sin columna data_owner_id ni aislamiento por dueño.
 // El alcance por mercado es opt-in: el host compone dynamic.MarketScoper; dynamic.New no lo envuelve por defecto.
 
 // ScopeKind es el valor de Model.scope.
 type ScopeKind string
 
 const (
+	// ScopeTenant: la fila pertenece a su dueño de datos (sucursal en modo Individual, espacio compartido en modo Compartido).
+	// Es la clase por omisión (ScopeKind.Effective) y la única que el kernel aísla con data_owner_id (dynamic.OwnerScoper).
+	ScopeTenant ScopeKind = "tenant"
+	// ScopeMerchant: alias heredado de tenant (mismo tratamiento del dueño); se conserva por compatibilidad con manifiestos ya publicados.
 	ScopeMerchant ScopeKind = "merchant"
 	ScopeMarket   ScopeKind = "market"
 	ScopeShared   ScopeKind = "shared"
@@ -27,10 +32,10 @@ const (
 )
 
 // ScopeKinds son los valores declarables, en el orden en que se documentan.
-var ScopeKinds = []ScopeKind{ScopeMerchant, ScopeMarket, ScopeShared, ScopeGroup}
+var ScopeKinds = []ScopeKind{ScopeTenant, ScopeMerchant, ScopeMarket, ScopeShared, ScopeGroup}
 
-// Effective es la clase de alcance efectiva: la declarada o, en su
-// silencio, merchant.
+// Effective es el alcance que el kernel aplica DE VERDAD: el declarado o, en su
+// silencio, tenant.
 //
 // El silencio NO significa «compartido»: una fila de un modelo sin declarar
 // pertenece a la sucursal que la creó, igual que una de `merchant`. Si el
@@ -40,9 +45,40 @@ var ScopeKinds = []ScopeKind{ScopeMerchant, ScopeMarket, ScopeShared, ScopeGroup
 // nada. Separa por defecto; compartir se declara (`shared`, `market`, `group`).
 func (k ScopeKind) Effective() ScopeKind {
 	if k == "" {
-		return ScopeMerchant
+		return ScopeTenant
 	}
 	return k
+}
+
+// OwnerManaged reporta si el kernel aísla las filas del modelo por dueño de datos (columna data_owner_id, dynamic.OwnerScoper):
+// tenant (por omisión) y su alias heredado merchant. group queda fuera; market y shared son legado inerte (el kernel no los consume).
+func (k ScopeKind) OwnerManaged() bool {
+	e := k.Effective()
+	return e == ScopeTenant || e == ScopeMerchant
+}
+
+// OwnerManaged es ScopeKind.OwnerManaged sobre el alcance efectivo del modelo.
+func (m Model) OwnerManaged() bool { return m.Scope.OwnerManaged() }
+
+// scopeLegacyWarnings avisa de los modelos que declaran un alcance heredado e inerte (market, shared). No es un error: el manifiesto
+// sigue instalando; el aviso invita a retirar la declaración (el mercado deja de ser un eje, RFC 2026-11-28).
+func scopeLegacyWarnings(m *Manifest) []string {
+	var out []string
+	for mi, mod := range m.Models {
+		if mod.Scope == ScopeMarket || mod.Scope == ScopeShared {
+			out = append(out, fmt.Sprintf("[scope_legacy] models[%d] (%s).scope %q is legacy and inert: the kernel isolates by data owner (tenant by default; use \"group\" to opt out)", mi, mod.Key, mod.Scope))
+		}
+		// group queda fuera del aislamiento por dueño: si aun así declara su propia data_owner_id, el motor decide por la columna viva
+		// y la filtrará y estampará igual (docs/data-owner.md). Se avisa para que el autor lo retire o lo asuma.
+		if !mod.Scope.OwnerManaged() {
+			for _, c := range mod.Columns {
+				if c.Name == "data_owner_id" {
+					out = append(out, fmt.Sprintf("[scope_owner_column] models[%d] (%s).scope %q is not owner-managed but declares a data_owner_id column: the kernel filters and stamps any live data_owner_id column, so it will isolate this model by owner anyway", mi, mod.Key, mod.Scope))
+				}
+			}
+		}
+	}
+	return out
 }
 
 // EffectiveScope es el alcance efectivo del modelo (ver ScopeKind.Effective).
@@ -88,7 +124,7 @@ func validateScope(m *Manifest) []string {
 		}
 		where := fmt.Sprintf("models[%d] (%s).scope", mi, mod.Key)
 		if !mod.Scope.Valid() {
-			errs = append(errs, fmt.Sprintf("%s %q must be one of merchant, market, shared, group", where, mod.Scope))
+			errs = append(errs, fmt.Sprintf("%s %q must be one of tenant, merchant, market, shared, group", where, mod.Scope))
 			continue
 		}
 		if mod.Scope == ScopeMerchant {

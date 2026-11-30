@@ -63,6 +63,12 @@ jobs:
           go test -count=1 -v -run 'SequencesV2_CON01/Postgres' ./dynamic/ | tee con01.log
           ! grep -q -- '--- SKIP' con01.log
           grep -q -- '--- PASS: TestSequencesV2_CON01_ConcurrentCreates/Postgres' con01.log
+      # Muro del dueño de datos (owner_scope_pg_test.go): el `-run Postgres` de arriba los alcanza por nombre (TestOwnerScopePostgres_*), pero
+      # un cambio de nombre los dejaria fuera EN SILENCIO (ya paso: TestOwnerPG_*). Este paso falla si alguno se salta o no corre.
+      - run: |
+          go test -count=1 -v -run "TestOwnerScopePostgres_" ./dynamic/ | tee owner-pg.log
+          ! grep -q -- "--- SKIP" owner-pg.log
+          test "$(grep -c -- "^--- PASS: TestOwnerScopePostgres_" owner-pg.log)" -eq "$(grep -c "^func TestOwnerScopePostgres_" dynamic/owner_scope_pg_test.go)"
       # El installer también tiene tests que necesitan Postgres real (gated por
       # TEST_POSTGRES_DSN y que, sin esto, se SALTAN en silencio): el pre-flight de
       # Upgrade (rollback sin tocar la versión instalada), las columnas de

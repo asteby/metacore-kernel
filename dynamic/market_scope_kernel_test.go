@@ -3,6 +3,8 @@ package dynamic
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/asteby/metacore-kernel/metadata"
 	"github.com/asteby/metacore-kernel/modelbase"
 	"gorm.io/gorm"
@@ -39,6 +41,23 @@ func TestServiceKeepsHostScoperUntouched(t *testing.T) {
 	}
 	if _, ok := ms.Inner.(MarketScoper); ok {
 		t.Fatalf("MarketScoper envuelto dos veces")
+	}
+}
+
+// Un alta con mercado en la llamada NO escribe `markets`: el estampado de #716
+// se retiro. InjectOnCreate (la unica escritura de alcance del alta) solo
+// pone la organizacion, tambien con MarketScoper opt-in.
+func TestCreateInjectDoesNotWriteMarkets(t *testing.T) {
+	u := &fakeUser{orgID: uuid.New()}
+	for name, sc := range map[string]TenantScoper{
+		"default":      OrganizationScoper{},
+		"market-optin": MarketScoper{Inner: OrganizationScoper{}},
+	} {
+		in := map[string]any{"name": "x"}
+		sc.InjectOnCreate(in, u)
+		if _, ok := in[MarketsColumn]; ok {
+			t.Fatalf("%s: el alta no debe escribir markets: %#v", name, in)
+		}
 	}
 }
 

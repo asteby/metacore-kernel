@@ -818,9 +818,9 @@ type Model struct {
 	// ordinary model. See CONTRACT-item-master.md §3.1.
 	Extends string `json:"extends,omitempty"`
 
-	// Scope declares which organizational boundary this model lives behind (RFC 0006): merchant (belongs to one merchant, via its
-	// branch), market (shared master, visible per its markets column), shared (organization-wide master) or group (group view only).
-	// Empty = undeclared (nothing changes). The kernel only validates coherence (see ScopeKind); the host enforces it.
+	// Scope declares which organizational boundary this model lives behind (RFC 0006): tenant (default: the row belongs to its data
+	// owner, data_owner_id, which the kernel applies), merchant (legacy alias of tenant), group (group view only: no owner column);
+	// market and shared are accepted as legacy and inert (validation warns). Empty = tenant (see ScopeKind.Effective).
 	Scope ScopeKind `json:"scope,omitempty"`
 	// TranslationFields is the COMPATIBILITY ALIAS of Column.translatable: editable source columns with alternate locales in
 	// translations JSONB. Prefer `translatable: true` on the column; use TranslatableFields() for the effective set.

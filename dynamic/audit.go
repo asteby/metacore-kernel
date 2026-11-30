@@ -45,6 +45,17 @@ func stripAuditInput(input map[string]any) {
 type AuditPlan struct {
 	CreatedAt, UpdatedAt, DeletedAt bool
 	CreatedBy, UpdatedBy, DeletedBy bool
+	// DataOwner: columna gestionada data_owner_id (owner_scope.go). Solo la enciende el host (DDLOptions.DataOwnerColumn y
+	// equivalentes) para un modelo con organization_id cuya clase efectiva es tenant (ModelDefinition.OwnerManaged).
+	DataOwner bool
+}
+
+// dataOwnerWanted decide si un modelo lleva la columna data_owner_id: el host la habilitó, la tabla tiene organization_id (la
+// frontera dura; sin ella no hay dueño dentro de una organización), el modelo no es una vista, su clase efectiva es tenant (group
+// queda fuera; market/shared son legado inerte) y no es una tabla de extensión 1:1 (hereda el dueño de su destino y se escribe por
+// otro camino; ver «no cubre» en owner_scope.go).
+func dataOwnerWanted(def manifest.ModelDefinition, enabled, hasOrg bool) bool {
+	return enabled && hasOrg && def.View == "" && def.Extends == "" && def.OwnerManaged()
 }
 
 // AuditPlanFor resolves the audit plan of def.
@@ -60,6 +71,11 @@ type AuditPlan struct {
 // the corresponding column on regardless of the mode and are now redundant with
 // the default, but stay honoured.
 func AuditPlanFor(def manifest.ModelDefinition, alwaysSoftDelete, includeCreatedBy bool) AuditPlan {
+	return auditPlanFor(def, alwaysSoftDelete, includeCreatedBy, false)
+}
+
+// auditPlanFor is AuditPlanFor plus the host-gated data_owner_id column (owner: ya decidido con dataOwnerWanted).
+func auditPlanFor(def manifest.ModelDefinition, alwaysSoftDelete, includeCreatedBy, owner bool) AuditPlan {
 	if def.View != "" {
 		// A view carries exactly the columns its SELECT exposes.
 		return AuditPlan{}
@@ -80,6 +96,7 @@ func AuditPlanFor(def manifest.ModelDefinition, alwaysSoftDelete, includeCreated
 	if includeCreatedBy {
 		p.CreatedBy = true
 	}
+	p.DataOwner = owner
 	return p
 }
 
@@ -108,7 +125,12 @@ type auditColumn struct {
 // kernel-owned (the manifest cannot redeclare them: FromV3 strips them), the
 // deleted_at / *_by_id declared in the manifest are skipped.
 func AuditColumns(def manifest.ModelDefinition, alwaysSoftDelete, includeCreatedBy bool) []auditColumn {
-	p := AuditPlanFor(def, alwaysSoftDelete, includeCreatedBy)
+	return auditColumnsFor(def, alwaysSoftDelete, includeCreatedBy, false)
+}
+
+// auditColumnsFor is AuditColumns plus the host-gated data_owner_id column (owner: ya decidido con dataOwnerWanted).
+func auditColumnsFor(def manifest.ModelDefinition, alwaysSoftDelete, includeCreatedBy, owner bool) []auditColumn {
+	p := auditPlanFor(def, alwaysSoftDelete, includeCreatedBy, owner)
 	decl := declaredColumns(def)
 	var out []auditColumn
 	add := func(on bool, c auditColumn) {
@@ -126,6 +148,8 @@ func AuditColumns(def manifest.ModelDefinition, alwaysSoftDelete, includeCreated
 	add(p.CreatedBy, auditColumn{Name: ColCreatedByID})
 	add(p.UpdatedBy, auditColumn{Name: ColUpdatedByID})
 	add(p.DeletedBy, auditColumn{Name: ColDeletedByID})
+	// Nullable y sin default: ADD COLUMN solo toca el catálogo (sin reescribir la tabla). El relleno es del host.
+	add(p.DataOwner, auditColumn{Name: ColDataOwnerID})
 	return out
 }
 
@@ -145,7 +169,7 @@ func (c auditColumn) ddl(tsType string) string {
 // model carries (declared or kernel-added): deleted_at (+ org/deleted_at when
 // the table is org-scoped) and created_by_id. updated_by_id / deleted_by_id are
 // deliberately unindexed (write-amplification for a rarely-filtered column).
-func auditIndexStatements(schema string, def manifest.ModelDefinition, plan AuditPlan, hasOrg bool) []string {
+func auditIndexStatements(schema string, def manifest.ModelDefinition, plan AuditPlan, hasOrg, concurrent bool) []string {
 	var stmts []string
 	if plan.DeletedAt {
 		stmts = append(stmts, fmt.Sprintf(`CREATE INDEX IF NOT EXISTS %q ON %q.%q ("deleted_at")`,
@@ -158,6 +182,16 @@ func auditIndexStatements(schema string, def manifest.ModelDefinition, plan Audi
 	if plan.CreatedBy {
 		stmts = append(stmts, fmt.Sprintf(`CREATE INDEX IF NOT EXISTS %q ON %q.%q ("created_by_id")`,
 			"idx_"+def.TableName+"_created_by", schema, def.TableName))
+	}
+	if plan.DataOwner && hasOrg {
+		// El filtro del dueño siempre va tras organization_id. En una tabla ya poblada, CONCURRENTLY no bloquea las escrituras
+		// (solo fuera de transacción; lo decide el llamador con concurrent).
+		kw := "CREATE INDEX IF NOT EXISTS"
+		if concurrent {
+			kw = "CREATE INDEX CONCURRENTLY IF NOT EXISTS"
+		}
+		stmts = append(stmts, fmt.Sprintf(`%s %q ON %q.%q ("organization_id", "data_owner_id")`,
+			kw, "idx_"+def.TableName+"_org_owner", schema, def.TableName))
 	}
 	return stmts
 }
@@ -176,22 +210,29 @@ func (SchemaEngine) AuditColumnsDDL(schema string, def manifest.ModelDefinition,
 	if opts.TimestampWithoutZone {
 		tsType = "timestamp"
 	}
-	return auditColumnsDDL(schema, def, existing, tsType, opts.AlwaysSoftDelete, opts.IncludeCreatedBy, opts.AlwaysOrgColumn || def.OrgScoped || opts.Isolation == IsolationShared)
+	return auditColumnsDDL(schema, def, existing, tsType, opts.AlwaysSoftDelete, opts.IncludeCreatedBy, opts.AlwaysOrgColumn || def.OrgScoped || opts.Isolation == IsolationShared,
+		ownerDDL{Enabled: opts.DataOwnerColumn, Concurrent: opts.ConcurrentOwnerIndex})
 }
 
-func auditColumnsDDL(schema string, def manifest.ModelDefinition, existing map[string]struct{}, tsType string, alwaysSoft, includeCreatedBy, hasOrg bool) []string {
+// ownerDDL son las decisiones del host sobre data_owner_id en una tabla que ya existe: Enabled (DDLOptions.DataOwnerColumn y
+// equivalentes) y Concurrent (índice sin bloquear escrituras; solo válido fuera de una transacción).
+type ownerDDL struct{ Enabled, Concurrent bool }
+
+func auditColumnsDDL(schema string, def manifest.ModelDefinition, existing map[string]struct{}, tsType string, alwaysSoft, includeCreatedBy, hasOrg bool, od ownerDDL) []string {
 	var stmts []string
-	for _, c := range AuditColumns(def, alwaysSoft, includeCreatedBy) {
+	orgOK := hasOrg && hasColumn(existing, "organization_id", true)
+	owner := dataOwnerWanted(def, od.Enabled, orgOK)
+	for _, c := range auditColumnsFor(def, alwaysSoft, includeCreatedBy, owner) {
 		if _, ok := existing[c.Name]; ok {
 			continue
 		}
 		stmts = append(stmts, fmt.Sprintf(`ALTER TABLE %q.%q ADD COLUMN IF NOT EXISTS %s`, schema, def.TableName, c.ddl(tsType)))
 	}
-	plan := AuditPlanFor(def, alwaysSoft, includeCreatedBy)
+	plan := auditPlanFor(def, alwaysSoft, includeCreatedBy, owner)
 	// Index only the columns that exist after the ALTERs: a declared-by-manifest
 	// deleted_at / created_by_id is indexed too (as ToDDL always did), but a
 	// declared column of a foreign type is left alone.
-	stmts = append(stmts, auditIndexStatements(schema, def, plan, hasOrg && hasColumn(existing, "organization_id", true))...)
+	stmts = append(stmts, auditIndexStatements(schema, def, plan, orgOK, od.Concurrent)...)
 	return stmts
 }
 
@@ -210,6 +251,19 @@ func hasColumn(existing map[string]struct{}, name string, whenNil bool) bool {
 // of kernel-added columns follows the table's own created_at (timestamp vs
 // timestamptz) so a host-managed `public` table stays homogeneous.
 func EnsureAuditColumns(db *gorm.DB, schema string, def manifest.ModelDefinition) error {
+	return EnsureAuditColumnsWith(db, schema, def, AuditOptions{})
+}
+
+// AuditOptions son las decisiones del host que EnsureAuditColumnsWith respeta además del modelo.
+type AuditOptions struct {
+	// DataOwnerColumn añade la columna gestionada data_owner_id (+ índice organization_id, data_owner_id) a los modelos de clase
+	// tenant con organization_id (ver owner_scope.go). Aditivo: la columna es NULL y sin default (solo catálogo); el índice se crea
+	// CONCURRENTLY cuando db no está en una transacción. Apagado por omisión: sin esto, EnsureAuditColumns es idéntico a antes.
+	DataOwnerColumn bool
+}
+
+// EnsureAuditColumnsWith is EnsureAuditColumns with host options (AuditOptions).
+func EnsureAuditColumnsWith(db *gorm.DB, schema string, def manifest.ModelDefinition, ao AuditOptions) error {
 	// The columns the runtime stamps are about to change: drop cached sets.
 	defer InvalidateTableColumns()
 	types, err := columnTypesOf(db, schema, def.TableName)
@@ -228,12 +282,22 @@ func EnsureAuditColumns(db *gorm.DB, schema string, def manifest.ModelDefinition
 		tsType = "timestamp"
 	}
 	hasOrg := hasColumn(existing, "organization_id", false)
-	for _, stmt := range auditColumnsDDL(schema, def, existing, tsType, false, false, hasOrg) {
+	for _, stmt := range auditColumnsDDL(schema, def, existing, tsType, false, false, hasOrg, ownerDDLFor(db, ao.DataOwnerColumn)) {
 		if err := db.Exec(stmt).Error; err != nil {
 			return fmt.Errorf("audit columns %s.%s: %w", schema, def.TableName, err)
 		}
 	}
 	return nil
+}
+
+// ownerDDLFor arma las decisiones de data_owner_id sobre una tabla existente: el índice es CONCURRENTLY salvo dentro de una
+// transacción (donde Postgres lo prohíbe).
+func ownerDDLFor(db *gorm.DB, enabled bool) ownerDDL {
+	if !enabled {
+		return ownerDDL{}
+	}
+	_, inTx := db.Statement.ConnPool.(gorm.TxCommitter)
+	return ownerDDL{Enabled: true, Concurrent: !inTx}
 }
 
 // columnTypesOf maps a table's column names to their information_schema
