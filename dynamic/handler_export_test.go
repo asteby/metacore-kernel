@@ -92,3 +92,26 @@ func TestFormatExportCellUsesMetadataLabelFallbackViaKey(t *testing.T) {
 		t.Fatalf("readable = %q", got)
 	}
 }
+
+// A subset export of an amount must keep the currency of each row next to it.
+func TestWithRowCurrencyColumns(t *testing.T) {
+	meta := []modelbase.ColumnDef{
+		{Key: "total", Type: "number", CellStyle: "currency", StyleConfig: map[string]interface{}{RowCurrencyKey: "currency"}},
+		{Key: "fixed", Type: "number", CellStyle: "currency", StyleConfig: map[string]interface{}{"currency": "EUR"}},
+		{Key: "currency", Type: "text"},
+		{Key: "name", Type: "text"},
+	}
+	all, byKey := exportColsFromMeta(meta)
+	_ = all
+	got := withRowCurrencyColumns([]exportCol{byKey["total"], byKey["name"]}, meta, byKey)
+	if len(got) != 3 || got[2].Key != "currency" {
+		t.Fatalf("currency column not appended: %+v", got)
+	}
+	// Already selected: untouched. Fixed currency / no money: untouched.
+	if got := withRowCurrencyColumns([]exportCol{byKey["total"], byKey["currency"]}, meta, byKey); len(got) != 2 {
+		t.Fatalf("duplicated currency column: %+v", got)
+	}
+	if got := withRowCurrencyColumns([]exportCol{byKey["fixed"], byKey["name"]}, meta, byKey); len(got) != 2 {
+		t.Fatalf("fixed-currency column must not pull a currency column: %+v", got)
+	}
+}

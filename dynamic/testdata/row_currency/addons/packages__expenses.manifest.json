@@ -1,0 +1,262 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "expenses"
+ },
+ "models": [
+  {
+   "key": "ExpenseCategory",
+   "table": "expense_categories",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "account_code",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Expense",
+   "table": "expenses",
+   "scope": "merchant",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "category_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vendor_name",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "expense_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "payment_method",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "paid_from_kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_register_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Loan",
+   "table": "expense_loans",
+   "scope": "merchant",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "borrower",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "paid_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "expense_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "LoanPayment",
+   "table": "expense_loan_payments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "loan_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "payment_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "payment_method",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

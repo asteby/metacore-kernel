@@ -1,0 +1,56 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "fx_providers"
+ },
+ "models": [
+  {
+   "key": "FxProvidersRun",
+   "table": "fx_providers_runs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "fetched_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_ok_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "rates_written",
+     "type": "bigint"
+    },
+    {
+     "name": "error",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

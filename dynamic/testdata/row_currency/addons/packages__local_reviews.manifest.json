@@ -1,0 +1,82 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "local_reviews"
+ },
+ "models": [
+  {
+   "key": "ProductReview",
+   "table": "product_reviews",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "rating",
+     "type": "integer"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "body",
+     "type": "text"
+    },
+    {
+     "name": "author_name",
+     "type": "text"
+    },
+    {
+     "name": "author_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "verified_purchase",
+     "type": "boolean"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "spam_score",
+     "type": "integer"
+    },
+    {
+     "name": "moderation_note",
+     "type": "text"
+    },
+    {
+     "name": "moderated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

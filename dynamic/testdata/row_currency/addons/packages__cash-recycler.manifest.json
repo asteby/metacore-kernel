@@ -1,0 +1,168 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "cash_recycler"
+ },
+ "models": [
+  {
+   "key": "CashRecycler",
+   "table": "cash_recyclers",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "ip",
+     "type": "text"
+    },
+    {
+     "name": "serial_number",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "edge_device_id",
+     "type": "text"
+    },
+    {
+     "name": "last_seen_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CashRecyclerOperation",
+   "table": "cash_recycler_operations",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_recycler_id",
+     "type": "uuid"
+    },
+    {
+     "name": "device_operation_id",
+     "type": "text"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "status_detail",
+     "type": "text"
+    },
+    {
+     "name": "received",
+     "type": "numeric"
+    },
+    {
+     "name": "change_given",
+     "type": "numeric"
+    },
+    {
+     "name": "rounding",
+     "type": "numeric"
+    },
+    {
+     "name": "mode",
+     "type": "text"
+    },
+    {
+     "name": "cancel_requested",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "started_by",
+     "type": "uuid"
+    },
+    {
+     "name": "relayed_by",
+     "type": "text"
+    },
+    {
+     "name": "confirmed_by",
+     "type": "uuid"
+    },
+    {
+     "name": "confirmed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "confirm_source",
+     "type": "text"
+    },
+    {
+     "name": "confirm_note",
+     "type": "text"
+    },
+    {
+     "name": "counted_cash",
+     "type": "numeric"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1283 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "warehouse"
+ },
+ "models": [
+  {
+   "key": "WarehouseOrder",
+   "table": "warehouse_orders",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_number",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_name",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "lines_count",
+     "type": "integer"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "delivery_method",
+     "type": "text"
+    },
+    {
+     "name": "ready_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "picked_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "handed_over_to",
+     "type": "text"
+    },
+    {
+     "name": "picker_id",
+     "type": "uuid"
+    },
+    {
+     "name": "picking_started_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "prepared_by",
+     "type": "uuid"
+    },
+    {
+     "name": "packages_count",
+     "type": "integer"
+    },
+    {
+     "name": "has_shortage",
+     "type": "boolean"
+    },
+    {
+     "name": "allocation_issue",
+     "type": "text"
+    },
+    {
+     "name": "shipping_status",
+     "type": "text"
+    },
+    {
+     "name": "shipping_error_code",
+     "type": "text"
+    },
+    {
+     "name": "label_gate",
+     "type": "text"
+    },
+    {
+     "name": "label_cancel_status",
+     "type": "text"
+    },
+    {
+     "name": "shipping_provider",
+     "type": "text"
+    },
+    {
+     "name": "shipping_rate_id",
+     "type": "text"
+    },
+    {
+     "name": "shipping_carrier",
+     "type": "text"
+    },
+    {
+     "name": "shipment_id",
+     "type": "text"
+    },
+    {
+     "name": "label_id",
+     "type": "text"
+    },
+    {
+     "name": "label_url",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "tracking_url",
+     "type": "text"
+    },
+    {
+     "name": "shipping_environment",
+     "type": "text"
+    },
+    {
+     "name": "payment_environment",
+     "type": "text"
+    },
+    {
+     "name": "shipped_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_tracking_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "estimated_delivery_at",
+     "type": "date"
+    },
+    {
+     "name": "estimated_delivery_source",
+     "type": "text"
+    },
+    {
+     "name": "tracking_stalled",
+     "type": "boolean"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "fulfillment_mode",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_source",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_rule",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_hold",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_rule_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fulfillment_note",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_origin_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fulfillment_label_policy",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_effective_policy",
+     "type": "text"
+    },
+    {
+     "name": "fulfilled_by",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_provider",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_ref",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_3pl_gate",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "StockReservation",
+   "table": "stock_reservations",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_number",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_item_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_name",
+     "type": "text"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_name",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "reserved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "picked_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "variant_sku",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "short_reason",
+     "type": "text"
+    },
+    {
+     "name": "short_note",
+     "type": "text"
+    },
+    {
+     "name": "short_qty",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "short_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "short_request_id",
+     "type": "text"
+    },
+    {
+     "name": "short_by",
+     "type": "uuid"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WarehouseReturnRequest",
+   "table": "warehouse_return_requests",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "sales_return_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_number",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_name",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "rejection_reason",
+     "type": "text"
+    },
+    {
+     "name": "lines_count",
+     "type": "integer"
+    },
+    {
+     "name": "reviewed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WarehouseReturnRequestLine",
+   "table": "warehouse_return_request_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_return_request_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_return_item_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_name",
+     "type": "text"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_name",
+     "type": "text"
+    },
+    {
+     "name": "expected_quantity",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "expected_condition",
+     "type": "text"
+    },
+    {
+     "name": "received_quantity",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "received_condition",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingLabelRequest",
+   "table": "shipping_label_requests",
+   "scope": "shared",
+   "currency_field": "currency",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "attempt_round",
+     "type": "integer"
+    },
+    {
+     "name": "quote_failures",
+     "type": "integer"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "rate_id",
+     "type": "text"
+    },
+    {
+     "name": "quote_ref",
+     "type": "text"
+    },
+    {
+     "name": "origin_location_id",
+     "type": "uuid"
+    },
+    {
+     "name": "origin_address",
+     "type": "text"
+    },
+    {
+     "name": "origin_source",
+     "type": "text"
+    },
+    {
+     "name": "rate_source",
+     "type": "text"
+    },
+    {
+     "name": "central_origin_id",
+     "type": "uuid"
+    },
+    {
+     "name": "central_origin_version",
+     "type": "integer"
+    },
+    {
+     "name": "label_id",
+     "type": "text"
+    },
+    {
+     "name": "shipment_id",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "label_url",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "error_code",
+     "type": "text"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "environment",
+     "type": "text"
+    },
+    {
+     "name": "payment_environment",
+     "type": "text"
+    },
+    {
+     "name": "quoted_cost",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "final_cost",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "requoted",
+     "type": "boolean"
+    },
+    {
+     "name": "claimed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "label_generation",
+     "type": "integer"
+    },
+    {
+     "name": "cancel_status",
+     "type": "text"
+    },
+    {
+     "name": "cancel_attempts",
+     "type": "integer"
+    },
+    {
+     "name": "cancel_requested_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancel_claimed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancel_source",
+     "type": "text"
+    },
+    {
+     "name": "cancel_error",
+     "type": "text"
+    },
+    {
+     "name": "previous_labels",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingTrackingEvent",
+   "table": "shipping_tracking_events",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "emitter",
+     "type": "text"
+    },
+    {
+     "name": "event_id",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "location",
+     "type": "text"
+    },
+    {
+     "name": "lat",
+     "type": "numeric"
+    },
+    {
+     "name": "lng",
+     "type": "numeric"
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "provider_status",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "applied_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "claimed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingLabelAudit",
+   "table": "shipping_label_audit",
+   "scope": "shared",
+   "currency_field": "currency",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "action",
+     "type": "text"
+    },
+    {
+     "name": "actor_id",
+     "type": "uuid"
+    },
+    {
+     "name": "trigger",
+     "type": "text"
+    },
+    {
+     "name": "gate_before",
+     "type": "text"
+    },
+    {
+     "name": "outcome",
+     "type": "text"
+    },
+    {
+     "name": "error_code",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "origin_source",
+     "type": "text"
+    },
+    {
+     "name": "origin_postal_code",
+     "type": "text"
+    },
+    {
+     "name": "rate_source",
+     "type": "text"
+    },
+    {
+     "name": "rate_id",
+     "type": "text"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "environment",
+     "type": "text"
+    },
+    {
+     "name": "payment_environment",
+     "type": "text"
+    },
+    {
+     "name": "quoted_cost",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "final_cost",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "detail",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "FulfillmentRule",
+   "table": "fulfillment_rules",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "active",
+     "type": "boolean"
+    },
+    {
+     "name": "delivery_method",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "channel",
+     "type": "text"
+    },
+    {
+     "name": "min_total",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "max_total",
+     "type": "numeric(18,4)"
+    },
+    {
+     "name": "single_warehouse",
+     "type": "text"
+    },
+    {
+     "name": "product_flag",
+     "type": "text"
+    },
+    {
+     "name": "mode",
+     "type": "text"
+    },
+    {
+     "name": "label_policy",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "FulfillmentWarehouseMode",
+   "table": "fulfillment_warehouse_modes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "mode",
+     "type": "text"
+    },
+    {
+     "name": "label_policy",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingOrigin",
+   "table": "shipping_origin",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "contact_name",
+     "type": "text"
+    },
+    {
+     "name": "company",
+     "type": "text"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "email",
+     "type": "text"
+    },
+    {
+     "name": "street",
+     "type": "text"
+    },
+    {
+     "name": "exterior_number",
+     "type": "text"
+    },
+    {
+     "name": "interior_number",
+     "type": "text"
+    },
+    {
+     "name": "neighborhood",
+     "type": "text"
+    },
+    {
+     "name": "city",
+     "type": "text"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "postal_code",
+     "type": "text"
+    },
+    {
+     "name": "country",
+     "type": "text"
+    },
+    {
+     "name": "between_streets",
+     "type": "text"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "version",
+     "type": "integer"
+    },
+    {
+     "name": "updated_by",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingOriginAudit",
+   "table": "shipping_origin_audit",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "shipping_origin_id",
+     "type": "uuid"
+    },
+    {
+     "name": "action",
+     "type": "text"
+    },
+    {
+     "name": "actor_id",
+     "type": "uuid"
+    },
+    {
+     "name": "version",
+     "type": "integer"
+    },
+    {
+     "name": "changed_fields",
+     "type": "text"
+    },
+    {
+     "name": "before_address",
+     "type": "text"
+    },
+    {
+     "name": "after_address",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Fulfillment3PLRequest",
+   "table": "fulfillment_3pl_requests",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "requested_by",
+     "type": "text"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "attempt_round",
+     "type": "integer"
+    },
+    {
+     "name": "fulfillment_id",
+     "type": "text"
+    },
+    {
+     "name": "provider_order_id",
+     "type": "text"
+    },
+    {
+     "name": "reference_code",
+     "type": "text"
+    },
+    {
+     "name": "payment_environment",
+     "type": "text"
+    },
+    {
+     "name": "expected_environment",
+     "type": "text"
+    },
+    {
+     "name": "provider_environment",
+     "type": "text"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "duplicate",
+     "type": "boolean"
+    },
+    {
+     "name": "error_code",
+     "type": "text"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "lines_fingerprint",
+     "type": "text"
+    },
+    {
+     "name": "address_fingerprint",
+     "type": "text"
+    },
+    {
+     "name": "claimed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "handed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

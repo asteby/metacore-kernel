@@ -1,0 +1,681 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "products"
+ },
+ "models": [
+  {
+   "key": "Product",
+   "table": "products",
+   "scope": "market",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "category_id",
+     "type": "uuid"
+    },
+    {
+     "name": "brand_id",
+     "type": "uuid",
+     "display": "image_stack"
+    },
+    {
+     "name": "product_type",
+     "type": "text"
+    },
+    {
+     "name": "tracking",
+     "type": "text"
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric"
+    },
+    {
+     "name": "cost_price",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "min_price",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_of_measure",
+     "type": "text"
+    },
+    {
+     "name": "sold_by_measure",
+     "type": "boolean"
+    },
+    {
+     "name": "auto_barcode",
+     "type": "boolean"
+    },
+    {
+     "name": "image",
+     "type": "text",
+     "display": "image_stack",
+     "display_config": {
+      "label_field": "name"
+     }
+    },
+    {
+     "name": "features",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "published",
+     "type": "boolean"
+    },
+    {
+     "name": "markets",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "translations",
+     "type": "jsonb"
+    },
+    {
+     "name": "track_inventory",
+     "type": "boolean"
+    },
+    {
+     "name": "sell_when_out",
+     "type": "text"
+    },
+    {
+     "name": "preorder_release_at",
+     "type": "date"
+    },
+    {
+     "name": "preorder_stock",
+     "type": "text"
+    },
+    {
+     "name": "restock_eta",
+     "type": "date"
+    },
+    {
+     "name": "handle",
+     "type": "text"
+    },
+    {
+     "name": "seo_title",
+     "type": "text"
+    },
+    {
+     "name": "seo_description",
+     "type": "text"
+    },
+    {
+     "name": "metadata",
+     "type": "jsonb"
+    },
+    {
+     "name": "fiscal_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "product_specs",
+     "type": "jsonb"
+    },
+    {
+     "name": "weight_kg",
+     "type": "numeric(10,3)"
+    },
+    {
+     "name": "length_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "width_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "height_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "requires_shipping",
+     "type": "boolean"
+    },
+    {
+     "name": "ships_separately",
+     "type": "boolean"
+    },
+    {
+     "name": "hs_code",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ProductVariant",
+   "table": "product_variants",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "attributes",
+     "type": "jsonb"
+    },
+    {
+     "name": "custom_price",
+     "type": "boolean"
+    },
+    {
+     "name": "unit_price_override",
+     "type": "numeric"
+    },
+    {
+     "name": "cost_price_override",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "barcode",
+     "type": "text"
+    },
+    {
+     "name": "compare_at_price",
+     "type": "numeric"
+    },
+    {
+     "name": "weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "length_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "width_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "height_cm",
+     "type": "numeric(8,2)"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "image",
+     "type": "text",
+     "display": "image_stack"
+    },
+    {
+     "name": "metadata",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ProductImage",
+   "table": "product_images",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid",
+     "display_config": {
+      "empty_label": "Para todas las variantes"
+     }
+    },
+    {
+     "name": "url",
+     "type": "text",
+     "display": "image_stack",
+     "display_config": {
+      "gallery": true,
+      "main_from_parent": "image",
+      "max_size": 10485760,
+      "storage_path": "catalog"
+     }
+    },
+    {
+     "name": "alt",
+     "type": "text",
+     "display_config": {
+      "default_from_parent": "name"
+     }
+    },
+    {
+     "name": "width",
+     "type": "integer",
+     "display_config": {
+      "derive": "image_width"
+     }
+    },
+    {
+     "name": "height",
+     "type": "integer",
+     "display_config": {
+      "derive": "image_height"
+     }
+    },
+    {
+     "name": "position",
+     "type": "integer",
+     "display_config": {
+      "derive": "next_position"
+     }
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Category",
+   "table": "categories",
+   "scope": "market",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "parent_id",
+     "type": "uuid"
+    },
+    {
+     "name": "handle",
+     "type": "text"
+    },
+    {
+     "name": "image",
+     "type": "text",
+     "display": "image_stack"
+    },
+    {
+     "name": "published",
+     "type": "boolean"
+    },
+    {
+     "name": "markets",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "seo_title",
+     "type": "text"
+    },
+    {
+     "name": "seo_description",
+     "type": "text"
+    },
+    {
+     "name": "translations",
+     "type": "jsonb"
+    },
+    {
+     "name": "attribute_classes",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "fiscal_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "product_count",
+     "type": "numeric"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Brand",
+   "table": "brands",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "logo",
+     "type": "text",
+     "display": "image_stack",
+     "display_config": {
+      "label_field": "name"
+     }
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "OptionSwatch",
+   "table": "option_swatches",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "aliases",
+     "type": "text"
+    },
+    {
+     "name": "colors",
+     "type": "text"
+    },
+    {
+     "name": "emoji",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "BarcodeConfig",
+   "table": "barcode_configs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "applies_to",
+     "type": "text"
+    },
+    {
+     "name": "barcode_type",
+     "type": "text"
+    },
+    {
+     "name": "prefix",
+     "type": "text"
+    },
+    {
+     "name": "sequence_start",
+     "type": "integer"
+    },
+    {
+     "name": "sequence_current",
+     "type": "integer"
+    },
+    {
+     "name": "scale_format",
+     "type": "text"
+    },
+    {
+     "name": "plu_digits",
+     "type": "integer"
+    },
+    {
+     "name": "value_digits",
+     "type": "integer"
+    },
+    {
+     "name": "decimals",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "options",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ProductAddOn",
+   "table": "product_addons",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "category_id",
+     "type": "uuid"
+    },
+    {
+     "name": "addon_product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "per_unit",
+     "type": "boolean"
+    },
+    {
+     "name": "is_optional",
+     "type": "boolean"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

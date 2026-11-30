@@ -1,0 +1,288 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "locations"
+ },
+ "models": [
+  {
+   "key": "Branch",
+   "table": "branches",
+   "scope": "group",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "address_line",
+     "type": "text"
+    },
+    {
+     "name": "city",
+     "type": "text"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "postal_code",
+     "type": "text"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "default_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "lat",
+     "type": "numeric(9,6)"
+    },
+    {
+     "name": "lng",
+     "type": "numeric(9,6)"
+    },
+    {
+     "name": "timezone",
+     "type": "text"
+    },
+    {
+     "name": "opening_hours",
+     "type": "jsonb"
+    },
+    {
+     "name": "services",
+     "type": "jsonb"
+    },
+    {
+     "name": "email",
+     "type": "text"
+    },
+    {
+     "name": "whatsapp",
+     "type": "text"
+    },
+    {
+     "name": "maps_url",
+     "type": "text"
+    },
+    {
+     "name": "storefront_visible",
+     "type": "boolean"
+    },
+    {
+     "name": "pickup_enabled",
+     "type": "boolean"
+    },
+    {
+     "name": "pickup_fee",
+     "type": "numeric(12,2)"
+    },
+    {
+     "name": "pickup_prep_days_min",
+     "type": "integer"
+    },
+    {
+     "name": "pickup_prep_days_max",
+     "type": "integer"
+    },
+    {
+     "name": "ships_from",
+     "type": "boolean"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "market_code",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "varchar(2)"
+    },
+    {
+     "name": "currency_codes",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "language_codes",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "profile_revision",
+     "type": "bigint"
+    },
+    {
+     "name": "entity_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_type",
+     "type": "text"
+    },
+    {
+     "name": "channel_account_ref",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Entity",
+   "table": "entities",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "legal_name",
+     "type": "text"
+    },
+    {
+     "name": "display_name",
+     "type": "text"
+    },
+    {
+     "name": "country",
+     "type": "text"
+    },
+    {
+     "name": "fiscal",
+     "type": "jsonb"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "external_system",
+     "type": "text"
+    },
+    {
+     "name": "external_ref",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "BranchMember",
+   "table": "branch_members",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "user_id",
+     "type": "uuid"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

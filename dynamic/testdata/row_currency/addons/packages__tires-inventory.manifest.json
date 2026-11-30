@@ -1,0 +1,155 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "tires_inventory"
+ },
+ "models": [
+  {
+   "key": "TireProduct",
+   "table": "tire_products",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "brand",
+     "type": "text"
+    },
+    {
+     "name": "model",
+     "type": "text"
+    },
+    {
+     "name": "dot_week",
+     "type": "integer"
+    },
+    {
+     "name": "dot_year",
+     "type": "integer"
+    },
+    {
+     "name": "width_mm",
+     "type": "integer"
+    },
+    {
+     "name": "profile_pct",
+     "type": "integer"
+    },
+    {
+     "name": "rim_inches",
+     "type": "integer"
+    },
+    {
+     "name": "load_index",
+     "type": "integer"
+    },
+    {
+     "name": "speed_rating",
+     "type": "text"
+    },
+    {
+     "name": "tread_depth_mm",
+     "type": "numeric"
+    },
+    {
+     "name": "expected_life_km",
+     "type": "integer"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cost_cents",
+     "type": "integer"
+    },
+    {
+     "name": "retail_price_cents",
+     "type": "integer"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "TireWriteOff",
+   "table": "tire_write_offs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_by_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tire_product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "integer"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

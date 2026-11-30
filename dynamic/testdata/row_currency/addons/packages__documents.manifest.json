@@ -1,0 +1,105 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "documents"
+ },
+ "models": [
+  {
+   "key": "File",
+   "table": "files",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "mime_type",
+     "type": "text"
+    },
+    {
+     "name": "size",
+     "type": "bigint"
+    },
+    {
+     "name": "storage_key",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "owner_id",
+     "type": "uuid"
+    },
+    {
+     "name": "related_entity_type",
+     "type": "text"
+    },
+    {
+     "name": "related_entity_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "FileVersion",
+   "table": "file_versions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "file_id",
+     "type": "uuid"
+    },
+    {
+     "name": "version_number",
+     "type": "integer"
+    },
+    {
+     "name": "storage_key",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "size",
+     "type": "bigint"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "kiosk"
+ },
+ "models": [
+  {
+   "key": "KioskProfile",
+   "table": "kiosk_profiles",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "workstation_id",
+     "type": "uuid"
+    },
+    {
+     "name": "preset",
+     "type": "text"
+    },
+    {
+     "name": "schema_version",
+     "type": "integer"
+    },
+    {
+     "name": "profile",
+     "type": "jsonb"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "attachments"
+ },
+ "models": [
+  {
+   "key": "Attachment",
+   "table": "attachments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "owner_model",
+     "type": "text"
+    },
+    {
+     "name": "owner_id",
+     "type": "uuid"
+    },
+    {
+     "name": "file_url",
+     "type": "text"
+    },
+    {
+     "name": "file_type",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

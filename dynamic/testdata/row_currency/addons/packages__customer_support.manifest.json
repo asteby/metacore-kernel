@@ -1,0 +1,349 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "customer_support"
+ },
+ "models": [
+  {
+   "key": "SupportCase",
+   "table": "support_cases",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "folio",
+     "type": "text",
+     "display": "code"
+    },
+    {
+     "name": "subject",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "priority",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "attention",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "company_name",
+     "type": "text"
+    },
+    {
+     "name": "instance_name",
+     "type": "text"
+    },
+    {
+     "name": "reporter_name",
+     "type": "text"
+    },
+    {
+     "name": "assigned_to",
+     "type": "uuid",
+     "display": "creator"
+    },
+    {
+     "name": "last_activity_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_message_from",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "message_count",
+     "type": "integer"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "solution",
+     "type": "text"
+    },
+    {
+     "name": "conversation_id",
+     "type": "uuid"
+    },
+    {
+     "name": "instance_id",
+     "type": "text",
+     "display": "code"
+    },
+    {
+     "name": "severity",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "source_channel",
+     "type": "text"
+    },
+    {
+     "name": "product",
+     "type": "text"
+    },
+    {
+     "name": "instance_version",
+     "type": "text",
+     "display": "code"
+    },
+    {
+     "name": "customer",
+     "type": "text"
+    },
+    {
+     "name": "license_status",
+     "type": "text"
+    },
+    {
+     "name": "partner",
+     "type": "text"
+    },
+    {
+     "name": "recent_incidents",
+     "type": "jsonb"
+    },
+    {
+     "name": "priority_raw",
+     "type": "text"
+    },
+    {
+     "name": "issue_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "issue_number",
+     "type": "integer"
+    },
+    {
+     "name": "assigned_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "opened_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "resolved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "resolved_by",
+     "type": "uuid",
+     "display": "creator"
+    },
+    {
+     "name": "closed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "closed_by",
+     "type": "uuid",
+     "display": "creator"
+    },
+    {
+     "name": "reopened_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "reopen_count",
+     "type": "integer"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupportCaseMessage",
+   "table": "support_case_messages",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "case_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "author_type",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "author_name",
+     "type": "text"
+    },
+    {
+     "name": "body",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "direction",
+     "type": "text"
+    },
+    {
+     "name": "author_user_id",
+     "type": "uuid",
+     "display": "creator"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupportReplyTemplate",
+   "table": "support_reply_templates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "use_for",
+     "type": "text"
+    },
+    {
+     "name": "body",
+     "type": "text"
+    },
+    {
+     "name": "active",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupportDelivery",
+   "table": "support_deliveries",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "delivery_id",
+     "type": "text",
+     "display": "code"
+    },
+    {
+     "name": "event",
+     "type": "text"
+    },
+    {
+     "name": "instance_id",
+     "type": "text"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    },
+    {
+     "name": "case_id",
+     "type": "uuid"
+    },
+    {
+     "name": "received_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

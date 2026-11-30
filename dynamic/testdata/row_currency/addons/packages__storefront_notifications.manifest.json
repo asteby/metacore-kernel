@@ -1,0 +1,74 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "storefront_notifications"
+ },
+ "models": [
+  {
+   "key": "StorefrontNotification",
+   "table": "storefront_notification_log",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "recipient",
+     "type": "text"
+    },
+    {
+     "name": "language",
+     "type": "text"
+    },
+    {
+     "name": "event",
+     "type": "text"
+    },
+    {
+     "name": "dedupe_key",
+     "type": "text"
+    },
+    {
+     "name": "error",
+     "type": "text"
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

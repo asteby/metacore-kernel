@@ -1,0 +1,138 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "envia"
+ },
+ "models": [
+  {
+   "key": "EnviaShipment",
+   "table": "envia_shipments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "shipment_id",
+     "type": "text"
+    },
+    {
+     "name": "rate_id",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "service",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "tracking_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "label_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "label_status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "raw_status",
+     "type": "text"
+    },
+    {
+     "name": "cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "packages",
+     "type": "integer"
+    },
+    {
+     "name": "last_event_key",
+     "type": "text"
+    },
+    {
+     "name": "last_polled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "reserved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "released_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "released_by",
+     "type": "text"
+    },
+    {
+     "name": "release_note",
+     "type": "text"
+    },
+    {
+     "name": "doubt_signal",
+     "type": "text"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,943 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "storefront_cart"
+ },
+ "models": [
+  {
+   "key": "Cart",
+   "table": "carts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "replaces_checkout_id",
+     "type": "text"
+    },
+    {
+     "name": "buyer_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "buyer_phone",
+     "type": "text"
+    },
+    {
+     "name": "buyer_customer_type",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "shipping_address",
+     "type": "jsonb"
+    },
+    {
+     "name": "delivery_method",
+     "type": "text"
+    },
+    {
+     "name": "delivery_rate_id",
+     "type": "uuid"
+    },
+    {
+     "name": "delivery_rate",
+     "type": "jsonb"
+    },
+    {
+     "name": "delivery_quote",
+     "type": "jsonb"
+    },
+    {
+     "name": "delivery_branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tax_quote",
+     "type": "jsonb"
+    },
+    {
+     "name": "discount_codes",
+     "type": "jsonb"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "lines_rev",
+     "type": "integer"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "checked_out_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CartLine",
+   "table": "cart_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cart_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "integer"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "variant_title",
+     "type": "text"
+    },
+    {
+     "name": "image_url",
+     "type": "text"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "DiscountCode",
+   "table": "discount_codes",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "value",
+     "type": "numeric"
+    },
+    {
+     "name": "free_shipping",
+     "type": "boolean"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "min_subtotal",
+     "type": "numeric"
+    },
+    {
+     "name": "starts_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "ends_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "usage_limit",
+     "type": "integer"
+    },
+    {
+     "name": "per_customer_limit",
+     "type": "integer"
+    },
+    {
+     "name": "used_count",
+     "type": "integer"
+    },
+    {
+     "name": "applies_to",
+     "type": "text"
+    },
+    {
+     "name": "category_ids",
+     "type": "jsonb"
+    },
+    {
+     "name": "product_ids",
+     "type": "jsonb"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "DiscountRedemption",
+   "table": "discount_redemptions",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "discount_code_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "checkout_session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "buyer_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "paid_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingRate",
+   "table": "shipping_rates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "countries",
+     "type": "jsonb"
+    },
+    {
+     "name": "provinces",
+     "type": "jsonb"
+    },
+    {
+     "name": "postal_prefixes",
+     "type": "jsonb"
+    },
+    {
+     "name": "method",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric"
+    },
+    {
+     "name": "tiers",
+     "type": "jsonb"
+    },
+    {
+     "name": "min_subtotal",
+     "type": "numeric"
+    },
+    {
+     "name": "max_subtotal",
+     "type": "numeric"
+    },
+    {
+     "name": "eta",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CheckoutSession",
+   "table": "checkout_sessions",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cart_id",
+     "type": "uuid"
+    },
+    {
+     "name": "external_order_id",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_number",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "payment_provider",
+     "type": "text"
+    },
+    {
+     "name": "payment_via",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "replaces_checkout_id",
+     "type": "text"
+    },
+    {
+     "name": "refund_status",
+     "type": "text"
+    },
+    {
+     "name": "honored_after_cancel",
+     "type": "boolean"
+    },
+    {
+     "name": "refund_payment_id",
+     "type": "text"
+    },
+    {
+     "name": "payment_status",
+     "type": "text"
+    },
+    {
+     "name": "payment_reference",
+     "type": "text"
+    },
+    {
+     "name": "payment_id",
+     "type": "text"
+    },
+    {
+     "name": "payment_error",
+     "type": "text"
+    },
+    {
+     "name": "late_payment",
+     "type": "boolean"
+    },
+    {
+     "name": "payment_test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "payment_environment",
+     "type": "text"
+    },
+    {
+     "name": "voucher_expired",
+     "type": "boolean"
+    },
+    {
+     "name": "payment_expired_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "close_reason",
+     "type": "text"
+    },
+    {
+     "name": "orphan_watch_until",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "needs_review",
+     "type": "boolean"
+    },
+    {
+     "name": "redirect_url",
+     "type": "text"
+    },
+    {
+     "name": "client_secret",
+     "type": "text"
+    },
+    {
+     "name": "payment_instructions",
+     "type": "text"
+    },
+    {
+     "name": "payment_action",
+     "type": "text"
+    },
+    {
+     "name": "payment_embed_url",
+     "type": "text"
+    },
+    {
+     "name": "payment_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "payment_provider_ref",
+     "type": "text"
+    },
+    {
+     "name": "payment_flow",
+     "type": "text"
+    },
+    {
+     "name": "payment_option",
+     "type": "text"
+    },
+    {
+     "name": "payment_client",
+     "type": "jsonb"
+    },
+    {
+     "name": "last_attempt_ref",
+     "type": "text"
+    },
+    {
+     "name": "payment_decline_code",
+     "type": "text"
+    },
+    {
+     "name": "return_url",
+     "type": "text"
+    },
+    {
+     "name": "payment_started_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "order_emitted_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "paid_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "last_checked_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "discount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "shipping",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_provider",
+     "type": "text"
+    },
+    {
+     "name": "tax_calculation_id",
+     "type": "text"
+    },
+    {
+     "name": "tax_commit_pending",
+     "type": "boolean"
+    },
+    {
+     "name": "tax_transaction_id",
+     "type": "text"
+    },
+    {
+     "name": "tax_committed_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "tax_reversed_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_error",
+     "type": "text"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "buyer_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "buyer_phone",
+     "type": "text"
+    },
+    {
+     "name": "buyer_customer_type",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "stock_hold_expires_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "order_payload",
+     "type": "jsonb"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StockHold",
+   "table": "stock_holds",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "checkout_session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cart_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "integer"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CheckoutPaymentAttempt",
+   "table": "checkout_payment_attempts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "checkout_id",
+     "type": "uuid"
+    },
+    {
+     "name": "attempt_number",
+     "type": "integer"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "request_hash",
+     "type": "text"
+    },
+    {
+     "name": "method",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "provider_ref",
+     "type": "text"
+    },
+    {
+     "name": "decline_code",
+     "type": "text"
+    },
+    {
+     "name": "result",
+     "type": "jsonb"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "finished_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "unconfirmed_not_found_checks",
+     "type": "integer"
+    },
+    {
+     "name": "unconfirmed_checked_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CheckoutEmission",
+   "table": "checkout_emissions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "checkout_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CartRevision",
+   "table": "cart_revisions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cart_id",
+     "type": "uuid"
+    },
+    {
+     "name": "rev",
+     "type": "integer"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StoreState",
+   "table": "store_state",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "store_open",
+     "type": "boolean"
+    },
+    {
+     "name": "opened_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "closed_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

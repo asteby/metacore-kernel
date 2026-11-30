@@ -1,0 +1,202 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "crm_lite"
+ },
+ "models": [
+  {
+   "key": "Lead",
+   "table": "crm_leads",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "company",
+     "type": "text"
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "assigned_to",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Opportunity",
+   "table": "crm_opportunities",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "lead_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "stage",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "assigned_to",
+     "type": "text"
+    },
+    {
+     "name": "expected_close",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CrmActivity",
+   "table": "crm_activities",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "subject_model",
+     "type": "text"
+    },
+    {
+     "name": "subject_id",
+     "type": "uuid"
+    },
+    {
+     "name": "type",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "assigned_to",
+     "type": "text"
+    },
+    {
+     "name": "due_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "done",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

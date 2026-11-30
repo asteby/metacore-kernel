@@ -1,0 +1,112 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "noventa9minutos"
+ },
+ "models": [
+  {
+   "key": "Noventa9minutosShipment",
+   "table": "noventa9minutos_shipments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "shipment_id",
+     "type": "text"
+    },
+    {
+     "name": "rate_id",
+     "type": "text"
+    },
+    {
+     "name": "service",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "label_status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "label_format",
+     "type": "text"
+    },
+    {
+     "name": "label_size",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "raw_status",
+     "type": "text"
+    },
+    {
+     "name": "cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "packages",
+     "type": "integer"
+    },
+    {
+     "name": "last_event_key",
+     "type": "text"
+    },
+    {
+     "name": "last_polled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

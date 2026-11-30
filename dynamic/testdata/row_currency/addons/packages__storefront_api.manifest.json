@@ -1,0 +1,235 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "storefront_api"
+ },
+ "models": [
+  {
+   "key": "StorefrontSettings",
+   "table": "storefront_settings",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "domain",
+     "type": "text"
+    },
+    {
+     "name": "logo",
+     "type": "text",
+     "display": "image_stack"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "locale",
+     "type": "text"
+    },
+    {
+     "name": "locales",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "price_list_name",
+     "type": "text"
+    },
+    {
+     "name": "compare_at_price_list_name",
+     "type": "text"
+    },
+    {
+     "name": "market_pricing",
+     "type": "text"
+    },
+    {
+     "name": "facet_prefixes",
+     "type": "text"
+    },
+    {
+     "name": "contact_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "contact_phone",
+     "type": "text"
+    },
+    {
+     "name": "whatsapp",
+     "type": "text"
+    },
+    {
+     "name": "free_shipping_min",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "returns_days",
+     "type": "integer"
+    },
+    {
+     "name": "stock_policy",
+     "type": "text"
+    },
+    {
+     "name": "show_stock",
+     "type": "text"
+    },
+    {
+     "name": "market_overrides",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontPickupPoint",
+   "table": "storefront_pickup_points",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "address",
+     "type": "text"
+    },
+    {
+     "name": "city",
+     "type": "text"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "hours",
+     "type": "text"
+    },
+    {
+     "name": "lat",
+     "type": "numeric"
+    },
+    {
+     "name": "lng",
+     "type": "numeric"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontFacet",
+   "table": "storefront_facets",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "attribute_class",
+     "type": "text"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

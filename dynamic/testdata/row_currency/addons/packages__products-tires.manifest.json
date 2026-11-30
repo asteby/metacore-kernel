@@ -1,0 +1,67 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "products_tires"
+ },
+ "models": [
+  {
+   "key": "TireSpec",
+   "table": "product_tire_specs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "section_width_mm",
+     "type": "integer"
+    },
+    {
+     "name": "aspect_ratio",
+     "type": "integer"
+    },
+    {
+     "name": "rim_diameter_in",
+     "type": "numeric"
+    },
+    {
+     "name": "load_index",
+     "type": "integer"
+    },
+    {
+     "name": "speed_rating",
+     "type": "text"
+    },
+    {
+     "name": "weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "tread_depth_mm",
+     "type": "numeric"
+    },
+    {
+     "name": "expected_life_km",
+     "type": "integer"
+    }
+   ]
+  },
+  {
+   "key": "TireLot",
+   "table": "tire_lot_specs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "dot_code",
+     "type": "text"
+    },
+    {
+     "name": "dot_week",
+     "type": "integer"
+    },
+    {
+     "name": "dot_year",
+     "type": "integer"
+    }
+   ]
+  }
+ ]
+}

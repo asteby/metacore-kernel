@@ -567,7 +567,7 @@ paints.
 }
 ```
 
-- **format**: `money` (with `currency_field`, else the org currency) ·
+- **format**: `money` (with `currency_field`, else the row currency by convention (`currency_code`, `currency`, `moneda`); never silently the org currency) ·
   `number` · `integer` · `percent` · `date` · `relative_date` · `text`.
 - **tones**: evaluated in order against the item's value; the first match sets
   `tone` (`success|warning|danger|info|neutral`), may replace the text

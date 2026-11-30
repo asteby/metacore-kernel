@@ -1,0 +1,152 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "workstations"
+ },
+ "models": [
+  {
+   "key": "Workstation",
+   "table": "workstations",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "ui_mode",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "preferred_cash_recycler_id",
+     "type": "uuid"
+    },
+    {
+     "name": "can_sell",
+     "type": "boolean"
+    },
+    {
+     "name": "can_scan",
+     "type": "boolean"
+    },
+    {
+     "name": "can_print",
+     "type": "boolean"
+    },
+    {
+     "name": "print_mode_sale_receipt",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "print_mode_pending_order",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "print_mode_cash_cut",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "print_mode_return_receipt",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "welcome_title",
+     "type": "text"
+    },
+    {
+     "name": "welcome_subtitle",
+     "type": "text"
+    },
+    {
+     "name": "auto_return_seconds",
+     "type": "integer"
+    },
+    {
+     "name": "login_email",
+     "type": "text"
+    },
+    {
+     "name": "device_secret",
+     "type": "text"
+    },
+    {
+     "name": "settings",
+     "type": "jsonb"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WorkstationTerminal",
+   "table": "workstation_terminals",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "workstation_id",
+     "type": "uuid"
+    },
+    {
+     "name": "terminal_id",
+     "type": "uuid"
+    },
+    {
+     "name": "priority",
+     "type": "integer"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

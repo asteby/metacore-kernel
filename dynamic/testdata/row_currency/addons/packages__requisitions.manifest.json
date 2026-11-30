@@ -1,0 +1,227 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "requisitions"
+ },
+ "models": [
+  {
+   "key": "Requisition",
+   "table": "requisitions",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "requested_by",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "needed_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "urgency",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "requested_by_user",
+     "type": "text"
+    },
+    {
+     "name": "approved_by",
+     "type": "text"
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "decision_reason",
+     "type": "text"
+    },
+    {
+     "name": "purchase_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "goods_receipt_id",
+     "type": "uuid"
+    },
+    {
+     "name": "received_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "closed_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "close_reason",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RequisitionItem",
+   "table": "requisition_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "requisition_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_name",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "unit",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "approved_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "line_status",
+     "type": "text"
+    },
+    {
+     "name": "reject_reason",
+     "type": "text"
+    },
+    {
+     "name": "qty_received",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RequisitionEvent",
+   "table": "requisition_events",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "requisition_id",
+     "type": "uuid"
+    },
+    {
+     "name": "action",
+     "type": "text"
+    },
+    {
+     "name": "from_status",
+     "type": "text"
+    },
+    {
+     "name": "to_status",
+     "type": "text"
+    },
+    {
+     "name": "actor_id",
+     "type": "text"
+    },
+    {
+     "name": "detail",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

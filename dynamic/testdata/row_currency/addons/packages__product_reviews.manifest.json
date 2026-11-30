@@ -1,0 +1,191 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "product_reviews"
+ },
+ "models": [
+  {
+   "key": "StorefrontReview",
+   "table": "storefront_reviews",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "subject_model",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "subject_id",
+     "type": "uuid"
+    },
+    {
+     "name": "rating",
+     "type": "integer"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "body",
+     "type": "text"
+    },
+    {
+     "name": "display_name",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "reject_reason",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "moderation_note",
+     "type": "text"
+    },
+    {
+     "name": "brand_reply",
+     "type": "text"
+    },
+    {
+     "name": "brand_reply_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "origin",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "locale",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "author_key",
+     "type": "text"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "external_ref",
+     "type": "text"
+    },
+    {
+     "name": "reviewed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "moderated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontReviewGrant",
+   "table": "storefront_review_grants",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "token_hash",
+     "type": "text"
+    },
+    {
+     "name": "order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "author_key",
+     "type": "text"
+    },
+    {
+     "name": "buyer_name",
+     "type": "text"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "revoked_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,435 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "fiscal_mexico"
+ },
+ "models": [
+  {
+   "key": "FiscalDocument",
+   "table": "fiscal_documents",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "provider_key",
+     "type": "text"
+    },
+    {
+     "name": "document_type",
+     "type": "text"
+    },
+    {
+     "name": "source_model",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_uuid",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "xml_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "pdf_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "xml_content",
+     "type": "text"
+    },
+    {
+     "name": "pdf_base64",
+     "type": "text"
+    },
+    {
+     "name": "retention_until",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "provider_data",
+     "type": "json"
+    },
+    {
+     "name": "metodo_pago",
+     "type": "varchar(3)"
+    },
+    {
+     "name": "forma_pago",
+     "type": "varchar(2)"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "reversal_status",
+     "type": "text"
+    },
+    {
+     "name": "reversal_detail",
+     "type": "text"
+    },
+    {
+     "name": "stamped_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "cancellation_requested_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "GlobalInvoice",
+   "table": "global_invoices",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "periodicity",
+     "type": "text"
+    },
+    {
+     "name": "year",
+     "type": "integer"
+    },
+    {
+     "name": "month",
+     "type": "text"
+    },
+    {
+     "name": "period_start",
+     "type": "text"
+    },
+    {
+     "name": "period_end",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_ids",
+     "type": "text"
+    },
+    {
+     "name": "mode",
+     "type": "text"
+    },
+    {
+     "name": "sales_count",
+     "type": "integer"
+    },
+    {
+     "name": "tickets_summary",
+     "type": "text"
+    },
+    {
+     "name": "declared_amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "total_amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "savings_amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "CreditNote",
+   "table": "credit_notes",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "invoice_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_return_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "lines",
+     "type": "json"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "uuid_relacionado",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "global_invoice_id",
+     "type": "uuid"
+    },
+    {
+     "name": "relacion_tipo",
+     "type": "text"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "AutofacturaTicket",
+   "table": "autofactura_tickets",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    },
+    {
+     "name": "order_date",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "total",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "public_token",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "receptor_rfc",
+     "type": "text"
+    },
+    {
+     "name": "receptor_name",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_uuid",
+     "type": "text"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "DownloadKey",
+   "table": "download_keys",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "secret",
+     "type": "text"
+    },
+    {
+     "name": "previous_secret",
+     "type": "text"
+    },
+    {
+     "name": "rotated_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,984 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "inventory"
+ },
+ "models": [
+  {
+   "key": "Warehouse",
+   "table": "warehouses",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "address",
+     "type": "jsonb"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "oversell_policy",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "Stock",
+   "table": "stock",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "reserved",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "available",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "in_transit",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "outgoing_transit",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ProductsWarehouses",
+   "table": "products_warehouses",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "min_threshold",
+     "type": "numeric"
+    },
+    {
+     "name": "max_threshold",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "LowStockAlert",
+   "table": "low_stock_alerts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "min_threshold",
+     "type": "numeric"
+    },
+    {
+     "name": "shortfall",
+     "type": "numeric"
+    },
+    {
+     "name": "product_name",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_name",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "InventoryDebt",
+   "table": "inventory_debts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_item_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity_original",
+     "type": "numeric"
+    },
+    {
+     "name": "quantity_open",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "policy",
+     "type": "text"
+    },
+    {
+     "name": "covered_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "InventoryDebtSettlement",
+   "table": "inventory_debt_settlements",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "debt_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_movement_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_kind",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "InventoryCostApplication",
+   "table": "inventory_cost_applications",
+   "scope": "shared",
+   "currency_field": "currency",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "movement_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cost_before",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "cost_after",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "unit_cost",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "prev_unit_cost",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "change_pct",
+     "type": "numeric"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "source_unit_cost",
+     "type": "numeric(18,6)"
+    },
+    {
+     "name": "rate_applied",
+     "type": "numeric"
+    },
+    {
+     "name": "source_kind",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "document_ref",
+     "type": "text"
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Transfer",
+   "table": "transfers",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "destination_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "items",
+     "type": "jsonb"
+    },
+    {
+     "name": "progress",
+     "type": "jsonb"
+    },
+    {
+     "name": "revision",
+     "type": "integer"
+    },
+    {
+     "name": "completed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "TransferStep",
+   "table": "transfer_steps",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "transfer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "revision",
+     "type": "integer"
+    },
+    {
+     "name": "action",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "InventoryChange",
+   "table": "inventory_changes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "lines",
+     "type": "jsonb"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "InventoryMovement",
+   "table": "inventory_movements",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "lot_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "destination_warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "delta",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "reserved_delta",
+     "type": "numeric"
+    },
+    {
+     "name": "direction",
+     "type": "text"
+    },
+    {
+     "name": "source_kind",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid",
+     "display": "reference",
+     "display_config": {
+      "kind_field": "source_kind",
+      "kind_map": {
+       "sale": "customers.SalesOrder",
+       "sale_reversal": "customers.SalesOrder",
+       "transfer": "inventory.Transfer",
+       "adjustment": "inventory.InventoryChange",
+       "customer_return": "customers.SalesReturn",
+       "purchase_receipt": "purchases.GoodsReceipt",
+       "supplier_return": "purchases.SupplierReturn"
+      },
+      "label_field": "number"
+     }
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "condition",
+     "type": "text"
+    },
+    {
+     "name": "unit_cost",
+     "type": "numeric(18,6)",
+     "display": "currency"
+    },
+    {
+     "name": "total_cost",
+     "type": "numeric(18,6)",
+     "display": "currency",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "balance_after",
+     "type": "numeric",
+     "display": "number"
+    },
+    {
+     "name": "seq",
+     "type": "bigint"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "Lot",
+   "table": "inventory_lots",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "lot_number",
+     "type": "text"
+    },
+    {
+     "name": "serial_number",
+     "type": "text"
+    },
+    {
+     "name": "expiry_date",
+     "type": "date"
+    },
+    {
+     "name": "manufactured_at",
+     "type": "date"
+    },
+    {
+     "name": "take_unlotted_stock",
+     "type": "boolean"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "LotStock",
+   "table": "inventory_lot_stock",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "lot_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric",
+     "display": "number",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Fulfillment",
+   "table": "fulfillments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "external_reference",
+     "type": "text"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "items",
+     "type": "jsonb"
+    },
+    {
+     "name": "lines",
+     "type": "jsonb"
+    },
+    {
+     "name": "received_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "shipped_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StockDiscrepancy",
+   "table": "stock_discrepancies",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "expected",
+     "type": "numeric"
+    },
+    {
+     "name": "actual",
+     "type": "numeric"
+    },
+    {
+     "name": "difference",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "reconcile_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "actor_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "detected_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StockAdjustment",
+   "table": "stock_adjustments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "lines",
+     "type": "jsonb"
+    },
+    {
+     "name": "stage",
+     "type": "text"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "approved_by",
+     "type": "uuid"
+    },
+    {
+     "name": "applied_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "source_kind",
+     "type": "text"
+    },
+    {
+     "name": "import_key",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,294 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "channel_orders"
+ },
+ "models": [
+  {
+   "key": "ChannelOrder",
+   "table": "channel_orders",
+   "scope": "merchant",
+   "currency_field": "currency",
+   "columns": [
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "channel",
+     "type": "text"
+    },
+    {
+     "name": "external_order_id",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "customer_email",
+     "type": "text"
+    },
+    {
+     "name": "customer_name",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "subtotal",
+     "type": "numeric"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "total",
+     "type": "numeric"
+    },
+    {
+     "name": "channel_fee_total",
+     "type": "numeric"
+    },
+    {
+     "name": "payment_provider",
+     "type": "text"
+    },
+    {
+     "name": "external_payment_id",
+     "type": "text"
+    },
+    {
+     "name": "payment_status",
+     "type": "text"
+    },
+    {
+     "name": "amount_refunded",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "refund_ids",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_hint",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "customer_phone",
+     "type": "text"
+    },
+    {
+     "name": "customer_tax_id",
+     "type": "text"
+    },
+    {
+     "name": "customer_type",
+     "type": "text"
+    },
+    {
+     "name": "discount",
+     "type": "numeric"
+    },
+    {
+     "name": "tax_included",
+     "type": "boolean"
+    },
+    {
+     "name": "shipping_method",
+     "type": "text"
+    },
+    {
+     "name": "shipping_cost",
+     "type": "numeric"
+    },
+    {
+     "name": "shipping_tracking",
+     "type": "text"
+    },
+    {
+     "name": "shipping_address",
+     "type": "json"
+    },
+    {
+     "name": "invoice_requested",
+     "type": "boolean"
+    },
+    {
+     "name": "invoice_data",
+     "type": "json"
+    },
+    {
+     "name": "unmapped_skus",
+     "type": "json"
+    },
+    {
+     "name": "payload",
+     "type": "json"
+    },
+    {
+     "name": "imported_at",
+     "type": "timestamptz",
+     "display": "date"
+    },
+    {
+     "name": "mapped_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "ChannelOrderItem",
+   "table": "channel_order_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "channel_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "external_item_id",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "qty",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric"
+    },
+    {
+     "name": "channel_fee",
+     "type": "numeric"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    }
+   ]
+  },
+  {
+   "key": "ChannelStockSnapshot",
+   "table": "channel_stock_snapshots",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "channel",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "erp_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "channel_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "captured_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  },
+  {
+   "key": "ChannelDesyncAlert",
+   "table": "channel_desync_alerts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "channel",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "erp_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "channel_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "delta",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "message",
+     "type": "text"
+    },
+    {
+     "name": "detected_at",
+     "type": "timestamptz",
+     "display": "date"
+    }
+   ]
+  }
+ ]
+}

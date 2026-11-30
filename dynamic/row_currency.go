@@ -1,9 +1,11 @@
 package dynamic
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/asteby/metacore-kernel/manifest"
+	v3 "github.com/asteby/metacore-kernel/manifest/v3"
 	"github.com/asteby/metacore-kernel/modelbase"
 )
 
@@ -26,8 +28,11 @@ import (
 //  1. a column that declares its own currency_field or a fixed currency
 //     (StyleConfig["currency_field"] / StyleConfig["currency"]) keeps it;
 //  2. the model's Model.currency_field;
-//  3. by convention, the model's text column named DefaultRowCurrencyColumn;
-//  4. none: the column has no per-row currency and the scope's currency applies.
+//  3. a text column the author marked as the currency of the row with
+//     display "currency_code" (CurrencyCodeCellStyle);
+//  4. by convention, the model's text column named like one of
+//     RowCurrencyConventions (currency_code, currency, moneda), first match;
+//  5. none: the column has no per-row currency and the scope's currency applies.
 //
 // There is no implicit currency conversion anywhere in this chain: a total is
 // reported per currency, never converted into one.
@@ -37,32 +42,60 @@ import (
 // renderer of the SDK already reads this key per row.
 const RowCurrencyKey = "currency_field"
 
+// RowCurrencyScope is the RowCurrencyKey value meaning "this amount is in the
+// currency of the scope, not of a row column" (the explicit opt-out: a column's
+// display_config.currency_field or Model.row_currency: false). Clients read it
+// as: do not look in the row, use the scope currency. It is never a column name.
+const RowCurrencyScope = v3.RowCurrencyScope
+
 // fixedCurrencyKey is the StyleConfig key of a currency fixed by the author for
 // every row of a column.
 const fixedCurrencyKey = "currency"
 
-// DefaultRowCurrencyColumn is the conventional name of the column holding the
-// ISO currency of a row. A model that has such a text column and declares no
-// Model.currency_field uses it.
-const DefaultRowCurrencyColumn = "currency_code"
+// DefaultRowCurrencyColumn is the canonical conventional name of the column
+// holding the ISO currency of a row. The vocabulary (this name, the other
+// conventions, the CurrencyCodeCellStyle marker) lives in manifest/v3 so the
+// validator, the runtime and host tools share one copy.
+const DefaultRowCurrencyColumn = v3.DefaultRowCurrencyColumn
+
+// CurrencyCodeCellStyle is the column display an author sets on a text column
+// to say "this column holds the ISO currency of the row" whatever its name. A
+// plain text renderer shows the code.
+const CurrencyCodeCellStyle = v3.CurrencyCodeCellStyle
+
+// RowCurrencyConventions returns the ordered conventional names of a
+// row-currency column (currency_code, currency, moneda).
+func RowCurrencyConventions() []string { return v3.RowCurrencyConventions() }
 
 // ModelCurrencyField returns the column of def that holds each row's currency:
-// the declared Model.currency_field, otherwise the conventional
-// DefaultRowCurrencyColumn. It returns "" when the model has no per-row
-// currency. The column must be a declared text column; anything else fails
-// closed to "" so a money column is never stamped with a currency source that
-// cannot hold a currency code.
+// the declared Model.currency_field; otherwise a text column marked with
+// display "currency_code"; otherwise the first text column named like one of
+// RowCurrencyConventions. It returns "" when the model has no per-row currency.
+// The column must be a declared text column; anything else (including a
+// declared currency_field that is not one) fails closed to "" so a money column
+// is never stamped with a currency source that cannot hold a currency code.
 func ModelCurrencyField(def manifest.ModelDefinition) string {
-	field := strings.TrimSpace(def.CurrencyField)
-	if field == "" {
-		field = DefaultRowCurrencyColumn
+	cols := make([]v3.RowCurrencyColumn, len(def.Columns))
+	for i, c := range def.Columns {
+		cols[i] = v3.RowCurrencyColumn{Name: c.Name, Type: c.Type, Display: c.CellStyle}
 	}
-	for _, c := range def.Columns {
-		if strings.EqualFold(c.Name, field) && ColumnUIType(c.Type) == "text" && isTextColumnType(c.Type) {
-			return c.Name
-		}
+	return v3.ResolveRowCurrencyColumns(def.CurrencyField, ModelRowCurrencyOptOut(def), cols)
+}
+
+// ModelRowCurrencyOptOut reports Model.row_currency: false: the model's money
+// columns are in the scope currency, never a row column.
+func ModelRowCurrencyOptOut(def manifest.ModelDefinition) bool {
+	return def.RowCurrency != nil && !*def.RowCurrency
+}
+
+// ModelRowCurrencySource is what DeriveTableColumns stamps on the money columns
+// of def: the row currency column, RowCurrencyScope when the model opted out, or
+// "" when there is none.
+func ModelRowCurrencySource(def manifest.ModelDefinition) string {
+	if ModelRowCurrencyOptOut(def) {
+		return RowCurrencyScope
 	}
-	return ""
+	return ModelCurrencyField(def)
 }
 
 // IsMoneyColumn reports whether a column renders as money: its resolved cell
@@ -106,6 +139,53 @@ func StampRowCurrency(styleConfig map[string]interface{}, cellStyle, typ, modelF
 	return out
 }
 
+// MoneyDecimalsKey is the StyleConfig key holding how many decimals a money
+// column prints (the SDK reads it; default 2).
+const MoneyDecimalsKey = "decimals"
+
+// NumericScale returns the scale s of a numeric(p,s) / decimal(p,s) storage
+// type, and false when the type declares none.
+func NumericScale(typ string) (int, bool) {
+	typ = strings.TrimSpace(typ)
+	open, closeIdx := strings.IndexByte(typ, '('), strings.IndexByte(typ, ')')
+	if open < 0 || closeIdx < open {
+		return 0, false
+	}
+	parts := strings.Split(typ[open+1:closeIdx], ",")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	s, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil || s < 0 {
+		return 0, false
+	}
+	return s, true
+}
+
+// StampMoneyDecimals serves the scale of a money column declared numeric(p,s)
+// with s > 2 as StyleConfig["decimals"], so costs kept to 4 decimals are not
+// printed as cents. A column that declares its own decimals, a non-money
+// column and a scale of 2 or less are returned untouched; the input map is
+// never mutated.
+func StampMoneyDecimals(styleConfig map[string]interface{}, cellStyle, typ string) map[string]interface{} {
+	if !IsMoneyColumn(cellStyle, typ) {
+		return styleConfig
+	}
+	scale, ok := NumericScale(typ)
+	if !ok || scale <= 2 {
+		return styleConfig
+	}
+	if _, declared := styleConfig[MoneyDecimalsKey]; declared {
+		return styleConfig
+	}
+	out := make(map[string]interface{}, len(styleConfig)+1)
+	for k, v := range styleConfig {
+		out[k] = v
+	}
+	out[MoneyDecimalsKey] = scale
+	return out
+}
+
 // ColumnCurrencyField returns the column holding the per-row currency of the
 // named column of def, or "" when the column has none: it is not money, it has a
 // fixed currency, or the model has no currency field. It applies the same
@@ -120,7 +200,7 @@ func ColumnCurrencyField(def manifest.ModelDefinition, column string) string {
 		if style == "" {
 			style = inferCellStyle(c.Name, c.Type)
 		}
-		return rowCurrencyOf(StampRowCurrency(c.StyleConfig, style, c.Type, ModelCurrencyField(def)))
+		return rowCurrencyOf(StampRowCurrency(c.StyleConfig, style, c.Type, ModelRowCurrencySource(def)))
 	}
 	return ""
 }
@@ -128,7 +208,10 @@ func ColumnCurrencyField(def manifest.ModelDefinition, column string) string {
 // rowCurrencyOf reads the per-row currency column out of a (stamped)
 // StyleConfig; a column that only has a fixed currency has none.
 func rowCurrencyOf(styleConfig map[string]interface{}) string {
-	return declaredString(styleConfig, RowCurrencyKey)
+	if f := declaredString(styleConfig, RowCurrencyKey); f != RowCurrencyScope {
+		return f
+	}
+	return "" // the scope currency: no row column, so no per-currency grouping
 }
 
 // columnRowCurrency is rowCurrencyOf over a served column.

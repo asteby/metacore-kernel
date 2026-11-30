@@ -1,0 +1,88 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "vulcanizado"
+ },
+ "models": [
+  {
+   "key": "RepairJob",
+   "table": "repair_jobs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tire_product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "technician_id",
+     "type": "uuid"
+    },
+    {
+     "name": "damage_type",
+     "type": "text"
+    },
+    {
+     "name": "damage_code",
+     "type": "text"
+    },
+    {
+     "name": "repair_type",
+     "type": "text"
+    },
+    {
+     "name": "warranty_days",
+     "type": "integer"
+    },
+    {
+     "name": "repaired_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "technician_name",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "recall_reason",
+     "type": "text"
+    },
+    {
+     "name": "recalled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

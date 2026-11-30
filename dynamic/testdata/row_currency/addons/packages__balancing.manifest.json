@@ -1,0 +1,71 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "balancing"
+ },
+ "models": [
+  {
+   "key": "BalancingService",
+   "table": "balancing_services",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "technician_id",
+     "type": "uuid"
+    },
+    {
+     "name": "serviced_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "WheelWeight",
+   "table": "wheel_weights",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "balancing_service_id",
+     "type": "uuid"
+    },
+    {
+     "name": "position",
+     "type": "text"
+    },
+    {
+     "name": "grams",
+     "type": "integer"
+    }
+   ]
+  }
+ ]
+}
