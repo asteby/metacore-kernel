@@ -1545,6 +1545,72 @@
           "items": {
             "$ref": "#/$defs/Rollup"
           }
+        },
+        "summary": {
+          "$ref": "#/$defs/RelationSummary"
+        }
+      }
+    },
+    "RelationSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "template"
+      ],
+      "description": "Virtual list column of the owner that summarizes this relation's child rows (the products of an order). The kernel resolves it in the list query with one batched query per page, scoped like the child model's own list (permission, organization / branch / data owner, per-column read permissions); a child the caller cannot read yields no summary. Stores nothing (no DDL). Only meaningful for one_to_many.",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Name of the virtual column on the owner; must not collide with a column of the model or another summary."
+        },
+        "label": {
+          "type": "string",
+          "description": "Column header (i18n key or text). Empty = the relation label."
+        },
+        "template": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Renders one child row: literal text with {column} placeholders naming columns of the child model, e.g. \"{quantity} x {product_name}\". Braces cannot be literals."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Child rows shown per owner row. 0 = 3."
+        },
+        "order_by": {
+          "type": "string",
+          "description": "Child column the rows are ordered by (the id breaks ties). Empty = the id."
+        },
+        "order": {
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "description": "Sort direction of order_by. Default asc."
+        },
+        "separator": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Joins the visible items in the plain-text form. Empty = \", \"."
+        },
+        "read_permission": {
+          "type": "string",
+          "description": "Permission needed to see the column; enforced like a column's read_permission."
+        },
+        "card_role": {
+          "type": "string",
+          "enum": [
+            "title",
+            "subtitle",
+            "metric",
+            "status",
+            "hidden"
+          ],
+          "description": "Role of the column in the mobile record card. Pure UI."
         }
       }
     },

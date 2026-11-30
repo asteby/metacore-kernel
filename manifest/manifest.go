@@ -1893,6 +1893,12 @@ type RelationDef struct {
 	// rollup target on the affected parent. Optional; only meaningful for
 	// one_to_many. See Rollup.
 	Rollups []Rollup `json:"rollups,omitempty"`
+
+	// Summary declares a virtual list column of the owner that summarizes this
+	// relation's child rows (see v3.RelationSummary for the contract). Mirrors
+	// v3 ModelRelation.summary; the same value, not a copy. Optional; only
+	// meaningful for one_to_many.
+	Summary *v3.RelationSummary `json:"summary,omitempty"`
 }
 
 // IndexDef is a declared index on an addon-installed table. The DDL plane emits
