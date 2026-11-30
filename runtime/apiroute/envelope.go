@@ -92,6 +92,10 @@ type Request struct {
 	// absent = organization level. Handlers pass it on to capability
 	// queries and use it to pick prices/currency.
 	Market string `json:"market,omitempty"`
+	// Branch is the branch the request acts for (resolved by the host from
+	// the domain and destination selector); absent = no branch. Handlers use
+	// it to scope data and to pick prices, currency and language.
+	Branch *Branch `json:"branch,omitempty"`
 }
 
 // Encode serializes the envelope for a handler backend without HTML escaping

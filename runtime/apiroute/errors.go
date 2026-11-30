@@ -97,6 +97,17 @@ var (
 	// "required_scopes" and, for clients that matched the former code,
 	// "legacy_code": "forbidden" (kept for at least one minor release).
 	ErrInsufficientScope = &Error{Status: http.StatusForbidden, Code: "insufficient_scope", Message: "insufficient scope", LegacyCode: "forbidden"}
+	// ErrDestinationUnknown — the destination selector (or the domain) names
+	// no branch of the organization. Never answered by falling back to
+	// another destination.
+	ErrDestinationUnknown = &Error{Status: http.StatusNotFound, Code: "destination_not_found", Message: "destination not found"}
+	// ErrDestinationInactive — the destination exists but is not active
+	// (disabled, suspended, not yet published). Never falls back either.
+	ErrDestinationInactive = &Error{Status: http.StatusConflict, Code: "destination_inactive", Message: "destination is not active"}
+	// ErrDestinationMismatch — the request names a destination different from
+	// the branch its credential is bound to. The explicit destination is never
+	// ignored nor swapped for the bound branch.
+	ErrDestinationMismatch = &Error{Status: http.StatusConflict, Code: "destination_mismatch", Message: "destination does not match the credential's branch"}
 	// ErrPayloadTooLarge — the request body exceeds the gateway limit.
 	ErrPayloadTooLarge = &Error{Status: http.StatusRequestEntityTooLarge, Code: "payload_too_large", Message: "request body too large"}
 	// ErrRateLimited — the principal exceeded its request budget.
