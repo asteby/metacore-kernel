@@ -2138,6 +2138,7 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 	errs = append(errs, validateEvents(&m, warnOnly)...)
 	validateRBACPermissionResolves(&m, warnOnly)
 	validateSlotsAndPrivate(&m, warnOnly)
+	validateNotificationKeys(&m, warnOnly)
 	errs = append(errs, validateNavAnchors(&m, func(msg string) { *warnings = append(*warnings, msg) })...)
 	*warnings = append(*warnings, contractConformanceWarnings(m.Contracts)...)
 	*warnings = append(*warnings, scopeLegacyWarnings(&m)...)
