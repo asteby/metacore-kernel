@@ -127,6 +127,18 @@ type Config struct {
 	Hooks  *HookRegistry // optional
 	Scoper TenantScoper  // optional — default OrganizationScoper
 
+	// EnableOwnerScope activa el dueño de datos (owner_scope.go): New compone el Scoper del host con OwnerScoper, Create estampa
+	// data_owner_id y Update lo vuelve inmutable. Es OPT-IN del host y el ÚNICO camino a cambios de comportamiento: apagada (por
+	// omisión) el motor se comporta exactamente como antes, y encendida una llamada sin OwnerScope (WithOwnerScope) o con Mode
+	// legacy sigue sin cambios. La columna y su índice los materializan DDLOptions.DataOwnerColumn / TableOptions.DataOwnerColumn /
+	// StructOptions.DataOwnerField, con la misma decisión del host.
+	EnableOwnerScope bool
+
+	// RequireOwner endurece EnableOwnerScope: una llamada SIN OwnerScope en el contexto no ve filas con dueño (1 = 0) y no puede
+	// escribirlas (ErrOwnerScopeRequired). Sin EnableOwnerScope no tiene efecto. Las llamadas con Mode legacy explícito siguen
+	// siendo no-op (organización no inscrita).
+	RequireOwner bool
+
 	// OptionsConfigResolver returns the OptionsConfig for a model. Apps
 	// typically check (a) a compiled HasMetadata interface on the model and
 	// (b) an addon-defined dynamic metadata registry for non-compiled models.
@@ -511,6 +523,8 @@ type Service struct {
 	perms             *permission.Service
 	hooks             *HookRegistry
 	scope             TenantScoper
+	ownerScope        bool // Config.EnableOwnerScope: scope ya viene envuelto en OwnerScoper
+	requireOwner      bool
 	optsResolver      OptionsConfigResolver
 	searchResolver    SearchConfigResolver
 	matchClause       SearchMatchClause
@@ -586,17 +600,17 @@ func New(cfg Config) *Service {
 	if cfg.Scoper == nil {
 		cfg.Scoper = OrganizationScoper{}
 	}
-	// EL ALCANCE POR MERCADO ES DEL KERNEL, no del host. Nació como composición
-	// opcional (MarketScoper{Inner: …}) y ningún host la compuso: Ops entregaba
-	// BranchAwareScoper a secas, así que un modelo que declaraba `scope: market`
-	// (Product, Category, Customer) se veía igual desde todos los mercados —
-	// «declarado y no aplicado» (God's Nutrition, 28-nov-2026). Envolverlo aquí
-	// hace que TODA ruta del motor (lista, agregado, opciones, búsqueda, facetas)
-	// y todo host lo apliquen sin poder olvidarlo. Es inocuo donde la llamada no
-	// trae mercado (dynamic.WithMarket) o la tabla no tiene `markets` jsonb, que
-	// es el caso de todo host que no usa mercados.
-	if _, ya := cfg.Scoper.(MarketScoper); !ya {
-		cfg.Scoper = MarketScoper{Inner: cfg.Scoper}
+	// El alcance por mercado es OPT-IN: el host que lo quiere compone
+	// MarketScoper{Inner: …} él mismo. El motor no lo envuelve por defecto ni
+	// estampa `markets` en las altas (revertido de #716): un tenant sin mercados
+	// no debe acumular `markets` en filas nuevas.
+	// El dueño de datos también es OPT-IN: solo con EnableOwnerScope se compone OwnerScoper sobre el scoper del host (y el de
+	// mercado, si lo compuso). Cubre todo lo que pasa por s.scope.ScopeQuery.
+	if cfg.RequireOwner && !cfg.EnableOwnerScope {
+		log.Printf("dynamic: Config.RequireOwner has no effect without Config.EnableOwnerScope")
+	}
+	if cfg.EnableOwnerScope {
+		cfg.Scoper = OwnerScoper{Inner: cfg.Scoper, Require: cfg.RequireOwner}
 	}
 	// Capture whether the host explicitly provided a search clause BEFORE
 	// defaulting — only an explicit clause is threaded into List's builder, so
@@ -646,6 +660,8 @@ func New(cfg Config) *Service {
 		sequenceClock:     cfg.SequenceClock,
 		hooks:             cfg.Hooks,
 		scope:             cfg.Scoper,
+		ownerScope:        cfg.EnableOwnerScope,
+		requireOwner:      cfg.EnableOwnerScope && cfg.RequireOwner,
 		optsResolver:      cfg.OptionsConfigResolver,
 		searchResolver:    cfg.SearchConfigResolver,
 		matchClause:       cfg.SearchMatchClause,
@@ -911,84 +927,6 @@ func (s *Service) List(ctx context.Context, model string, user modelbase.AuthUse
 	return items, builder.PageMeta(total, params), nil
 }
 
-// Aggregate runs a single SELECT SUM(col) ... over the FILTERED set for each
-// column in `columns`, applying the SAME relation filters, column filters,
-// search and org/branch scope as List — but NO sort, pagination or preloads.
-// It returns one map keyed by column name to the summed value, so the host can
-// render a table footer whose totals match the filtered list (not the visible
-// page). Columns that are unknown or unsafe are dropped by the builder's
-// whitelist (applyAggregations) exactly like a garbage sort param, so the
-// caller never has to pre-validate the column set.
-func (s *Service) Aggregate(ctx context.Context, model string, user modelbase.AuthUser, params query.Params, columns []string) (map[string]any, error) {
-	instance, tableMeta, err := s.resolveModel(ctx, model)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.authorize(ctx, user, model, instance, modelbase.AccessList); err != nil {
-		return nil, err
-	}
-	// Column read gate: a footer total over a hidden column (the sum of the
-	// costs) is dropped like an unknown column; a client filter over one is
-	// refused.
-	mask := s.readMask(ctx, model, tableMeta, user, 0)
-	if err := mask.CheckParams(params); err != nil {
-		return nil, err
-	}
-	tableMeta = mask.TableMeta(tableMeta)
-	columns = mask.Allowed(columns)
-	if len(columns) == 0 {
-		return map[string]any{}, nil
-	}
-
-	tableName, err := s.tableNameFor(ctx, model, instance)
-	if err != nil {
-		return nil, err
-	}
-
-	// Each requested column becomes a SUM(col) AS col aggregation. The builder
-	// re-validates Field/Alias against its allowed set + isSafeIdent, so a raw
-	// column name can never be interpolated — unknown columns are dropped.
-	aggs := make([]query.Aggregation, 0, len(columns))
-	for _, col := range columns {
-		aggs = append(aggs, query.Aggregation{Func: query.AggSum, Field: col, Alias: col})
-	}
-	// Overlay the aggregations onto the parsed list params so the footer carries
-	// the SAME relation filters / column filters / search the list does.
-	params.Aggregations = aggs
-	// A footer total is one aggregate over the whole filtered set — never grouped
-	// or sorted. Drop any inbound group_by/sort so the SELECT stays a single row.
-	params.GroupBy = nil
-	params.SortBy = ""
-
-	db := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance)
-	db, err = s.scopeRead(db, instance, user)
-	if err != nil {
-		return nil, err
-	}
-	// The footer scans into a map (no schema) — mirror Find's soft-delete
-	// filter or totals include rows the list never shows.
-	db = scopeSoftDelete(db, instance)
-
-	exts := s.resolveExtensions(ctx, model)
-	builder := query.New(tableMeta, s.listBuilderOpts()...).WithTableName(tableName).
-		WithRefSearch(s.refSearchFor(ctx, tableMeta, params.Search, user)).
-		WithUUIDColumns(uuidColumnsOf(instance)).
-		WithExtensions(queryExtensions(mask.extensions(exts)))
-	if rels, ok := instance.(modelbase.HasRelations); ok {
-		builder = builder.WithRelations(rels.DefineRelations())
-	}
-	if err := builder.CheckFilters(params); err != nil {
-		return nil, err
-	}
-	db = builder.ApplyForAggregate(db, params)
-
-	row := map[string]any{}
-	if err := db.Take(&row).Error; err != nil {
-		return nil, fmt.Errorf("dynamic: aggregate: %w", err)
-	}
-	return row, nil
-}
-
 // TableMetadata is a thin accessor over the metadata service so the export /
 // import handlers in this package can read column definitions without
 // pulling another dependency through the constructor.
@@ -1102,6 +1040,8 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	// Audit columns are runtime-owned: whatever the client sent for them is
 	// discarded, then the actor is stamped (docs/audit-columns.md).
 	stripAuditInput(input)
+	// data_owner_id es gestionado: se saca SIEMPRE del cuerpo del cliente (tambien en legacy / sin alcance), antes de la copia original.
+	ownerIn := s.takeOwnerInput(instance, input)
 	orig := cloneMap(input)
 
 	// Document lines (document_forms) are rows of the line model, not columns:
@@ -1130,10 +1070,12 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	}
 
 	s.scope.InjectOnCreate(input, user)
-	// El mercado de la llamada se estampa igual que la organización y la
-	// sucursal: una fila creada desde un mercado nace atada a él (ver
-	// market_scope.go). Sin mercado en la llamada o sin columna `markets`, no-op.
-	s.stampMarketOnCreate(ctx, tableName, input)
+	// Dueño de datos (owner_scope.go): estampa el del alcance (o el del padre, en un hijo inline) y rechaza el que mande el cliente.
+	if err := s.stampOwner(ctx, tableName, instance, input, ownerIn); err != nil {
+		return nil, err
+	}
+	// La herencia del padre ya se consumio: no se filtra a los hooks del hijo.
+	ctx = clearOwnerInherit(ctx)
 	input[ColCreatedByID] = user.GetID()
 	input[ColUpdatedByID] = user.GetID()
 
@@ -1366,7 +1308,7 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	// lines. A failing child takes the parent, the lines and the children
 	// already written with it.
 	if inline != nil {
-		written, err := s.writeInlineChildren(ctx, user, inline, idStr)
+		written, err := s.writeInlineChildren(withOwnerInherit(ctx, ownerOf(input)), user, inline, idStr)
 		if err != nil {
 			s.undoInlineChildren(ctx, written)
 			s.undoDocument(ctx, user, model, tableName, instance, idStr, docLines, docWritten)
@@ -1422,6 +1364,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 
 	// Audit columns are runtime-owned: discard what the client sent for them.
 	stripAuditInput(input)
+	ownerIn := s.takeOwnerInput(instance, input)
 	// Mass assignment: la identidad de la fila y su tenant no se mueven por
 	// el body, y el host puede vedar mas campos (UpdateDenyFields).
 	s.stripUpdateDeny(model, input)
@@ -1530,6 +1473,11 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		// can mutate `instance` — the canonical event needs the pre-mutation row
 		// as `before`.
 		before = toMap(instance)
+
+		// El dueño no se mueve con una edición (owner_scope.go).
+		if err := s.guardOwnerUpdate(ctx, tableName, instance, before, ownerIn); err != nil {
+			return err
+		}
 
 		if g := o.writeGuard(); g != nil {
 			stale, gerr := g.Stale(before[g.Field])
@@ -1841,7 +1789,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	// Inline children: synchronised on the same boundary. A child that cannot be
 	// written takes the children already written and the parent's change back.
 	if inlineSync != nil {
-		undo, err := s.applyInlineChildrenUpdate(ctx, user, inlineSync, id.String())
+		undo, err := s.applyInlineChildrenUpdate(withOwnerInherit(ctx, ownerOf(before)), user, inlineSync, id.String())
 		if err != nil {
 			s.undoInlineChildrenUpdate(ctx, undo)
 			s.revertParentUpdate(ctx, tableName, id.String(), before, input)

@@ -189,7 +189,10 @@ func (h *Handler) list(c fiber.Ctx) error {
 // kernel from a manifest's display_config.aggregate). It parses the same query
 // params as list — so the footer carries the identical f_*, search and
 // org/branch scope — but runs a single aggregate query with no sort/pagination.
-// The response envelope mirrors get: {success, data:{<col>:<number>}}.
+// The response envelope mirrors get: {success, data:{<col>:<number>}}. A column
+// with a per-row currency (StyleConfig["currency_field"]) is totalled per
+// currency: meta.by_currency carries {<col>:{<ISO or "">:<number>}} and data[col]
+// is the single group's total when there is exactly one, null otherwise.
 func (h *Handler) aggregate(c fiber.Ctx) error {
 	u := h.user(c)
 	if u == nil {
@@ -207,37 +210,43 @@ func (h *Handler) aggregate(c fiber.Ctx) error {
 	if err != nil {
 		return h.handleError(c, err)
 	}
-	columns := aggregateColumns(meta)
+	columns := aggregateColumnSpecs(meta)
 	if len(columns) == 0 {
 		// No column opts in — return an empty totals map rather than running a
 		// pointless query. The footer simply renders nothing.
 		return c.JSON(fiber.Map{"success": true, "data": fiber.Map{}})
 	}
 
-	totals, err := h.service.Aggregate(c, model, u, params, columns)
+	res, err := h.service.AggregateTotals(c, model, u, params, columns)
 	if err != nil {
 		return h.handleError(c, err)
 	}
-	return c.JSON(fiber.Map{"success": true, "data": totals})
+	resp := fiber.Map{"success": true, "data": res.Totals}
+	if len(res.ByCurrency) > 0 {
+		// Per-currency totals of the columns that carry a per-row currency; the
+		// envelope is unchanged for models that have none.
+		resp["meta"] = fiber.Map{"by_currency": res.ByCurrency}
+	}
+	return c.JSON(resp)
 }
 
-// aggregateColumns returns the column keys whose metadata declares
-// StyleConfig["aggregate"] as a non-empty string. nil-safe.
-func aggregateColumns(meta *modelbase.TableMetadata) []string {
+// aggregateColumnSpecs returns the columns whose metadata declares
+// StyleConfig["aggregate"] as a non-empty string, each with its per-row currency
+// column (StyleConfig["currency_field"], stamped by DeriveTableColumns) so the
+// total is reported per currency.
+func aggregateColumnSpecs(meta *modelbase.TableMetadata) []AggregateColumn {
 	if meta == nil {
 		return nil
 	}
-	var cols []string
+	var cols []AggregateColumn
 	for _, col := range meta.Columns {
-		if col.StyleConfig == nil {
-			continue
-		}
 		if v, ok := col.StyleConfig["aggregate"].(string); ok && v != "" {
-			cols = append(cols, col.Key)
+			cols = append(cols, AggregateColumn{Key: col.Key, CurrencyField: columnRowCurrency(col)})
 		}
 	}
 	return cols
 }
+
 
 // facets returns the distinct values (with counts) of a column, org/branch
 // scoped, so a text-column filter can offer the values that actually exist in

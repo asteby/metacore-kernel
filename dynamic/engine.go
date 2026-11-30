@@ -98,6 +98,15 @@ type DDLOptions struct {
 	// forces the column for `audit: false` / append_only models.
 	AlwaysSoftDelete bool
 
+	// DataOwnerColumn añade la columna gestionada data_owner_id uuid NULL (+ índice organization_id, data_owner_id) a los modelos de
+	// clase tenant con organization_id (ModelDefinition.OwnerManaged; group queda fuera). Es la misma decisión del host que
+	// Config.EnableOwnerScope; apagada (por omisión) el DDL es idéntico a antes. Ver owner_scope.go.
+	DataOwnerColumn bool
+
+	// ConcurrentOwnerIndex hace que AuditColumnsDDL emita el índice del dueño con CREATE INDEX CONCURRENTLY (tablas ya pobladas;
+	// el llamador NO debe ejecutarlo dentro de una transacción). Solo afecta a AuditColumnsDDL; ToDDL crea tablas nuevas.
+	ConcurrentOwnerIndex bool
+
 	// --- ops-compat DDL divergences (dual-run ops#847) ---
 	// The five fields below make ToDDL reproduce, byte-for-byte after
 	// normalization, quirks the ops CreateDynamicTable emitter already baked
@@ -313,10 +322,11 @@ func ToDDL(def manifest.ModelDefinition, opts DDLOptions) ([]string, error) {
 	// Audit-column standard: every standard column the manifest does not
 	// declare itself (see AuditColumns). IncludeCreatedBy / AlwaysSoftDelete
 	// are legacy switches that force their column on; they are redundant now.
-	for _, c := range AuditColumns(def, opts.AlwaysSoftDelete, opts.IncludeCreatedBy) {
+	owner := dataOwnerWanted(def, opts.DataOwnerColumn, needsOrgColumn)
+	for _, c := range auditColumnsFor(def, opts.AlwaysSoftDelete, opts.IncludeCreatedBy, owner) {
 		cols = append(cols, c.ddl(tsType))
 	}
-	plan := AuditPlanFor(def, opts.AlwaysSoftDelete, opts.IncludeCreatedBy)
+	plan := auditPlanFor(def, opts.AlwaysSoftDelete, opts.IncludeCreatedBy, owner)
 
 	stmts := []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %q.%q (%s)`,
@@ -327,7 +337,7 @@ func ToDDL(def manifest.ModelDefinition, opts DDLOptions) ([]string, error) {
 		uniquePrefix = "idx_"
 	}
 	stmts = append(stmts, indexStatementsWithPrefix(schema, def, needsOrgColumn, uniquePrefix)...)
-	stmts = append(stmts, auditIndexStatements(schema, def, plan, needsOrgColumn)...)
+	stmts = append(stmts, auditIndexStatements(schema, def, plan, needsOrgColumn, false)...)
 	stmts = append(stmts, stageCheckStatements(schema, def)...)
 	if opts.Isolation == IsolationShared && needsOrgColumn && !opts.DisableRLS {
 		stmts = append(stmts, rlsStatements(schema, def.TableName)...)

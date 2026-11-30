@@ -151,7 +151,8 @@ func (s *Service) absentAuditColumns(ctx context.Context, table string, instance
 	}
 	var absent []string
 	have := structColumnSet(instance)
-	for _, c := range auditInputKeys {
+	// data_owner_id no es clave de auditoria, pero el struct puede llevarla sin que la tabla la tenga aun: se omite igual (sin 42703).
+	for _, c := range append(append([]string{}, auditInputKeys...), ColDataOwnerID) {
 		if _, inStruct := have[c]; !inStruct {
 			continue
 		}
