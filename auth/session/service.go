@@ -243,8 +243,16 @@ func (s *Service) enforceDeviceLimit(ctx context.Context, db *gorm.DB, userID, k
 		Order("last_used_at DESC").Find(&rows).Error; err != nil {
 		return err
 	}
-	for i, r := range rows {
-		if i < max || r.ID == keep {
+	// The session being issued always survives and takes one slot (its
+	// last_used_at may predate rows committed while it waited for the lock);
+	// the max-1 most recently used of the others keep the rest.
+	kept := 1
+	for _, r := range rows {
+		if r.ID == keep {
+			continue
+		}
+		if kept < max {
+			kept++
 			continue
 		}
 		if err := s.revokeWith(ctx, db, r.ID, ReasonDeviceLimit); err != nil {

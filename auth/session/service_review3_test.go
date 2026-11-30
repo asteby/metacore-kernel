@@ -116,3 +116,29 @@ func TestRevokeAllSessionsAndKeyRotationDoesNotEndSessions(t *testing.T) {
 		t.Fatalf("default reason: %q", reason)
 	}
 }
+
+// A sign-in whose timestamp predates sessions committed while it waited for the
+// per-user lock must still count as ONE of the max slots (the cap is never
+// exceeded) and must itself survive.
+func TestDeviceLimitCountsTheNewSessionEvenWhenItIsTheOldest(t *testing.T) {
+	s, clock := newSvc(t)
+	ctx := context.Background()
+	u := uuid.New()
+	pol := Policy{MaxDevices: 3}
+	for i := 0; i < 3; i++ {
+		*clock = clock.Add(time.Minute)
+		issue(t, s, u, false)
+	}
+	*clock = clock.Add(-time.Hour) // the "late" sign-in carries an older timestamp
+	late, err := s.Issue(ctx, IssueInput{UserID: u}, pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := s.List(ctx, u)
+	if len(l) != 3 {
+		t.Fatalf("the cap is 3, got %d active", len(l))
+	}
+	if ok, _ := s.IsActive(ctx, late.Session.ID); !ok {
+		t.Fatal("the session being issued must survive its own cap")
+	}
+}
