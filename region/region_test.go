@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/asteby/metacore-kernel/money"
@@ -135,5 +136,76 @@ func TestCatalogIntegrity(t *testing.T) {
 			}
 			dup[l] = true
 		}
+	}
+}
+
+func TestBulgariaUsesEuro(t *testing.T) {
+	p, err := ResolveProfile("BG", []string{"EUR"}, nil)
+	if err != nil || p.DefaultCurrency() != "EUR" {
+		t.Fatalf("BG must allow EUR: %+v, %v", p, err)
+	}
+	if _, err := ResolveProfile("BG", []string{"BGN"}, nil); !errors.Is(err, ErrCurrencyNotAllowed) {
+		t.Fatalf("retired BGN must be rejected, got %v", err)
+	}
+}
+
+func TestCatalogNamesAreEnglish(t *testing.T) {
+	want := map[string]string{"BR": "Brazil", "DO": "Dominican Republic", "TT": "Trinidad and Tobago", "BA": "Bosnia and Herzegovina"}
+	for code, name := range want {
+		if c, _ := Lookup(code); c.Name != name {
+			t.Errorf("%s name = %q, want %q", code, c.Name, name)
+		}
+	}
+}
+
+func TestDuplicateErrorNamesFieldAndCountry(t *testing.T) {
+	_, err := ResolveProfile("US", nil, []string{"en", "en"})
+	if !errors.Is(err, ErrDuplicate) || !strings.Contains(err.Error(), "language") || !strings.Contains(err.Error(), "US") {
+		t.Fatalf("got %v", err)
+	}
+	_, err = ResolveProfile("US", []string{"USD", "usd"}, nil)
+	if !errors.Is(err, ErrDuplicate) || !strings.Contains(err.Error(), "currency") || !strings.Contains(err.Error(), "US") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDecodeCountries(t *testing.T) {
+	entry := func(code, cur, lang string) string {
+		return `{"code":"` + code + `","name":"N","flag":"F","tax_id_name":"T","currencies":` + cur + `,"languages":` + lang + `}`
+	}
+	ok := entry("MX", `["MXN"]`, `["es"]`)
+	if got, err := decodeCountries([]byte("[" + ok + "]")); err != nil || len(got) != 1 {
+		t.Fatalf("valid catalog rejected: %v", err)
+	}
+	bad := map[string]string{
+		"malformed":         `[{`,
+		"empty":             `[]`,
+		"trailing data":     `[` + ok + `] []`,
+		"unknown field":     `[{"code":"MX","name":"N","flag":"F","tax_id_name":"T","currencies":["MXN"],"languages":["es"],"extra":1}]`,
+		"lowercase code":    `[` + entry("mx", `["MXN"]`, `["es"]`) + `]`,
+		"long code":         `[` + entry("MEX", `["MXN"]`, `["es"]`) + `]`,
+		"non letter code":   `[` + entry("M1", `["MXN"]`, `["es"]`) + `]`,
+		"duplicate country": `[` + ok + `,` + ok + `]`,
+		"no currencies":     `[` + entry("MX", `[]`, `["es"]`) + `]`,
+		"no languages":      `[` + entry("MX", `["MXN"]`, `[]`) + `]`,
+		"duplicate cur":     `[` + entry("MX", `["MXN","MXN"]`, `["es"]`) + `]`,
+		"duplicate lang":    `[` + entry("MX", `["MXN"]`, `["es","es"]`) + `]`,
+		"non ISO currency":  `[` + entry("MX", `["ZZZ"]`, `["es"]`) + `]`,
+		"lowercase cur":     `[` + entry("MX", `["mxn"]`, `["es"]`) + `]`,
+		"unnormalized lang": `[` + entry("MX", `["MXN"]`, `["es-MX"]`) + `]`,
+		"uppercase lang":    `[` + entry("MX", `["MXN"]`, `["ES"]`) + `]`,
+	}
+	for name, raw := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := decodeCountries([]byte(raw)); err == nil {
+				t.Fatal("expected an error")
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("mustLoadCountries must panic")
+				}
+			}()
+			mustLoadCountries([]byte(raw))
+		})
 	}
 }

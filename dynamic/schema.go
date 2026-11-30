@@ -36,6 +36,10 @@ type TableOptions struct {
 	// ResolveModelTarget locates the model an extension table (def.Extends)
 	// points at, so the 1:1 FOREIGN KEY can be emitted. Nil = no physical FK.
 	ResolveModelTarget ModelTargetResolver
+
+	// DataOwnerColumn añade la columna gestionada data_owner_id (+ índice organization_id, data_owner_id) a los modelos de clase
+	// tenant con organization_id; mismo significado que DDLOptions.DataOwnerColumn. Apagado por omisión: sin él el DDL es idéntico.
+	DataOwnerColumn bool
 }
 
 // CreateTableWithOptions is CreateTable plus the Extends FOREIGN KEY when the
@@ -66,7 +70,7 @@ func CreateTableWithOptions(db *gorm.DB, addonKey string, orgID uuid.UUID, iso I
 	}
 	// Audit-column standard (audit.go): every standard column the manifest does
 	// not declare itself.
-	for _, c := range AuditColumns(def, false, false) {
+	for _, c := range auditColumnsFor(def, false, false, dataOwnerWanted(def, opts.DataOwnerColumn, needsOrgColumn)) {
 		cols = append(cols, c.ddl("timestamptz"))
 	}
 	stmt := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %q.%q (%s)`,
@@ -93,7 +97,7 @@ func CreateTableWithOptions(db *gorm.DB, addonKey string, orgID uuid.UUID, iso I
 	// missing — and createIndexes below would 42703 on it (seen with
 	// pos_payment_methods.currency_code). SyncSchema adds the manifest-declared
 	// columns the live table lacks; additive only, idempotent.
-	if err := SyncSchema(db, addonKey, orgID, iso, def); err != nil {
+	if err := SyncSchemaWithOptions(db, addonKey, orgID, iso, def, opts); err != nil {
 		return err
 	}
 	if err := createIndexes(db, schema, def, needsOrgColumn); err != nil {
@@ -277,6 +281,11 @@ func enableRLS(db *gorm.DB, schema, table string) error {
 // SyncSchema adds columns the manifest declares but the table is missing.
 // DROP and RENAME are not performed here — those require an explicit migration.
 func SyncSchema(db *gorm.DB, addonKey string, orgID uuid.UUID, iso Isolation, def manifest.ModelDefinition) error {
+	return SyncSchemaWithOptions(db, addonKey, orgID, iso, def, TableOptions{})
+}
+
+// SyncSchemaWithOptions is SyncSchema plus the host decisions of TableOptions (DataOwnerColumn).
+func SyncSchemaWithOptions(db *gorm.DB, addonKey string, orgID uuid.UUID, iso Isolation, def manifest.ModelDefinition, opts TableOptions) error {
 	if def.View != "" {
 		return nil
 	}
@@ -307,7 +316,7 @@ func SyncSchema(db *gorm.DB, addonKey string, orgID uuid.UUID, iso Isolation, de
 	// catalog-only on PostgreSQL 11+. Skipped when the table does not exist.
 	if len(existing) > 0 {
 		hasOrg := hasColumn(existing, "organization_id", false)
-		for _, stmt := range auditColumnsDDL(schema, def, existing, "timestamptz", false, false, hasOrg) {
+		for _, stmt := range auditColumnsDDL(schema, def, existing, "timestamptz", false, false, hasOrg, ownerDDLFor(db, opts.DataOwnerColumn)) {
 			if err := db.Exec(stmt).Error; err != nil {
 				return fmt.Errorf("audit columns %s.%s: %w", schema, def.TableName, err)
 			}

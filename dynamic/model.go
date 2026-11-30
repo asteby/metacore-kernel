@@ -120,6 +120,11 @@ type StructOptions struct {
 	// field, and hosts that gate tenant filters on modelHasField(organization_id)
 	// silently list every org's rows (cross-tenant leak).
 	AlwaysOrgField bool
+
+	// DataOwnerField añade el campo DataOwnerID (*uuid.UUID, json data_owner_id) a los modelos de clase tenant con organization_id
+	// (ModelDefinition.OwnerManaged). Es la misma decisión del host que DDLOptions.DataOwnerColumn y Config.EnableOwnerScope: sin el
+	// campo, Create no estampa el dueño ni el motor lo trata como modelo con dueño.
+	DataOwnerField bool
 }
 
 // OpsCompatStructOptions returns the StructOptions preset that aligns with
@@ -172,8 +177,11 @@ func BuildStructTypeWithOptions(def manifest.ModelDefinition, opts StructOptions
 	// column the manifest does not declare itself. deleted_at is ALWAYS a
 	// gorm.DeletedAt so GORM filters tombstoned rows on reads and
 	// Service.Delete soft-deletes instead of removing the row.
-	for _, c := range AuditColumns(def, opts.SoftDeleteGorm, opts.IncludeCreatedBy) {
+	owner := dataOwnerWanted(def, opts.DataOwnerField, def.OrgScoped || opts.AlwaysOrgField)
+	for _, c := range auditColumnsFor(def, opts.SoftDeleteGorm, opts.IncludeCreatedBy, owner) {
 		switch c.Name {
+		case ColDataOwnerID:
+			fields = append(fields, reflect.StructField{Name: "DataOwnerID", Type: reflect.PtrTo(uuidType), Tag: `json:"data_owner_id" gorm:"type:uuid"`})
 		case ColCreatedAt:
 			fields = append(fields, reflect.StructField{Name: "CreatedAt", Type: reflect.TypeOf(time.Time{}), Tag: `json:"created_at" gorm:"autoCreateTime"`})
 		case ColUpdatedAt:

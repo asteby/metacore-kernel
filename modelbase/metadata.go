@@ -37,6 +37,13 @@ type TableMetadata struct {
 	TitleField    string `json:"title_field,omitempty"`
 	SubtitleField string `json:"subtitle_field,omitempty"`
 
+	// CurrencyField names the text column holding the ISO currency of each
+	// row's money values (see dynamic.ModelCurrencyField). Served at the root so
+	// a client can resolve the row currency of a record without re-deriving the
+	// rule; the same key is stamped on each money column's StyleConfig. Empty =
+	// the model has no per-row currency.
+	CurrencyField string `json:"currency_field,omitempty"`
+
 	// SearchRefs names foreign-key columns (ColumnDef.Ref set) the free-text
 	// search reaches THROUGH: a term matches a row when it matches the
 	// referenced record's own search columns (e.g. an order found by its

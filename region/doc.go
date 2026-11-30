@@ -3,7 +3,9 @@
 // languages a branch may use, and the branch may narrow them with ordered
 // overrides (element [0] is the default / source).
 //
-// It replaces the "market" contract: nothing here is tied to an industry.
+// It is the base to replace the "market" contract (org_markets): nothing here
+// is tied to an industry. Retiring the duplicated catalog in Ops
+// (system.Countries and MarketLanguage) is a pending migration there.
 //
 // Contract:
 //
@@ -22,6 +24,11 @@
 //
 // Currencies are validated against the ISO 4217 table of package money (the
 // catalog test checks every listed currency exists there).
+//
+// Languages: the criterion is "supported commercial languages", not only
+// official ones. US = [en, es] is an EXPLICIT COMMERCIAL EXCEPTION (the
+// commercial deployment sells in English and Spanish); a branch that wants English only
+// narrows it with an override.
 //
 // Exceptions: a country that legitimately transacts in a currency outside its
 // catalog entry (for example USD in MX) is NOT supported by default. The
