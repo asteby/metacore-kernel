@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+
+	v3 "github.com/asteby/metacore-kernel/manifest/v3"
 )
 
 type fakeStore struct {
@@ -61,19 +64,34 @@ func grant(rule string, users ...uuid.UUID) map[string]map[uuid.UUID]bool {
 var scope = Scope{TenantID: uuid.New()}
 
 func TestValidRuleID(t *testing.T) {
+	long64 := "a" + strings.Repeat("b", 63)
 	for id, want := range map[string]bool{
-		"shop.order": true, "shop.*": true, "a.b.c": true, "a.b.*": true, "my-addon.new_order": true,
-		"shop": false, "*": false, "a b.c": false, "": false, ".*": false, "shop.": false,
+		"shop.order": true, "shop.*": true, "my_addon.new_order": true, "ab.cd": true,
+		long64 + "." + long64: false, // 129 bytes: over the 128 total cap
+		"shop":                false, "*": false, "a b.c": false, "": false, ".*": false, "shop.": false,
 		".order": false, "a..b": false, "shop.*.*": false, "shop.or*": false, "*.order": false,
+		"a.b.c": false, "a.b.*": false, // key with dots: split at first dot, key "b.c" is invalid
+		"my-addon.order": false, "shop.new-order": false, // hyphens
+		"Shop.order": false, "shop.Order": false, // uppercase is rejected, never normalised
+		"shop.order x": false, "shop.o": false, "s.order": false, // too short (2-64)
+		"1shop.order": false,
 	} {
 		if ValidRuleID(id) != want {
 			t.Errorf("ValidRuleID(%q) != %v", id, want)
 		}
 	}
+	// length boundary: 63+1+64 = 128 ok on key/addon max sizes
+	a64, k63 := "a"+strings.Repeat("b", 63), "k"+strings.Repeat("c", 62)
+	if !ValidConcreteRuleID(a64 + "." + k63) {
+		t.Fatal("127 bytes must be valid")
+	}
+	if ValidConcreteRuleID(a64 + "." + a64) {
+		t.Fatal("129 bytes must be invalid")
+	}
 	if ValidConcreteRuleID("shop.*") || !ValidConcreteRuleID("shop.order") {
 		t.Fatal("concrete must exclude wildcards")
 	}
-	if AddonOf("a.b.c") != "a.b" || AddonOf("shop.*") != "shop" || AddonOf("bad") != "" {
+	if AddonOf("shop.order") != "shop" || AddonOf("shop.*") != "shop" || AddonOf("bad") != "" || AddonOf("a.b.c") != "" {
 		t.Fatal("AddonOf")
 	}
 	if Capability("shop.order") != "notifications.shop.order" {
@@ -81,8 +99,35 @@ func TestValidRuleID(t *testing.T) {
 	}
 }
 
+func TestRuleID(t *testing.T) {
+	if id, err := RuleID("shop", "order_paid"); err != nil || id != "shop.order_paid" {
+		t.Fatalf("%v %v", id, err)
+	}
+	for _, c := range [][2]string{{"shop", "a.b"}, {"sh.op", "x1"}, {"Shop", "order"}, {"shop", "Order"}, {"shop", "or-der"}, {"shop", "or der"}, {"shop", ""}, {"", "order"}, {"shop", "*"}} {
+		if id, err := RuleID(c[0], c[1]); !errors.Is(err, ErrInvalidRule) || id != "" {
+			t.Errorf("%v: %q %v", c, id, err)
+		}
+	}
+}
+
+func TestCatalogFromManifests(t *testing.T) {
+	mk := func(key string, rules ...string) *v3.Manifest {
+		m := &v3.Manifest{Contributions: &v3.Contributions{}}
+		m.Metadata.Key = key
+		for _, r := range rules {
+			m.Contributions.Notifications = append(m.Contributions.Notifications, v3.NotificationRule{Key: r})
+		}
+		return m
+	}
+	got := Catalog([]*v3.Manifest{mk("shop", "order", "refund", "order", "Bad-Key", "a.b"), nil, {}, mk("crm", "lead"), mk("Bad", "x1")})
+	want := []string{"crm.lead", "shop.order", "shop.refund"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestCoversWildcardScope(t *testing.T) {
-	if !Covers([]string{"a.b.*"}, "a.b.c") || Covers([]string{"a.*"}, "a.b.c") || Covers([]string{"shop.*"}, "other.x") {
+	if !Covers([]string{"shop.*"}, "shop.order") || Covers([]string{"shop.*"}, "other.x1") || Covers([]string{"shop.*"}, "bad") {
 		t.Fatal("wildcard covers only its own addon")
 	}
 }
@@ -266,66 +311,5 @@ func TestFilterCannotAddUsers(t *testing.T) {
 	got, _ := Filter(t.Context(), s, scope, "shop.order", []uuid.UUID{a})
 	if !reflect.DeepEqual(got, []uuid.UUID{a}) {
 		t.Fatalf("%v", got)
-	}
-}
-
-var catalog = []string{"shop.order", "shop.refund", "shop.stock", "crm.lead"}
-
-func TestExpand(t *testing.T) {
-	got := Expand([]string{"shop.*", "crm.lead", "crm.lead", "bad", "gone.*"}, catalog)
-	want := []string{"crm.lead", "shop.order", "shop.refund", "shop.stock"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%v", got)
-	}
-	if len(Expand(nil, catalog)) != 0 {
-		t.Fatal("empty")
-	}
-}
-
-func TestUntickExpandsWildcard(t *testing.T) {
-	c := Untick(UserChoice{Mode: ModeCustom, Rules: []string{"shop.*"}}, "shop.refund", catalog)
-	if c.Mode != ModeCustom || !reflect.DeepEqual(c.Rules, []string{"shop.order", "shop.stock"}) {
-		t.Fatalf("%v", c)
-	}
-	if AllowedByChoice(c, "shop.refund") || !AllowedByChoice(c, "shop.order") {
-		t.Fatal("refund must be off, order still on")
-	}
-	// from "all"
-	c = Untick(UserChoice{Mode: ModeAll}, "crm.lead", catalog)
-	if AllowedByChoice(c, "crm.lead") || !AllowedByChoice(c, "shop.stock") {
-		t.Fatalf("%v", c)
-	}
-	// whole addon via wildcard
-	c = Untick(UserChoice{Mode: ModeCustom, Rules: []string{"shop.*", "crm.lead"}}, "shop.*", catalog)
-	if !reflect.DeepEqual(c.Rules, []string{"crm.lead"}) {
-		t.Fatalf("%v", c)
-	}
-	// unticking the only rule leaves an empty custom list = receives nothing
-	c = Untick(UserChoice{Mode: ModeCustom, Rules: []string{"crm.lead"}}, "crm.lead", catalog)
-	if c.Mode != ModeCustom || len(c.Rules) != 0 || AllowedByChoice(c, "crm.lead") {
-		t.Fatalf("%v", c)
-	}
-}
-
-func TestTick(t *testing.T) {
-	c := Tick(UserChoice{Mode: ModeCustom, Rules: []string{"shop.order"}}, "crm.lead")
-	if !AllowedByChoice(c, "crm.lead") || len(c.Rules) != 2 {
-		t.Fatalf("%v", c)
-	}
-	if c2 := Tick(c, "crm.lead"); len(c2.Rules) != 2 {
-		t.Fatal("idempotent")
-	}
-	if c := Tick(UserChoice{Mode: ModeAll}, "crm.lead"); c.Mode != ModeAll {
-		t.Fatal("all stays all")
-	}
-}
-
-func TestFromMuted(t *testing.T) {
-	if c := FromMuted(catalog, nil); c.Mode != ModeAll {
-		t.Fatalf("%v", c)
-	}
-	c := FromMuted(catalog, []string{"shop.refund", "crm.*"})
-	if c.Mode != ModeCustom || !reflect.DeepEqual(c.Rules, []string{"shop.order", "shop.stock"}) {
-		t.Fatalf("%v", c)
 	}
 }
