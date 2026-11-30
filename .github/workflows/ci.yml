@@ -50,6 +50,12 @@ jobs:
           go-version: '1.27'
           cache: true
       - run: go test -count=1 -v -run 'Postgres' ./dynamic/
+      # Totales por moneda (K2): las pruebas viven en TestPostgres_* para que el filtro de arriba las ejecute; aquí se exige que NO se salten.
+      - run: |
+          go test -count=1 -v -run 'TestPostgres_AggregateTotalsByCurrency' ./dynamic/ | tee aggcur.log
+          ! grep -q -- '--- SKIP: TestPostgres_AggregateTotalsByCurrency' aggcur.log
+          grep -q -- '--- PASS: TestPostgres_AggregateTotalsByCurrency/MixedCurrenciesAreNeverAdded' aggcur.log
+          grep -q -- '--- PASS: TestPostgres_AggregateTotalsByCurrency/DecimalSumIsExact' aggcur.log
       # CON-01 (50 creaciones concurrentes) vive en subtests ".../Postgres_*": el
       # `-run 'Postgres'` de arriba solo mira nombres de nivel superior y no lo
       # ejecuta. `-count=1` y -v dejan ver que NO se salta.

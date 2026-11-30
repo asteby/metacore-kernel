@@ -822,7 +822,8 @@ type Model struct {
 	// owner, data_owner_id, which the kernel applies), merchant (legacy alias of tenant), group (group view only: no owner column);
 	// market and shared are accepted as legacy and inert (validation warns). Empty = tenant (see ScopeKind.Effective).
 	Scope ScopeKind `json:"scope,omitempty"`
-	// TranslationFields lists editable source columns with alternate locales in translations JSONB.
+	// TranslationFields is the COMPATIBILITY ALIAS of Column.translatable: editable source columns with alternate locales in
+	// translations JSONB. Prefer `translatable: true` on the column; use TranslatableFields() for the effective set.
 	TranslationFields []string `json:"translation_fields,omitempty"`
 
 	// SearchKeys declares normalized search keys composed from this model's
@@ -1027,6 +1028,15 @@ type Model struct {
 	// Pure UI metadata.
 	TitleField    string `json:"title_field,omitempty"`
 	SubtitleField string `json:"subtitle_field,omitempty"`
+
+	// CurrencyField names the text column of this model that holds the ISO
+	// currency code of each ROW's money values (e.g. "currency_code"). Every
+	// money column of the model is then presented in its own row's currency
+	// instead of one ambient currency. Must be a declared text column. Empty =
+	// by convention the column named "currency_code" when the model has one,
+	// otherwise the model has no per-row currency. An explicit currency_field
+	// or fixed currency on a column always wins over this model default.
+	CurrencyField string `json:"currency_field,omitempty"`
 }
 
 // Stage is one lifecycle stage of a model's StageField column. The kernel
@@ -1455,6 +1465,13 @@ type Column struct {
 	// onto modelbase.ColumnDef/FieldDef.Section — the DDL and write planes ignore
 	// it. Empty = the implicit General block. Optional.
 	Section string `json:"section,omitempty"`
+
+	// Translatable marks this text/varchar column as a source field whose
+	// alternate-locale values live in the model's `translations` jsonb column.
+	// It is the canonical declaration; Model.translation_fields is a
+	// compatibility alias and both yield the same set (Model.TranslatableFields).
+	// Pure metadata: it never touches the DDL plane.
+	Translatable bool `json:"translatable,omitempty"`
 
 	// ShowInTable shows a KERNEL-MANAGED column in the list table. The kernel owns
 	// id, created_at and updated_at (it injects and stamps them on every model),

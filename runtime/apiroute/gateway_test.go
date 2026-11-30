@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -578,5 +579,281 @@ func TestGateway_KeepsStorefrontMarketHeader(t *testing.T) {
 	}
 	if _, ok := resp.Headers["X-Storefront-Market"]; ok {
 		t.Fatalf("X-Storefront-Market sin mercado: %v", resp.Headers)
+	}
+}
+
+// --- Branch resolution (additive, symmetric to MarketResolver) ---
+
+var (
+	branchMX = Branch{ID: uuid.MustParse("44444444-4444-4444-4444-444444444444"), Code: "mx"}
+	branchUS = Branch{ID: uuid.MustParse("55555555-5555-5555-5555-555555555555"), Code: "us"}
+)
+
+// testBranchResolver: shop.example + "" → mx (default destination),
+// shop.example + "us" → us, "off" → inactive, "weird" → zero branch with a nil
+// error, "boom" → registry failure, anything else → unknown.
+func testBranchResolver(calls *int) BranchResolver {
+	return BranchResolverFunc(func(_ context.Context, _ uuid.UUID, host, selector string) (Branch, error) {
+		if calls != nil {
+			*calls++
+		}
+		switch selector {
+		case "":
+			if host == "shop.example" {
+				return branchMX, nil
+			}
+			return Branch{}, nil
+		case "us":
+			return branchUS, nil
+		case "off":
+			return Branch{}, fmt.Errorf("registry: %w", ErrDestinationInactive)
+		case "weird":
+			return Branch{}, nil
+		case "boom":
+			return Branch{}, errors.New("registry down")
+		}
+		return Branch{}, ErrDestinationUnknown
+	})
+}
+
+func TestGateway_BranchNoResolverIsIdentical(t *testing.T) {
+	d := &recorder{}
+	gw := newTestGateway(t, d)
+	in := get("/storefront/products/x", tokenPrincipal("catalog:read"))
+	in.Domain = "shop.example"
+	in.Destination = "us" // ignored: nothing resolves it
+	if _, err := gw.Handle(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if d.req.Branch != nil {
+		t.Fatalf("branch without resolver: %+v", d.req.Branch)
+	}
+	raw, err := d.req.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"branch"`) {
+		t.Fatalf("branch must be omitted from the envelope: %s", raw)
+	}
+}
+
+func TestGateway_BranchResolution(t *testing.T) {
+	d := &recorder{}
+	var calls int
+	gw := newTestGateway(t, d, WithBranchResolver(testBranchResolver(&calls)))
+	ctx := context.Background()
+
+	cases := []struct {
+		name, domain, dest string
+		want               *Branch
+	}{
+		{"default destination of the domain", "Shop.Example", "", &branchMX},
+		{"selector picks another branch", "shop.example", " us ", &branchUS},
+		{"no domain and no selector: org level", "", "", nil},
+		{"domain without branch: org level", "other.example", "", nil},
+	}
+	for _, c := range cases {
+		in := get("/storefront/products/x", tokenPrincipal("catalog:read"))
+		in.Domain, in.Destination = c.domain, c.dest
+		if _, err := gw.Handle(ctx, in); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		switch {
+		case c.want == nil && d.req.Branch != nil:
+			t.Fatalf("%s: branch = %+v, want none", c.name, d.req.Branch)
+		case c.want != nil && (d.req.Branch == nil || *d.req.Branch != *c.want):
+			t.Fatalf("%s: branch = %+v, want %+v", c.name, d.req.Branch, *c.want)
+		}
+	}
+
+	// The envelope carries id and code.
+	in := get("/storefront/products/x", tokenPrincipal("catalog:read"))
+	in.Domain, in.Destination = "shop.example", "us"
+	if _, err := gw.Handle(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := d.req.Encode()
+	var env struct {
+		Branch struct{ ID, Code string } `json:"branch"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil || env.Branch.ID != branchUS.ID.String() || env.Branch.Code != "us" {
+		t.Fatalf("envelope branch = %+v err %v (%s)", env.Branch, err, raw)
+	}
+
+	// A principal bound to a branch keeps it and the resolver is not asked.
+	calls = 0
+	bound := tokenPrincipal("catalog:read")
+	bound.Branch = branchUS
+	in = get("/storefront/products/x", bound)
+	in.Domain = "shop.example"
+	if _, err := gw.Handle(ctx, in); err != nil || d.req.Branch == nil || *d.req.Branch != branchUS || calls != 0 {
+		t.Fatalf("bound branch re-scoped: %+v calls=%d err=%v", d.req.Branch, calls, err)
+	}
+}
+
+func TestGateway_BranchInvalidDestinationNeverFallsBack(t *testing.T) {
+	d := &recorder{}
+	gw := newTestGateway(t, d, WithBranchResolver(testBranchResolver(nil)))
+	cases := []struct {
+		dest   string
+		status int
+		code   string
+	}{
+		{"nope", http.StatusNotFound, "destination_not_found"},
+		{"off", http.StatusConflict, "destination_inactive"},
+		{"weird", http.StatusNotFound, "destination_not_found"}, // zero branch + selector
+		{"boom", http.StatusInternalServerError, "internal"},
+	}
+	for _, c := range cases {
+		in := get("/storefront/products/x", tokenPrincipal("catalog:read"))
+		in.Domain, in.Destination = "shop.example", c.dest // the domain default (mx) must NOT be used
+		_, err := gw.Handle(context.Background(), in)
+		if err == nil {
+			t.Fatalf("%s: want error, got none (branch %+v)", c.dest, d.req.Branch)
+		}
+		resp := ErrorResponse(err)
+		if resp.Status != c.status || !strings.Contains(string(resp.Body), `"`+c.code+`"`) {
+			t.Fatalf("%s: %d %s, want %d %s", c.dest, resp.Status, resp.Body, c.status, c.code)
+		}
+	}
+	if d.calls != 0 {
+		t.Fatalf("dispatcher invoked %d times despite invalid destinations", d.calls)
+	}
+	if !errors.Is(fmt.Errorf("x: %w", ErrDestinationInactive), ErrDestinationInactive) || errors.Is(ErrDestinationInactive, ErrDestinationUnknown) {
+		t.Fatal("typed errors must be distinct and wrap-matchable")
+	}
+}
+
+func TestGateway_BranchCoexistsWithMarket(t *testing.T) {
+	d := &recorder{}
+	gw := newTestGateway(t, d,
+		WithMarketResolver(MarketResolverFunc(func(_ context.Context, _ uuid.UUID, domain string) (string, error) {
+			return "mx", nil
+		})),
+		WithBranchResolver(testBranchResolver(nil)))
+	in := get("/storefront/products/x", tokenPrincipal("catalog:read"))
+	in.Domain, in.Destination = "shop.example", "us"
+	if _, err := gw.Handle(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if d.req.Market != "mx" || d.req.Branch == nil || *d.req.Branch != branchUS {
+		t.Fatalf("market=%q branch=%+v", d.req.Market, d.req.Branch)
+	}
+	// Market only (no branch resolver) is unchanged.
+	gw = newTestGateway(t, d, WithMarketResolver(MarketResolverFunc(func(_ context.Context, _ uuid.UUID, _ string) (string, error) {
+		return "us", nil
+	})))
+	if _, err := gw.Handle(context.Background(), in); err != nil || d.req.Market != "us" || d.req.Branch != nil {
+		t.Fatalf("market only: %q %+v %v", d.req.Market, d.req.Branch, err)
+	}
+}
+
+// A credential bound to a branch plus an explicit destination naming another
+// branch must fail (never serve the bound one silently); the same branch (by
+// ID) is accepted; no selector keeps the bound branch without asking.
+func TestGateway_BranchBoundVsExplicitDestination(t *testing.T) {
+	d := &recorder{}
+	var calls int
+	gw := newTestGateway(t, d, WithBranchResolver(testBranchResolver(&calls)))
+	bound := tokenPrincipal("catalog:read")
+	bound.Branch = branchMX
+
+	in := get("/storefront/products/x", bound)
+	in.Domain, in.Destination = "shop.example", "us"
+	_, err := gw.Handle(context.Background(), in)
+	if resp := ErrorResponse(err); resp.Status != http.StatusConflict || !strings.Contains(string(resp.Body), `"destination_mismatch"`) {
+		t.Fatalf("mismatch: %v / %d %s", err, resp.Status, resp.Body)
+	}
+	if d.calls != 0 {
+		t.Fatalf("dispatcher invoked %d times on a destination mismatch", d.calls)
+	}
+
+	// The same branch by ID (the code is irrelevant) passes.
+	same := bound
+	same.Branch = Branch{ID: branchUS.ID, Code: "other-code"}
+	in = get("/storefront/products/x", same)
+	in.Destination = "us"
+	if _, err := gw.Handle(context.Background(), in); err != nil || d.req.Branch == nil || d.req.Branch.ID != branchUS.ID {
+		t.Fatalf("matching destination: %+v %v", d.req.Branch, err)
+	}
+
+	// Explicit invalid destinations keep their own typed errors.
+	for dest, code := range map[string]string{"nope": "destination_not_found", "off": "destination_inactive", "weird": "destination_not_found"} {
+		in = get("/storefront/products/x", bound)
+		in.Destination = dest
+		_, err = gw.Handle(context.Background(), in)
+		if resp := ErrorResponse(err); !strings.Contains(string(resp.Body), `"`+code+`"`) {
+			t.Fatalf("%s: %d %s", dest, resp.Status, resp.Body)
+		}
+	}
+
+	// No selector: the bound branch is kept and the resolver is not asked.
+	calls = 0
+	in = get("/storefront/products/x", bound)
+	in.Domain = "shop.example"
+	if _, err := gw.Handle(context.Background(), in); err != nil || *d.req.Branch != branchMX || calls != 0 {
+		t.Fatalf("no selector: %+v calls=%d err=%v", d.req.Branch, calls, err)
+	}
+
+	// Without a resolver the selector stays ignored (unchanged behavior).
+	gw = newTestGateway(t, d)
+	in = get("/storefront/products/x", bound)
+	in.Destination = "us"
+	if _, err := gw.Handle(context.Background(), in); err != nil || *d.req.Branch != branchMX {
+		t.Fatalf("no resolver: %+v %v", d.req.Branch, err)
+	}
+}
+
+// Branch organization and ID validation.
+func TestGateway_BranchOrgAndIDValidation(t *testing.T) {
+	d := &recorder{}
+	foreign := uuid.MustParse("99999999-9999-9999-9999-999999999999")
+	br := BranchResolverFunc(func(_ context.Context, _ uuid.UUID, _, sel string) (Branch, error) {
+		switch sel {
+		case "foreign":
+			return Branch{ID: branchUS.ID, Code: "us", OrgID: foreign}, nil
+		case "own":
+			return Branch{ID: branchUS.ID, Code: "us", OrgID: testOrg}, nil
+		case "noid":
+			return Branch{Code: "x"}, nil
+		}
+		return Branch{}, ErrDestinationUnknown
+	})
+	gw := newTestGateway(t, d, WithBranchResolver(br))
+	run := func(p Principal, sel string) Response {
+		in := get("/storefront/products/x", p)
+		in.Destination = sel
+		_, err := gw.Handle(context.Background(), in)
+		return ErrorResponse(err)
+	}
+	p := tokenPrincipal("catalog:read")
+	if r := run(p, "foreign"); r.Status != http.StatusNotFound || !strings.Contains(string(r.Body), `"destination_not_found"`) {
+		t.Fatalf("foreign org: %d %s", r.Status, r.Body)
+	}
+	if r := run(p, "noid"); r.Status != http.StatusInternalServerError {
+		t.Fatalf("nil id: %d %s", r.Status, r.Body)
+	}
+	if d.calls != 0 {
+		t.Fatalf("dispatcher invoked %d times", d.calls)
+	}
+	run(p, "own")
+	if d.calls != 1 || d.req.Branch == nil || d.req.Branch.ID != branchUS.ID {
+		t.Fatalf("own org branch: %d %+v", d.calls, d.req.Branch)
+	}
+	if raw, _ := d.req.Encode(); !strings.Contains(string(raw), `"branch":{"id":"`+branchUS.ID.String()+`","code":"us"}`) {
+		t.Fatalf("branch org leaked into the envelope: %s", raw)
+	}
+
+	// A bound branch of another organization, or without ID, is rejected.
+	for name, b := range map[string]Branch{
+		"foreign": {ID: branchUS.ID, OrgID: foreign},
+		"noid":    {Code: "x"},
+	} {
+		calls := d.calls
+		bp := p
+		bp.Branch = b
+		if _, err := gw.Handle(context.Background(), get("/storefront/products/x", bp)); err == nil || d.calls != calls {
+			t.Fatalf("bound %s: want error before dispatch, got %v", name, err)
+		}
 	}
 }

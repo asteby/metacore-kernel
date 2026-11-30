@@ -2749,8 +2749,26 @@ func validateRecordPresentation(mi int, mod Model, ownCols map[string]struct{}) 
 			errs = append(errs, fmt.Sprintf("models[%d].%s %q is not a declared column of the model", mi, field, v))
 		}
 	}
+	errs = append(errs, validateCurrencyField(mi, mod, byName)...)
 	sort.Strings(errs)
 	return errs
+}
+
+// validateCurrencyField checks Model.currency_field: when declared it must
+// name a declared column of the model whose type is text, since it carries an
+// ISO currency code. Models that do not declare it are untouched.
+func validateCurrencyField(mi int, mod Model, byName map[string]Column) []string {
+	if mod.CurrencyField == "" {
+		return nil
+	}
+	col, ok := byName[mod.CurrencyField]
+	switch {
+	case !ok:
+		return []string{fmt.Sprintf("models[%d].currency_field %q is not a declared column of the model", mi, mod.CurrencyField)}
+	case !isTextColumnType(col.Type):
+		return []string{fmt.Sprintf("models[%d].currency_field %q must be a text column (type %q)", mi, mod.CurrencyField, col.Type)}
+	}
+	return nil
 }
 
 // HostSlotCatalogOpsV1 is the closed catalog of slot kinds the Ops host
