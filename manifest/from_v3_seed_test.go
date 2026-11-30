@@ -2,6 +2,7 @@ package manifest_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/asteby/metacore-kernel/manifest"
@@ -115,5 +116,42 @@ func TestFromV3_NoSeedIsNil(t *testing.T) {
 	out := manifest.FromV3(m)
 	if out.ModelDefinitions[0].Seed != nil {
 		t.Fatalf("expected nil Seed, got %+v", out.ModelDefinitions[0].Seed)
+	}
+}
+
+// TestFromV3_CarriesSeedOnlyIfEmpty: `only_if_empty` survives parse (the schema
+// is additionalProperties:false, so an undeclared flag would be rejected) and
+// the v3 → host conversion; omitting it keeps the legacy false.
+func TestFromV3_CarriesSeedOnlyIfEmpty(t *testing.T) {
+	withFlag := strings.Replace(seedManifestJSON, `"key": "code",`, `"key": "code", "only_if_empty": true,`, 1)
+	if withFlag == seedManifestJSON {
+		t.Fatal("test fixture not patched")
+	}
+	m, err := v3.Parse([]byte(withFlag))
+	if err != nil {
+		t.Fatalf("v3.Parse rejected only_if_empty: %v", err)
+	}
+	if !m.Models[0].Seed.OnlyIfEmpty {
+		t.Fatal("v3 seed lost only_if_empty")
+	}
+	def := manifest.FromV3(m).ModelDefinitions[0]
+	if def.Seed == nil || !def.Seed.OnlyIfEmpty {
+		t.Fatalf("host seed lost only_if_empty: %+v", def.Seed)
+	}
+	raw, _ := json.Marshal(def.Seed)
+	if !strings.Contains(string(raw), `"only_if_empty":true`) {
+		t.Fatalf("host seed JSON lacks only_if_empty: %s", raw)
+	}
+
+	plain, err := v3.Parse([]byte(seedManifestJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Models[0].Seed.OnlyIfEmpty || manifest.FromV3(plain).ModelDefinitions[0].Seed.OnlyIfEmpty {
+		t.Fatal("only_if_empty must default to false")
+	}
+	rawPlain, _ := json.Marshal(manifest.FromV3(plain).ModelDefinitions[0].Seed)
+	if strings.Contains(string(rawPlain), "only_if_empty") {
+		t.Fatalf("default seed JSON must omit only_if_empty: %s", rawPlain)
 	}
 }

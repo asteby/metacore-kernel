@@ -1194,6 +1194,15 @@ type Seed struct {
 	Key string `json:"key"`
 	// Rows are the default records, each an object of column name → value.
 	Rows []map[string]any `json:"rows"`
+	// OnlyIfEmpty makes the host seed this model ONLY when the installing org
+	// has no rows at all in the model's table (live OR soft-deleted). It is
+	// evaluated once per install/upgrade, before any row is inserted, so a
+	// multi-row seed is seeded whole or not at all. Optional; the zero value
+	// keeps the pre-existing behaviour (seed every missing key). Use it for
+	// "starter" data an org that already has its own rows must never receive
+	// (e.g. a default branch in an org that already created its branches).
+	// See docs/seed-contract.md.
+	OnlyIfEmpty bool `json:"only_if_empty,omitempty"`
 }
 
 // ModelRelation is one inverse 1:N / N:M edge rooted at the owning Model. The

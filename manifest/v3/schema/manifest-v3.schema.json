@@ -1454,6 +1454,10 @@
             "minProperties": 1,
             "additionalProperties": true
           }
+        },
+        "only_if_empty": {
+          "type": "boolean",
+          "description": "When true the host seeds this model only if the org has no rows at all in its table (live or soft-deleted); evaluated once per install/upgrade. Default false (seed every missing key)."
         }
       },
       "examples": [

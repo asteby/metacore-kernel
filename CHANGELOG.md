@@ -1,4 +1,5 @@
-# Changelog — metacore-kernel
+# Changel
+- `manifest/v3`, `manifest` (**semillas: `models[].seed.only_if_empty` y contrato de no resurreccion; aditivo, por eso minor**): campo opcional `only_if_empty` (por defecto `false`, en las dos copias del schema, `v3.Seed` y `manifest.SeedDef`, y llevado por `FromV3`) para que el host siembre el modelo solo si la organizacion no tiene ninguna fila (viva o borrada logicamente); evita crear la "Sucursal Principal" de `locations` en organizaciones que ya tienen sucursales. Se documenta ademas que la busqueda por clave de la semilla cuenta las filas con `deleted_at` para no resucitar lo que el usuario elimino (el ejecutor es Ops `AddonService.SeedForOrg`; el kernel no siembra). SDK: regenerar `manifest-v3.ts` (tygo). Doc: `docs/seed-contract.md`. Pruebas: `manifest/from_v3_seed_test.go` (`TestFromV3_CarriesSeedOnlyIfEmpty`).og — metacore-kernel
 
 All notable changes to this module are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
