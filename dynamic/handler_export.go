@@ -1,6 +1,7 @@
 package dynamic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -67,7 +68,8 @@ func (h *Handler) exportData(c fiber.Ctx) error {
 	}
 	params.Page = 1
 	params.PerPage = exportLimit
-	items, _, err := h.service.List(c, model, u, params)
+	// The export drops the summary column: do not run its query per page.
+	items, _, err := h.service.List(context.WithValue(c, ctxSkipSummaries{}, true), model, u, params)
 	if err != nil {
 		return h.handleError(c, err)
 	}

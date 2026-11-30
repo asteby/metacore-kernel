@@ -173,3 +173,103 @@ func TestRelationSummary_FillRelationSummariesForHostLists(t *testing.T) {
 		t.Fatal("projected out")
 	}
 }
+
+// The summary's OWN read_permission under host authorization: it needs the
+// host's ColumnReadChecker, never defaults to everybody.
+func TestRelationSummary_OwnReadPermissionUnderHostAuthorization(t *testing.T) {
+	own := func() *modelbase.RelationSummary {
+		return &modelbase.RelationSummary{Key: "products", Template: "{name}", ReadPermission: "rs.order.view_lines"}
+	}
+	allow := func(context.Context, modelbase.AuthUser, string) error { return nil }
+	cases := []struct {
+		name    string
+		checker ColumnReadChecker
+		served  bool
+	}{
+		{"hook but no checker", nil, false},
+		{"checker grants", func(context.Context, modelbase.AuthUser, string) bool { return true }, true},
+		{"checker denies", func(context.Context, modelbase.AuthUser, string) bool { return false }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newRSFixture(t, own(), false, func(cfg *Config) {
+				hostEnforced(cfg)
+				cfg.RelatedReadAuthorizer = allow
+				cfg.ColumnReadChecker = c.checker
+			})
+			o := f.order(t, f.org, "O")
+			f.line(t, f.org, o, "Whey", 1, 1, "")
+			if _, ok := byNumber(f.list(t, f.full, query.Params{}))["O"]["products"]; ok != c.served {
+				t.Fatalf("served=%v want %v", ok, c.served)
+			}
+		})
+	}
+}
+
+// A host with its own metadata may serve Relations.Summary without the virtual
+// column: the read_permission is still evaluated (rows come from FillRelationSummaries).
+func TestRelationSummary_OwnReadPermissionWithoutServedColumn(t *testing.T) {
+	sum := &modelbase.RelationSummary{Key: "products", Template: "{name}", ReadPermission: "rs.order.view_lines"}
+	var granted atomic.Bool
+	f := newRSFixture(t, sum, false, func(cfg *Config) {
+		cfg.ColumnReadChecker = func(context.Context, modelbase.AuthUser, string) bool { return granted.Load() }
+	})
+	o := f.order(t, f.org, "O")
+	f.line(t, f.org, o, "Whey", 1, 1, "")
+	meta, err := f.svc.TableMetadata(context.Background(), "RsOrder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := *meta
+	cp.Columns = nil
+	for _, c := range meta.Columns {
+		if c.Key != "products" {
+			cp.Columns = append(cp.Columns, c)
+		}
+	}
+	run := func() map[string]any {
+		rows := []map[string]any{{"id": o, "number": "O"}}
+		f.svc.mergeRelationSummaries(context.Background(), "RsOrder", &cp, &ReadMask{}, f.full, query.Params{}, rows)
+		return rows[0]
+	}
+	if _, ok := run()["products"]; ok {
+		t.Fatal("checker denies: not served, even with the column missing from the metadata")
+	}
+	granted.Store(true)
+	if _, ok := run()["products"]; !ok {
+		t.Fatal("checker grants: served")
+	}
+}
+
+// A summary whose key is also a physical column never overwrites it.
+func TestRelationSummary_DoesNotOverwritePhysicalColumn(t *testing.T) {
+	sum := &modelbase.RelationSummary{Key: "number", Template: "{name}"}
+	f := newRSFixture(t, sum, false, nil)
+	o := f.order(t, f.org, "REAL-NUMBER")
+	f.line(t, f.org, o, "Whey", 1, 1, "")
+	row := byNumber(f.list(t, f.full, query.Params{}))["REAL-NUMBER"]
+	if row == nil || row["number"] != "REAL-NUMBER" {
+		t.Fatalf("the physical column must win: %v", row)
+	}
+}
+
+// A panicking or failing host hook is a denial, never a crash or an open read.
+func TestRelationSummary_FailingHookIsClosed(t *testing.T) {
+	for name, hook := range map[string]func(context.Context, modelbase.AuthUser, string) error{
+		"panic": func(context.Context, modelbase.AuthUser, string) error { panic("boom") },
+		"error": func(context.Context, modelbase.AuthUser, string) error { return errors.New("db timeout") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRSFixture(t, rsLinesSummary, false, func(c *Config) { hostEnforced(c); c.RelatedReadAuthorizer = hook })
+			o := f.order(t, f.org, "O")
+			f.line(t, f.org, o, "Whey", 1, 1, "")
+			atomic.StoreInt32(f.lines, 0)
+			if _, ok := byNumber(f.list(t, f.full, query.Params{}))["O"]["products"]; ok {
+				t.Fatal("must fail closed")
+			}
+			if n := atomic.LoadInt32(f.lines); n != 0 {
+				t.Fatalf("child queried: %d", n)
+			}
+		})
+	}
+}

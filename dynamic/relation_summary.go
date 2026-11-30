@@ -55,7 +55,7 @@ const (
 // through it like any column). Never fails the list: a summary that cannot be
 // resolved is omitted (see the file comment).
 func (s *Service) mergeRelationSummaries(ctx context.Context, model string, meta *modelbase.TableMetadata, mask *ReadMask, user modelbase.AuthUser, params query.Params, items []map[string]any) {
-	if meta == nil || len(items) == 0 || len(meta.Relations) == 0 {
+	if meta == nil || len(items) == 0 || len(meta.Relations) == 0 || ctx.Value(ctxSkipSummaries{}) != nil {
 		return
 	}
 	for _, rel := range meta.Relations {
@@ -66,10 +66,57 @@ func (s *Service) mergeRelationSummaries(ctx context.Context, model string, meta
 		if mask.Denied(sum.Key) || !projectsKey(params.Fields, sum.Key) {
 			continue
 		}
+		if summaryShadowsColumn(meta, items, sum.Key) {
+			s.logSummaryOmitted(model, sum.Key, fmt.Errorf("key %q is also a physical column: the summary would overwrite it", sum.Key))
+			continue
+		}
+		if err := s.checkSummaryReadPermission(ctx, user, sum); err != nil {
+			s.logSummaryOmitted(model, sum.Key, err)
+			continue
+		}
 		if err := s.fillRelationSummary(ctx, rel, user, items); err != nil {
 			s.logSummaryOmitted(model, sum.Key, err)
 		}
 	}
+}
+
+// summaryShadowsColumn reports whether the summary key names a physical column of
+// the parent (served as such, or already in the rows): the summary is skipped, a
+// physical column always wins.
+func summaryShadowsColumn(meta *modelbase.TableMetadata, items []map[string]any, key string) bool {
+	for _, c := range meta.Columns {
+		if c.Key == key && c.Type != relsummary.ColumnType {
+			return true
+		}
+	}
+	for _, it := range items {
+		if _, ok := it[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// checkSummaryReadPermission enforces the summary's OWN read_permission without
+// depending on the column being present in the served metadata (a host with its
+// own metadata may not add it). Under host authorization the decision needs the
+// host's ColumnReadChecker: without it the default would let everybody in, so
+// the summary fails closed.
+func (s *Service) checkSummaryReadPermission(ctx context.Context, user modelbase.AuthUser, sum *modelbase.RelationSummary) error {
+	perm := strings.TrimSpace(sum.ReadPermission)
+	if perm == "" {
+		return nil
+	}
+	if _, ok := user.(systemPrincipal); ok {
+		return nil
+	}
+	if s.hostEnforced && s.columnReadChecker == nil {
+		return fmt.Errorf("summary %q declares read_permission and Config.ColumnReadChecker is not set", sum.Key)
+	}
+	if !s.holdsColumnPermission(ctx, user, perm) {
+		return errSummaryDenied
+	}
+	return nil
 }
 
 // errSummaryDenied marks an omission that is the normal outcome for a caller
@@ -105,6 +152,19 @@ func (s *Service) FillRelationSummaries(ctx context.Context, model string, user 
 	s.mergeRelationSummaries(ctx, model, meta, mask, user, query.Params{Fields: fields}, items)
 }
 
+// callRelatedRead runs the host hook; a panic is an error (the summary is not served).
+func (s *Service) callRelatedRead(ctx context.Context, user modelbase.AuthUser, model string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("RelatedReadAuthorizer panicked: %v", r)
+		}
+	}()
+	return s.relatedRead(ctx, user, model)
+}
+
+// ctxSkipSummaries marks a list whose rows are not served as JSON for a UI (the export).
+type ctxSkipSummaries struct{}
+
 // authorizeRelated decides whether the caller may read the child model of a
 // summary: the kernel's own list authorization, narrowed by the host hook; under
 // PermissionsEnforcedByHost (the host authorizes outside the kernel) the hook is
@@ -117,8 +177,12 @@ func (s *Service) authorizeRelated(ctx context.Context, user modelbase.AuthUser,
 		return nil
 	}
 	if s.relatedRead != nil {
-		if err := s.relatedRead(ctx, user, model); err != nil {
-			return fmt.Errorf("%w: %v", errSummaryDenied, err)
+		if err := s.callRelatedRead(ctx, user, model); err != nil {
+			if errors.Is(err, ErrForbidden) {
+				return fmt.Errorf("%w: %v", errSummaryDenied, err)
+			}
+			// Not a denial (a host timeout, a panic): closed, but visible in the log.
+			return fmt.Errorf("RelatedReadAuthorizer failed for %s: %v", model, err)
 		}
 		return nil
 	}
