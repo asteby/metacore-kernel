@@ -33,14 +33,15 @@ type Policy struct {
 }
 
 // DefaultPolicy returns the baseline: 15 min access, 12 h idle, 30 d remember,
-// 10 devices, 10 s grace.
+// 10 devices, 60 s grace (longer than any client refresh timeout, so a response
+// lost in flight is always retried INSIDE the window).
 func DefaultPolicy() Policy {
 	return Policy{
 		AccessTTL:   15 * time.Minute,
 		IdleTTL:     12 * time.Hour,
 		RememberTTL: 30 * 24 * time.Hour,
 		MaxDevices:  10,
-		ReuseGrace:  10 * time.Second,
+		ReuseGrace:  60 * time.Second,
 	}
 }
 

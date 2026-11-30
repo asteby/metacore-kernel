@@ -32,17 +32,18 @@ func (c CookieConfig) norm() CookieConfig {
 	return c
 }
 
-// Build returns the Set-Cookie for a refresh token. A remember-me session gets
-// a persistent Max-Age; otherwise the cookie is a browser-session cookie (no
-// Max-Age), so it dies with the browser. The server-side idle window applies
-// in both cases.
-func (c CookieConfig) Build(token string, remember bool, ttl time.Duration) *http.Cookie {
+// Build returns the Set-Cookie for a refresh token. ttl (Issued.CookieTTL) is
+// its Max-Age: the cookie is PERSISTENT so closing the browser or the installed
+// app does not end the session (a plain session is capped at 24 h, like the
+// token it replaces). ttl <= 0 builds a browser-session cookie. The server-side
+// idle and absolute windows apply either way.
+func (c CookieConfig) Build(token string, ttl time.Duration) *http.Cookie {
 	c = c.norm()
 	ck := &http.Cookie{
 		Name: c.Name, Value: token, Path: c.Path, Domain: c.Domain,
 		HttpOnly: true, Secure: c.Secure, SameSite: c.SameSite,
 	}
-	if remember && ttl > 0 {
+	if ttl > 0 {
 		ck.MaxAge = int(ttl / time.Second)
 		ck.Expires = time.Now().Add(ttl)
 	}

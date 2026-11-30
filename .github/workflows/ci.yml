@@ -63,6 +63,13 @@ jobs:
           go test -count=1 -v -run 'SequencesV2_CON01/Postgres' ./dynamic/ | tee con01.log
           ! grep -q -- '--- SKIP' con01.log
           grep -q -- '--- PASS: TestSequencesV2_CON01_ConcurrentCreates/Postgres' con01.log
+      # Sesiones persistentes (auth/session): rotacion concurrente en Postgres real y candado consultivo del tope de dispositivos. Fallan si
+      # alguna se salta o deja de correr (sin DSN se SALTAN en silencio).
+      - shell: bash
+        run: |
+          go test -count=1 -v -run "TestPostgres_" ./auth/session | tee session-pg.log
+          if grep -q -- "--- SKIP" session-pg.log; then echo "a session TestPostgres_ test was skipped" >&2; exit 1; fi
+          test "$(grep -c -- "^--- PASS: TestPostgres_" session-pg.log)" -eq "$(grep -c "^func TestPostgres_" auth/session/service_pg_test.go)"
       # Muro del dueño de datos (owner_scope_pg_test.go): el `-run Postgres` de arriba los alcanza por nombre (TestOwnerScopePostgres_*), pero
       # un cambio de nombre los dejaria fuera EN SILENCIO (ya paso: TestOwnerPG_*). Este paso falla si alguno se salta o no corre.
       - shell: bash

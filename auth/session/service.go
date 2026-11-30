@@ -97,7 +97,10 @@ type IssueInput struct {
 type Issued struct {
 	Session Session
 	Token   string
-	// CookieTTL is the Max-Age for a remember-me cookie (the sliding window).
+	// CookieTTL is the Max-Age of the refresh cookie: the sliding window of a
+	// remembered session, and min(sliding window, 24 h) for a plain one (the
+	// cookie outlives the browser, like the 24 h token it replaces; the server
+	// side idle window still decides). Pass it to CookieConfig.Build.
 	CookieTTL time.Duration
 }
 
@@ -117,9 +120,12 @@ func New(db *gorm.DB) *Service { return &Service{db: db, now: time.Now} }
 // WithKey sets the server key that derives the deterministic successor secret
 // (HMAC-SHA256). It must be at least MinKeyLen bytes, secret and STABLE across
 // restarts and replicas (hosts derive it from their JWT secret with a domain
-// separator). Without it Rotate refuses (ErrNoKey). Changing it never logs
-// anyone out: only an in-flight retry at that exact moment falls back to a
-// random secret.
+// separator). Without it Rotate refuses (ErrNoKey).
+//
+// ROTATING THE KEY (or JWT_SECRET) DOES NOT END ANY SESSION: refresh tokens are
+// validated against the hashes stored in the database, the key only derives the
+// next secret. Only an in-flight retry at that exact moment falls back to a
+// random secret. To end sessions use RevokeAllSessions (or the SQL in its doc).
 func (s *Service) WithKey(key []byte) *Service {
 	s.key = append([]byte(nil), key...)
 	return s
@@ -225,7 +231,7 @@ func (s *Service) Issue(ctx context.Context, in IssueInput, pol Policy) (*Issued
 	if err != nil {
 		return nil, err
 	}
-	return &Issued{Session: row, Token: formatToken(row.ID, secret), CookieTTL: sliding}, nil
+	return &Issued{Session: row, Token: formatToken(row.ID, secret), CookieTTL: cookieTTL(in.Remember, sliding)}, nil
 }
 
 // enforceDeviceLimit revokes the least recently used active sessions beyond max.
@@ -287,14 +293,18 @@ func histAppend(hist, add string) string {
 }
 
 // successor is the DETERMINISTIC next secret of a presented secret:
-// HMAC(key, id || hash(presented)). The same token always rotates to the same
-// successor, so a retry (lost response, late timeout, two tabs without locks)
-// converges every client on ONE valid secret instead of forking the chain.
-func (s *Service) successor(id uuid.UUID, presentedHash string) string {
+// HMAC(key, label || id || presentedSecret). The same token always rotates to the
+// same successor, so a retry (lost response, late timeout, two tabs without
+// locks) converges every client on ONE valid secret instead of forking the chain.
+//
+// It is keyed on the RAW secret the client presented, not on its stored hash:
+// the database holds hashes, so database + key alone can never compute the next
+// secret of any session (that needs a live token).
+func (s *Service) successor(id uuid.UUID, presentedSecret string) string {
 	m := hmac.New(sha256.New, s.key)
-	m.Write([]byte("metacore/session/succ/v1"))
+	m.Write([]byte("metacore/session/succ/v2"))
 	m.Write(id[:])
-	m.Write([]byte(presentedHash))
+	m.Write([]byte(presentedSecret))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
@@ -353,7 +363,7 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 		if idle.After(row.AbsoluteAt) {
 			idle = row.AbsoluteAt
 		}
-		succ := s.successor(id, h)
+		succ := s.successor(id, secret)
 		succHash := hashSecret(succ)
 		upd := map[string]any{
 			"last_used_at": now, "idle_expires_at": idle,
@@ -393,7 +403,7 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 		if isCurrent {
 			row.PreviousHash, row.RotatedAt, row.Rotations = h, &now, row.Rotations+1
 		}
-		return &Issued{Session: row, Token: formatToken(id, succ), CookieTTL: sliding}, nil
+		return &Issued{Session: row, Token: formatToken(id, succ), CookieTTL: cookieTTL(row.Remember, sliding)}, nil
 	}
 	return nil, ErrConcurrent
 }
@@ -470,6 +480,30 @@ func (s *Service) RevokeByToken(ctx context.Context, raw, reason string) error {
 		return nil
 	}
 	return s.revoke(ctx, id, reason)
+}
+
+// RevokeAllSessions ends EVERY active session of every user (incident response,
+// rollback). The SQL equivalent, runnable without the application:
+//
+//	UPDATE metacore_auth_sessions SET revoked_at = now(), revoked_reason = 'admin' WHERE revoked_at IS NULL;
+//
+// Access tokens already issued stop working within the host's verdict cache TTL.
+func (s *Service) RevokeAllSessions(ctx context.Context, reason string) (int64, error) {
+	if reason == "" {
+		reason = ReasonAdmin
+	}
+	res := s.db.WithContext(ctx).Model(&Session{}).Where("revoked_at IS NULL").
+		Updates(map[string]any{"revoked_at": s.now(), "revoked_reason": reason})
+	return res.RowsAffected, res.Error
+}
+
+// cookieTTL is the refresh cookie Max-Age: the sliding window for a remembered
+// session, capped at 24 h for a plain one.
+func cookieTTL(remember bool, sliding time.Duration) time.Duration {
+	if remember {
+		return sliding
+	}
+	return minDur(sliding, 24*time.Hour)
 }
 
 // Purge deletes sessions that ended before `before`. Returns the row count.

@@ -141,12 +141,12 @@ func TestStolenTokenRotatedTwiceStillTriggersReuseDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*clock = clock.Add(time.Minute)
+	*clock = clock.Add(2 * time.Minute)
 	a2, err := s.Rotate(ctx, a1.Token, Meta{}, Policy{}) // attacker, second refresh
 	if err != nil {
 		t.Fatal(err)
 	}
-	*clock = clock.Add(time.Minute)
+	*clock = clock.Add(2 * time.Minute)
 	if _, err := s.Rotate(ctx, t0, Meta{}, Policy{}); err != ErrReused { // the victim comes back
 		t.Fatalf("a historic secret must revoke the session, got %v", err)
 	}
@@ -163,7 +163,7 @@ func TestReuseOutsideGraceRevokesFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	*clock = clock.Add(time.Minute)
+	*clock = clock.Add(2 * time.Minute)
 	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrReused {
 		t.Fatalf("want ErrReused, got %v", err)
 	}
@@ -188,7 +188,7 @@ func TestLostResponseRetriesInsideGraceNeverRevoke(t *testing.T) {
 			t.Fatalf("retry %d: %v", i, err)
 		}
 	}
-	*clock = clock.Add(time.Minute) // grace over: now it IS theft
+	*clock = clock.Add(2 * time.Minute) // grace over: now it IS theft
 	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrReused {
 		t.Fatalf("want ErrReused after grace, got %v", err)
 	}
@@ -412,12 +412,12 @@ func TestPolicyClamps(t *testing.T) {
 
 func TestCookie(t *testing.T) {
 	c := CookieConfig{Secure: true}
-	r := c.Build("t", true, time.Hour)
+	r := c.Build("t", time.Hour)
 	if !r.HttpOnly || !r.Secure || r.SameSite != http.SameSiteStrictMode || r.MaxAge != 3600 || r.Path != "/api/auth" {
-		t.Fatalf("remember cookie: %+v", r)
+		t.Fatalf("persistent cookie: %+v", r)
 	}
-	if p := c.Build("t", false, time.Hour); p.MaxAge != 0 || !p.Expires.IsZero() {
-		t.Fatalf("plain cookie must be a browser-session cookie: %+v", p)
+	if p := c.Build("t", 0); p.MaxAge != 0 || !p.Expires.IsZero() {
+		t.Fatalf("ttl 0 must be a browser-session cookie: %+v", p)
 	}
 	if cl := c.Clear(); cl.MaxAge >= 0 || cl.Value != "" {
 		t.Fatalf("clear: %+v", cl)
