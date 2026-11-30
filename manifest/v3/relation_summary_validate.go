@@ -20,7 +20,7 @@ var relationSummaryKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // manifest (`addon` unset): a child of another addon is resolved by the kernel at
 // list time, where an unknown placeholder fails closed (no summary).
 // A relation without summary is not checked at all.
-func validateRelationSummary(m *Manifest, where string, rel ModelRelation, ownCols map[string]struct{}, taken map[string]struct{}, colsByModel map[string]map[string]struct{}) []string {
+func validateRelationSummary(m *Manifest, where string, rel ModelRelation, ownCols map[string]struct{}, taken map[string]struct{}, colsByModel map[string]map[string]struct{}, warnings *[]string) []string {
 	s := rel.Summary
 	if s == nil {
 		return nil
@@ -36,6 +36,9 @@ func validateRelationSummary(m *Manifest, where string, rel ModelRelation, ownCo
 	case !relationSummaryKey.MatchString(s.Key):
 		errs = append(errs, fmt.Sprintf("%s.key %q must match %s", w, s.Key, relationSummaryKey))
 	default:
+		if _, ok := summaryReservedKeys[s.Key]; ok {
+			errs = append(errs, fmt.Sprintf("%s.key %q is a framework column / reserved name", w, s.Key))
+		}
 		if _, ok := ownCols[s.Key]; ok {
 			errs = append(errs, fmt.Sprintf("%s.key %q collides with a column of the model", w, s.Key))
 		}
@@ -88,7 +91,39 @@ func validateRelationSummary(m *Manifest, where string, rel ModelRelation, ownCo
 	if rel.ForeignKey != "" {
 		if _, ok := childCols[rel.ForeignKey]; !ok {
 			errs = append(errs, fmt.Sprintf("%s: foreign_key %q is not a column of model %q", w, rel.ForeignKey, rel.Through))
+		} else if warnings != nil && !foreignKeyIndexed(m, rel.Through, rel.ForeignKey) {
+			*warnings = append(*warnings, fmt.Sprintf("[relation_summary_fk_unindexed] %s: %s.%s has no index: the list reads the children of every row on the page by that column and would scan the table (declare an index starting with it, or searchable: true)", w, rel.Through, rel.ForeignKey))
 		}
 	}
 	return errs
+}
+
+// summaryReservedKeys are the columns the framework stamps on every table (and
+// UI names) that a summary key must not shadow even though they are not declared.
+var summaryReservedKeys = map[string]struct{}{
+	"id": {}, "organization_id": {}, "branch_id": {}, "data_owner_id": {},
+	"created_at": {}, "updated_at": {}, "deleted_at": {},
+	"created_by_id": {}, "updated_by_id": {}, "deleted_by_id": {},
+	"actions": {}, "select": {},
+}
+
+// foreignKeyIndexed reports whether a declared index of the child model starts
+// with the foreign key, or the column asks for its own index (searchable).
+func foreignKeyIndexed(m *Manifest, model, fk string) bool {
+	for _, mod := range m.Models {
+		if mod.Key != model {
+			continue
+		}
+		for _, c := range mod.Columns {
+			if c.Name == fk && c.Searchable {
+				return true
+			}
+		}
+		for _, ix := range mod.Indices {
+			if len(ix.Columns) > 0 && (ix.Columns[0] == fk || (ix.Columns[0] == "organization_id" && len(ix.Columns) > 1 && ix.Columns[1] == fk)) {
+				return true
+			}
+		}
+	}
+	return false
 }

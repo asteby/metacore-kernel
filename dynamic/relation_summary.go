@@ -29,6 +29,7 @@ package dynamic
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -66,9 +67,65 @@ func (s *Service) mergeRelationSummaries(ctx context.Context, model string, meta
 			continue
 		}
 		if err := s.fillRelationSummary(ctx, rel, user, items); err != nil {
-			log.Printf("dynamic: relation summary %s.%s omitted: %v", model, sum.Key, err)
+			s.logSummaryOmitted(model, sum.Key, err)
 		}
 	}
+}
+
+// errSummaryDenied marks an omission that is the normal outcome for a caller
+// without access (no list permission on the child, an unreadable column): it is
+// not logged, a legitimate role would otherwise fill the log on every page.
+var errSummaryDenied = errors.New("relation summary: not readable by the caller")
+
+// logSummaryOmitted logs a misconfiguration (unknown column, missing child
+// model, query error, host without authorizer) ONCE per model and key.
+func (s *Service) logSummaryOmitted(model, key string, err error) {
+	if errors.Is(err, errSummaryDenied) || errors.Is(err, ErrForbidden) {
+		return
+	}
+	if _, seen := s.rsLogged.LoadOrStore(model+"."+key, struct{}{}); seen {
+		return
+	}
+	log.Printf("dynamic: relation summary %s.%s omitted (logged once): %v", model, key, err)
+}
+
+// FillRelationSummaries fills the relation-summary columns of items, the rows of
+// a list of model that the HOST built itself (its own list route or metadata).
+// It is what Service.List runs, with the same authorization and the same
+// fail-closed rules: one batched query per summary, the child read as the
+// caller would list it, nothing partial. fields is the ?fields= projection of
+// the request (nil = all). The caller must already have authorized the list of
+// model itself; a summary that cannot be served is simply left out of the rows.
+func (s *Service) FillRelationSummaries(ctx context.Context, model string, user modelbase.AuthUser, fields []string, items []map[string]any) {
+	_, meta, err := s.resolveModel(ctx, model)
+	if err != nil || meta == nil {
+		return
+	}
+	mask := s.readMask(ctx, model, meta, user, 0)
+	s.mergeRelationSummaries(ctx, model, meta, mask, user, query.Params{Fields: fields}, items)
+}
+
+// authorizeRelated decides whether the caller may read the child model of a
+// summary: the kernel's own list authorization, narrowed by the host hook; under
+// PermissionsEnforcedByHost (the host authorizes outside the kernel) the hook is
+// mandatory, otherwise the child would be read with no authorization at all.
+func (s *Service) authorizeRelated(ctx context.Context, user modelbase.AuthUser, model string, instance any) error {
+	if err := s.authorize(ctx, user, model, instance, modelbase.AccessList); err != nil {
+		return fmt.Errorf("%w: %v", errSummaryDenied, err)
+	}
+	if _, ok := user.(systemPrincipal); ok {
+		return nil
+	}
+	if s.relatedRead != nil {
+		if err := s.relatedRead(ctx, user, model); err != nil {
+			return fmt.Errorf("%w: %v", errSummaryDenied, err)
+		}
+		return nil
+	}
+	if s.hostEnforced {
+		return fmt.Errorf("authorization is delegated to the host and Config.RelatedReadAuthorizer is not set: refusing to read %s", model)
+	}
+	return nil
 }
 
 // projectsKey reports whether a ?fields= projection keeps key (no projection =
@@ -104,21 +161,24 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 		}
 	}
 
-	instance, childMeta, err := s.resolveModel(ctx, rel.Through)
-	if err != nil {
-		return fmt.Errorf("child model %s: %w", rel.Through, err)
+	// The qualified form (addon.Model) resolves like a ref does.
+	childModel, instance, childMeta := s.resolveRefModel(ctx, rel.Through)
+	if instance == nil {
+		return fmt.Errorf("child model %s: %w", rel.Through, ErrModelNotFound)
 	}
-	if err := s.authorize(ctx, user, rel.Through, instance, modelbase.AccessList); err != nil {
-		return fmt.Errorf("child model %s: %w", rel.Through, err)
+	if err := s.authorizeRelated(ctx, user, childModel, instance); err != nil {
+		return fmt.Errorf("child model %s: %w", childModel, err)
 	}
 
 	// Every column the query reads must be a declared child column the caller
 	// may read: the rendering must not become a side channel to a gated value.
-	childMask := s.readMask(ctx, rel.Through, childMeta, user, 0)
+	childMask := s.readMask(ctx, childModel, childMeta, user, 0)
 	kinds := map[string]string{}
+	gated := map[string]bool{}
 	if childMeta != nil {
 		for _, c := range childMeta.Columns {
 			kinds[c.Key] = strings.ToLower(c.Type)
+			gated[c.Key] = strings.TrimSpace(c.ReadPermission) != ""
 		}
 	}
 	used := append([]string(nil), fields...)
@@ -130,14 +190,19 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 			return fmt.Errorf("column %q is not a column of %s", c, rel.Through)
 		}
 		if childMask.Denied(c) {
-			return fmt.Errorf("column %q of %s is not readable by the caller", c, rel.Through)
+			return fmt.Errorf("%w: column %q of %s", errSummaryDenied, c, childModel)
+		}
+		// Under host authorization a gated column needs the host's checker: the
+		// default (no permission service) would let everybody read it.
+		if gated[c] && s.hostEnforced && s.columnReadChecker == nil {
+			return fmt.Errorf("column %q of %s declares read_permission and Config.ColumnReadChecker is not set", c, childModel)
 		}
 	}
 	if _, ok := structColumnSet(instance)["id"]; !ok {
-		return fmt.Errorf("child model %s has no id", rel.Through)
+		return fmt.Errorf("child model %s has no id", childModel)
 	}
 
-	tableName, err := s.tableNameFor(ctx, rel.Through, instance)
+	tableName, err := s.tableNameFor(ctx, childModel, instance)
 	if err != nil {
 		return err
 	}
@@ -148,7 +213,7 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 	ids := make([]string, 0, len(items))
 	seen := map[string]struct{}{}
 	for _, it := range items {
-		id := strings.ToLower(fmt.Sprint(it["id"]))
+		id := fmt.Sprint(it["id"])
 		if id == "" || id == "<nil>" {
 			continue
 		}
@@ -162,6 +227,7 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 	}
 
 	byParent := map[string]*relsummary.Value{}
+	fetched := map[string]int{} // rows read per parent (shown or blank)
 	for start := 0; start < len(ids); start += relsummary.MaxParents {
 		end := start + relsummary.MaxParents
 		if end > len(ids) {
@@ -172,7 +238,7 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 			return err
 		}
 		for _, row := range rows {
-			parent := strings.ToLower(scanString(row[rsParentKey]))
+			parent := scanString(row[rsParentKey])
 			v := byParent[parent]
 			if v == nil {
 				v = &relsummary.Value{Items: []string{}}
@@ -181,6 +247,7 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 			if t, ok := scanInt(row[rsTotal]); ok {
 				v.Total = t
 			}
+			fetched[parent]++
 			values := make(map[string]string, len(fields))
 			for _, f := range fields {
 				values[f] = formatSummaryValue(row[f], kinds[f])
@@ -193,15 +260,18 @@ func (s *Service) fillRelationSummary(ctx context.Context, rel modelbase.Relatio
 
 	// Only now does the page change: a failure above leaves every row untouched.
 	for _, it := range items {
-		v := byParent[strings.ToLower(fmt.Sprint(it["id"]))]
+		id := fmt.Sprint(it["id"])
+		v := byParent[id]
 		if v == nil {
 			it[sum.Key] = relsummary.Value{Items: []string{}}
 			continue
 		}
-		if v.Total < len(v.Items) {
-			v.Total = len(v.Items)
+		if v.Total < fetched[id] {
+			v.Total = fetched[id]
 		}
-		v.More = v.Total - len(v.Items)
+		// «More» counts the children NOT read (beyond the limit); a child that
+		// was read but renders empty is neither an item nor a «+N».
+		v.More = v.Total - fetched[id]
 		v.Text = strings.Join(v.Items, sep)
 		it[sum.Key] = *v
 	}

@@ -37,3 +37,21 @@ func TestRenderAndClean(t *testing.T) {
 		t.Fatalf("not cut: %d", len(r))
 	}
 }
+
+func TestFallbackGrammar(t *testing.T) {
+	got, err := Placeholders("{qty|1} x {name|sin nombre}")
+	if err != nil || len(got) != 2 || got[0] != "qty" || got[1] != "name" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if out := Render("{qty|1} x {name|sin nombre}", map[string]string{"qty": "", "name": ""}); out != "1 x sin nombre" {
+		t.Fatalf("fallbacks: %q", out)
+	}
+	if out := Render("{qty|1} x {name|sin nombre}", map[string]string{"qty": "2", "name": "Whey"}); out != "2 x Whey" {
+		t.Fatalf("values win: %q", out)
+	}
+	for _, bad := range []string{"{a|" + strings.Repeat("x", MaxFallbackRunes+1) + "}", "{a|b{c}", "{A|x}"} {
+		if _, err := Placeholders(bad); err == nil {
+			t.Errorf("%q should fail", bad)
+		}
+	}
+}

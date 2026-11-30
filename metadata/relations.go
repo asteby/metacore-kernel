@@ -90,11 +90,11 @@ func deriveRefsFromDef(def modelbase.ModelDefiner, meta *modelbase.TableMetadata
 				Summary:      r.Summary,
 			})
 			if strings.EqualFold(r.Kind, "one_to_many") && r.Summary != nil {
-				summaries = append(summaries, summaryColumn(r))
+				summaries = append(summaries, SummaryColumn(r))
 			}
 		}
 	}
-	meta.Columns = appendSummaryColumns(meta.Columns, summaries)
+	meta.Columns = AppendSummaryColumns(meta.Columns, summaries)
 	for i := range meta.Columns {
 		col := &meta.Columns[i]
 		if col.Ref != "" {
@@ -106,11 +106,25 @@ func deriveRefsFromDef(def modelbase.ModelDefiner, meta *modelbase.TableMetadata
 	}
 }
 
-// summaryColumn is the virtual ColumnDef a relation's summary is served as: a
+// SummaryColumns returns the virtual list columns of the relations that declare
+// a summary (one_to_many only), for hosts that build their own table metadata:
+// append them to the served columns with AppendSummaryColumns so the SDK renders
+// them and the kernel's list fills them (Service.FillRelationSummaries).
+func SummaryColumns(rels []modelbase.RelationDef) []modelbase.ColumnDef {
+	var out []modelbase.ColumnDef
+	for _, r := range rels {
+		if r.Summary != nil && strings.EqualFold(r.Kind, "one_to_many") {
+			out = append(out, SummaryColumn(r))
+		}
+	}
+	return out
+}
+
+// SummaryColumn is the virtual ColumnDef a relation's summary is served as: a
 // read-only, non-sortable, non-filterable table cell of type relation_summary.
 // Its value comes from dynamic.Service.List (relsummary.Value); the column
 // stores nothing. ReadPermission rides the same gate as any column's.
-func summaryColumn(r modelbase.RelationDef) modelbase.ColumnDef {
+func SummaryColumn(r modelbase.RelationDef) modelbase.ColumnDef {
 	s := r.Summary
 	label := s.Label
 	if label == "" {
@@ -136,11 +150,11 @@ func summaryColumn(r modelbase.RelationDef) modelbase.ColumnDef {
 	}
 }
 
-// appendSummaryColumns adds the summary columns after the physical ones. A
+// AppendSummaryColumns adds the summary columns after the physical ones. A
 // summary whose key already names a column is dropped: a physical column always
 // wins (the manifest validator rejects the collision; this guards compiled
 // models).
-func appendSummaryColumns(cols, summaries []modelbase.ColumnDef) []modelbase.ColumnDef {
+func AppendSummaryColumns(cols, summaries []modelbase.ColumnDef) []modelbase.ColumnDef {
 	for _, sc := range summaries {
 		taken := false
 		for _, c := range cols {

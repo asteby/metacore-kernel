@@ -28,6 +28,20 @@ Under `key`, each row carries `{ "items": ["2 x Whey", ...], "total": 5, "more":
 - The children are read as the caller would list the child model: list permission, organization / branch / data owner scope (`Service.scopeRead`), soft delete, the relation's static `scope`, and the child's column read permissions (a placeholder or `order_by` over a column the caller cannot read yields no summary).
 - Fail closed: child model missing, no access, unknown or unreadable column, unsafe identifier or a query error omit the key from every row of the page (logged); the list itself is served.
 
-## Host wiring
+## Authorization when the host enforces permissions
 
-Hosts that compile manifest relations into `modelbase.RelationDef` must copy `Summary` (type `modelbase.RelationSummary`, same JSON keys). The metadata service then serves the column and `dynamic.Service.List` fills it. Hosts that do not copy it simply have no summary column.
+Under `Config.PermissionsEnforcedByHost` (no `Permissions` service; Ops) the kernel cannot tell whether the caller may read the child model, so the summary is **not served unless the host wires `Config.RelatedReadAuthorizer(ctx, user, model) error`** (nil = the caller could list that model). A child column that declares `read_permission` additionally needs `Config.ColumnReadChecker`; without it the summary fails closed. With a `Permissions` service the kernel's own check applies and the hook, if set, can only narrow it. Omissions caused by a denied caller are silent; a misconfiguration (unknown column, missing child model, no hook) is logged once per model and key.
+
+## Template details
+
+- `{column}` renders the value as text: numerics without locale and without trailing zeros (`2.5000` -> `2.5`), dates in UTC (`YYYY-MM-DD`), json/arrays render empty. Each item is cut to 120 characters.
+- NULL / empty values: `{column|fallback}` renders the literal fallback (up to 20 characters, no braces) instead of nothing. A child that still renders empty is neither an item nor counted in `more` (`more` = children beyond what was read).
+- `limit` bounds the rows RETURNED, but the window query still reads every child of the parents on the page: for relations of very high cardinality (thousands of children per parent) prefer a rollup or a narrower relation `scope`. The foreign key of the child should be indexed (the validator warns `[relation_summary_fk_unindexed]`).
+- Only the list carries the summary: `Get`, `Create` and `Update` responses do not. The key cannot be sorted, filtered, searched or aggregated (it is virtual): a filter over it is refused as an unknown column.
+
+## Host wiring (own metadata / own list routes)
+
+Hosts that compile manifest relations into `modelbase.RelationDef` must copy `Summary` (type `modelbase.RelationSummary`, same JSON keys).
+
+- Metadata: if the host builds the table columns itself, append `metadata.SummaryColumns(relations)` with `metadata.AppendSummaryColumns`; `TableMetadata.Relations` must carry the relation with its `Summary`.
+- List: `dynamic.Service.List` fills the column. A host list route that does not go through `List` calls `Service.FillRelationSummaries(ctx, model, user, fields, rows)` after building the rows (same authorization and fail-closed rules; the caller must already have authorized the list of the parent).

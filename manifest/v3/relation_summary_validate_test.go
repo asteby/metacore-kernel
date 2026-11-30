@@ -51,3 +51,36 @@ func TestRelationSummaryValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestRelationSummaryReservedKeysAndFKIndexWarning(t *testing.T) {
+	for _, key := range []string{"created_at", "updated_at", "data_owner_id", "deleted_at", "id"} {
+		err := Validate([]byte(summaryManifest(`{"key":"` + key + `","template":"{product_name}"}`)))
+		if err == nil || !strings.Contains(err.Error(), "reserved") && !strings.Contains(err.Error(), "collides") {
+			t.Errorf("key %q must be rejected, got %v", key, err)
+		}
+	}
+	warns, err := ValidateWithOptions([]byte(summaryManifest(`{"key":"products","template":"{product_name|-}"}`)), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, w := range warns {
+		if strings.Contains(w, "[relation_summary_fk_unindexed]") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the unindexed foreign key must warn: %v", warns)
+	}
+	indexed := strings.Replace(summaryManifest(`{"key":"products","template":"{product_name}"}`),
+		`{ "name": "order_id", "type": "uuid" }`, `{ "name": "order_id", "type": "uuid", "searchable": true }`, 1)
+	warns, err = ValidateWithOptions([]byte(indexed), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range warns {
+		if strings.Contains(w, "relation_summary_fk_unindexed") {
+			t.Fatalf("an indexed foreign key must not warn: %v", warns)
+		}
+	}
+}

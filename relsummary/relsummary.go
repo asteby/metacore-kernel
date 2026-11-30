@@ -53,10 +53,16 @@ type Value struct {
 	Text string `json:"text"`
 }
 
+// MaxFallbackRunes bounds the fallback of an optional placeholder.
+const MaxFallbackRunes = 20
+
 // Placeholders lists, in order of first appearance and without repeats, the
 // child columns a template references. The grammar is a literal text with
 // `{column}` placeholders: a column is lower_snake_case; `{` and `}` cannot be
-// literals. An empty, unbalanced or placeholder-less template is an error.
+// literals. A placeholder may carry a fallback for a NULL / empty value,
+// `{column|fallback}` (the fallback is literal text up to the closing brace,
+// at most MaxFallbackRunes characters, no braces): without it a NULL renders
+// empty. An empty, unbalanced or placeholder-less template is an error.
 func Placeholders(template string) ([]string, error) {
 	if strings.TrimSpace(template) == "" {
 		return nil, fmt.Errorf("template is empty")
@@ -76,6 +82,12 @@ func Placeholders(template string) ([]string, error) {
 				return nil, fmt.Errorf("template has an unclosed '{'")
 			}
 			name := template[i+1 : i+1+end]
+			if bar := strings.IndexByte(name, '|'); bar >= 0 {
+				if utf8.RuneCountInString(name[bar+1:]) > MaxFallbackRunes || strings.ContainsRune(name[bar+1:], '{') {
+					return nil, fmt.Errorf("template placeholder {%s}: the fallback is longer than %d characters or has a brace", name, MaxFallbackRunes)
+				}
+				name = name[:bar]
+			}
 			if !validIdent(name) {
 				return nil, fmt.Errorf("template placeholder {%s} is not a column name (lower_snake_case)", name)
 			}
@@ -107,7 +119,8 @@ func ClampLimit(n int) int {
 }
 
 // Render fills template with values (column -> already formatted text). A
-// column absent from values renders empty. The result is trimmed, stripped of
+// column absent from values (or empty) renders its `|fallback` when it has
+// one, else empty. The result is trimmed, stripped of
 // control characters and cut to MaxItemRunes; a row that renders to nothing is
 // reported as "" so the caller can skip it.
 func Render(template string, values map[string]string) string {
@@ -122,7 +135,12 @@ func Render(template string, values map[string]string) string {
 		if end < 0 {
 			break
 		}
-		b.WriteString(values[template[i+1:i+1+end]])
+		name, fallback, hasFallback := strings.Cut(template[i+1:i+1+end], "|")
+		v := values[name]
+		if v == "" && hasFallback {
+			v = fallback
+		}
+		b.WriteString(v)
 		i += end + 2
 	}
 	return Clean(b.String())
