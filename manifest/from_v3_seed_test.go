@@ -155,3 +155,12 @@ func TestFromV3_CarriesSeedOnlyIfEmpty(t *testing.T) {
 		t.Fatalf("default seed JSON must omit only_if_empty: %s", rawPlain)
 	}
 }
+
+// A non-boolean only_if_empty must be rejected by the manifest validator (the
+// schema types it as boolean), so a typo like "yes" never silently seeds.
+func TestV3Parse_RejectsNonBooleanOnlyIfEmpty(t *testing.T) {
+	bad := strings.Replace(seedManifestJSON, `"key": "code",`, `"key": "code", "only_if_empty": "yes",`, 1)
+	if _, err := v3.Parse([]byte(bad)); err == nil {
+		t.Fatal("expected a validation error for a non-boolean only_if_empty")
+	}
+}
