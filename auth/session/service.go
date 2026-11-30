@@ -343,3 +343,14 @@ func (s *Service) Purge(ctx context.Context, before time.Time) (int64, error) {
 		Delete(&Session{})
 	return res.RowsAffected, res.Error
 }
+
+// SetOrganization records the organization a session currently acts in (the
+// multi-branch / org switch keeps the SAME session; only the access token's
+// org changes). Ownership is checked.
+func (s *Service) SetOrganization(ctx context.Context, userID, id, orgID uuid.UUID) error {
+	if _, err := s.Get(ctx, userID, id); err != nil {
+		return err
+	}
+	return s.db.WithContext(ctx).Model(&Session{}).Where("id = ? AND revoked_at IS NULL", id).
+		Update("organization_id", orgID).Error
+}

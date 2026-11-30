@@ -240,3 +240,20 @@ func TestCookie(t *testing.T) {
 		t.Fatal("SecureFor")
 	}
 }
+
+func TestSetOrganizationChecksOwnership(t *testing.T) {
+	s, _ := newSvc(t)
+	ctx := context.Background()
+	u := uuid.New()
+	a := issue(t, s, u, false)
+	org := uuid.New()
+	if err := s.SetOrganization(ctx, u, a.Session.ID, org); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(ctx, u, a.Session.ID); got.OrganizationID != org {
+		t.Fatal("org not stored")
+	}
+	if err := s.SetOrganization(ctx, uuid.New(), a.Session.ID, org); err == nil {
+		t.Fatal("another user must not change it")
+	}
+}
