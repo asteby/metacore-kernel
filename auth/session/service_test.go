@@ -257,3 +257,16 @@ func TestSetOrganizationChecksOwnership(t *testing.T) {
 		t.Fatal("another user must not change it")
 	}
 }
+
+func TestLabelFromUserAgent(t *testing.T) {
+	cases := map[string]string{
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36 Edg/120": "Edge / Windows",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 17 like Mac OS X) AppleWebKit Version/17 Safari/604":        "Safari / iPhone",
+		"": "",
+	}
+	for ua, want := range cases {
+		if got := LabelFromUserAgent(ua); got != want {
+			t.Fatalf("%q: got %q want %q", ua, got, want)
+		}
+	}
+}
