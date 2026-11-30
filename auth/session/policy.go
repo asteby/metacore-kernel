@@ -8,7 +8,9 @@ const (
 	MaxAccessTTL    = time.Hour
 	MaxIdleTTL      = 7 * 24 * time.Hour
 	MaxDevicesLimit = 50
-	maxAbsoluteTTL  = 365 * 24 * time.Hour
+	// MaxRememberAbsoluteTTL is the hard lifetime of a remember-me session no
+	// matter how often it slides: 90 days in total, then a fresh sign-in.
+	MaxRememberAbsoluteTTL = 90 * 24 * time.Hour
 )
 
 // Policy holds the lifetimes of a session. Zero fields take the defaults.
@@ -67,12 +69,12 @@ func (p Policy) Normalize() Policy {
 	return p
 }
 
-// window returns the sliding and absolute lifetimes for a session kind. The
-// absolute cap of a remember session is three sliding windows (max 365 d); a
-// plain session never outlives MaxIdleTTL in total.
+// window returns the sliding and absolute lifetimes for a session kind. A
+// remember session lives at most MaxRememberAbsoluteTTL (90 d) in total; a
+// plain session never outlives MaxIdleTTL.
 func (p Policy) window(remember bool) (sliding, absolute time.Duration) {
 	if remember {
-		return p.RememberTTL, minDur(3*p.RememberTTL, maxAbsoluteTTL)
+		return p.RememberTTL, MaxRememberAbsoluteTTL
 	}
 	return p.IdleTTL, MaxIdleTTL
 }

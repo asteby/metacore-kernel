@@ -69,9 +69,9 @@ func TestReuseOutsideGraceRevokesFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Inside grace: retry error, session survives.
-	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrConcurrent {
-		t.Fatalf("want ErrConcurrent, got %v", err)
+	// Inside grace the old token is a retry (lost response): served, not revoked.
+	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != nil {
+		t.Fatalf("grace retry must be served, got %v", err)
 	}
 	*clock = clock.Add(time.Minute)
 	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrReused {
@@ -86,14 +86,115 @@ func TestReuseOutsideGraceRevokesFamily(t *testing.T) {
 	}
 }
 
-func TestLegitTokenSurvivesGraceReplay(t *testing.T) {
+func TestLostResponseDoesNotRevoke(t *testing.T) {
+	s, clock := newSvc(t)
+	ctx := context.Background()
+	is := issue(t, s, uuid.New(), true)
+	// The server rotates T0 -> T1 but the response is lost: the client keeps T0.
+	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	// It retries with T0 three times inside the grace window: every retry is served.
+	var last *Issued
+	for i := 0; i < 3; i++ {
+		*clock = clock.Add(time.Second)
+		r, err := s.Rotate(ctx, is.Token, Meta{}, Policy{})
+		if err != nil {
+			t.Fatalf("retry %d must not fail or revoke: %v", i, err)
+		}
+		last = r
+	}
+	if ok, _ := s.IsActive(ctx, is.Session.ID); !ok {
+		t.Fatal("session must survive a lost response")
+	}
+	if last == nil || last.Token == is.Token {
+		t.Fatal("a retry must hand out a fresh token")
+	}
+	// But replaying T0 after the grace window is theft.
+	*clock = clock.Add(time.Minute)
+	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrReused {
+		t.Fatalf("want ErrReused after grace, got %v", err)
+	}
+}
+
+func TestRacingTabsNeitherIsStranded(t *testing.T) {
 	s, _ := newSvc(t)
 	ctx := context.Background()
 	is := issue(t, s, uuid.New(), false)
-	n, _ := s.Rotate(ctx, is.Token, Meta{}, Policy{})
-	_, _ = s.Rotate(ctx, is.Token, Meta{}, Policy{}) // concurrent replay
-	if _, err := s.Rotate(ctx, n.Token, Meta{}, Policy{}); err != nil {
-		t.Fatalf("legit token must still work: %v", err)
+	a, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}) // tab 1 wins
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}) // tab 2 raced with the same token
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whichever Set-Cookie the browser kept, both must still be accepted in grace.
+	if _, err := s.Rotate(ctx, a.Token, Meta{}, Policy{}); err != nil {
+		t.Fatalf("tab1 token stranded: %v", err)
+	}
+	if _, err := s.Rotate(ctx, b.Token, Meta{}, Policy{}); err != nil {
+		t.Fatalf("tab2 token stranded: %v", err)
+	}
+}
+
+func TestSecretIsVerifiedBeforeStateAnswers(t *testing.T) {
+	s, _ := newSvc(t)
+	ctx := context.Background()
+	u := uuid.New()
+	is := issue(t, s, u, false)
+	if err := s.Revoke(ctx, u, is.Session.ID, ReasonUser); err != nil {
+		t.Fatal(err)
+	}
+	bad := formatToken(is.Session.ID, "B0000000000000000000000000000000000000000000")
+	if _, err := s.Rotate(ctx, bad, Meta{}, Policy{}); err != ErrInvalid {
+		t.Fatalf("a wrong secret must not learn the session is revoked: %v", err)
+	}
+	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrRevoked {
+		t.Fatalf("right secret on revoked session: %v", err)
+	}
+}
+
+func TestRevokeByTokenNeedsTheSecret(t *testing.T) {
+	s, _ := newSvc(t)
+	ctx := context.Background()
+	is := issue(t, s, uuid.New(), false)
+	bad := formatToken(is.Session.ID, "C0000000000000000000000000000000000000000000")
+	_ = s.RevokeByToken(ctx, bad, ReasonLogout)
+	if ok, _ := s.IsActive(ctx, is.Session.ID); !ok {
+		t.Fatal("logging out by id alone must not revoke")
+	}
+	_ = s.RevokeByToken(ctx, is.Token, ReasonLogout)
+	if ok, _ := s.IsActive(ctx, is.Session.ID); ok {
+		t.Fatal("the real token must revoke")
+	}
+}
+
+func TestNotAfterBoundsTheSession(t *testing.T) {
+	s, clock := newSvc(t)
+	ctx := context.Background()
+	limit := clock.Add(2 * time.Hour)
+	is, err := s.Issue(ctx, IssueInput{UserID: uuid.New(), Remember: true, NotAfter: limit}, Policy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !is.Session.AbsoluteAt.Equal(limit) || is.Session.IdleExpiresAt.After(limit) {
+		t.Fatalf("not bounded: %+v", is.Session)
+	}
+	*clock = clock.Add(3 * time.Hour)
+	if _, err := s.Rotate(ctx, is.Token, Meta{}, Policy{}); err != ErrExpired {
+		t.Fatalf("want ErrExpired past NotAfter, got %v", err)
+	}
+	if _, err := s.Issue(ctx, IssueInput{UserID: uuid.New(), NotAfter: clock.Add(-time.Minute)}, Policy{}); err != ErrExpired {
+		t.Fatalf("a past NotAfter must be refused, got %v", err)
+	}
+}
+
+func TestRememberAbsoluteCapIs90Days(t *testing.T) {
+	s, _ := newSvc(t)
+	is, _ := s.Issue(context.Background(), IssueInput{UserID: uuid.New(), Remember: true}, Policy{RememberTTL: 90 * 24 * time.Hour})
+	if got := is.Session.AbsoluteAt.Sub(is.Session.CreatedAt); got > MaxRememberAbsoluteTTL {
+		t.Fatalf("absolute cap %v exceeds 90d", got)
 	}
 }
 

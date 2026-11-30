@@ -43,11 +43,15 @@ type Session struct {
 	ID             uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
 	UserID         uuid.UUID  `gorm:"type:uuid;not null;index:idx_mc_sessions_user" json:"user_id"`
 	OrganizationID uuid.UUID  `gorm:"type:uuid" json:"organization_id"`
-	Remember       bool       `json:"remember"`
+	Remember       bool       `gorm:"not null;default:false" json:"remember"`
 	CurrentHash    string     `gorm:"size:64;not null" json:"-"`
 	PreviousHash   string     `gorm:"size:64" json:"-"`
+	// GraceHash is the secret a grace retry replaced: it keeps working until
+	// the grace window ends, so two tabs racing a lost response never strand
+	// one of them. Cleared on every regular rotation.
+	GraceHash string `gorm:"size:64" json:"-"`
 	RotatedAt      *time.Time `json:"-"`
-	Rotations      int        `json:"rotations"`
+	Rotations      int        `gorm:"not null;default:0" json:"rotations"`
 	UserAgent      string     `gorm:"size:300" json:"user_agent"`
 	IP             string     `gorm:"size:64" json:"ip"`
 	Label          string     `gorm:"size:120" json:"label"`
@@ -80,6 +84,10 @@ type IssueInput struct {
 	OrganizationID uuid.UUID
 	Remember       bool
 	Meta           Meta
+	// NotAfter, when set, caps the session's absolute lifetime at an external
+	// limit (e.g. the exp of the legacy JWT it was upgraded from). A NotAfter
+	// already in the past is refused with ErrExpired.
+	NotAfter time.Time
 }
 
 // Issued is the result of Issue / Rotate. Token is the NEW refresh token.
@@ -165,26 +173,42 @@ func (s *Service) Issue(ctx context.Context, in IssueInput, pol Policy) (*Issued
 	}
 	now := s.now()
 	sliding, abs := pol.window(in.Remember)
+	absAt := now.Add(abs)
+	if !in.NotAfter.IsZero() {
+		if !in.NotAfter.After(now) {
+			return nil, ErrExpired
+		}
+		if in.NotAfter.Before(absAt) {
+			absAt = in.NotAfter
+		}
+	}
+	idleAt := now.Add(sliding)
+	if idleAt.After(absAt) {
+		idleAt = absAt
+	}
 	row := Session{
 		ID: uuid.New(), UserID: in.UserID, OrganizationID: in.OrganizationID, Remember: in.Remember,
 		CurrentHash: hashSecret(secret), UserAgent: clip(in.Meta.UserAgent, 300), IP: clip(in.Meta.IP, 64),
 		Label: clip(in.Meta.Label, 120), CreatedAt: now, LastUsedAt: now,
-		IdleExpiresAt: now.Add(sliding), AbsoluteAt: now.Add(abs),
+		IdleExpiresAt: idleAt, AbsoluteAt: absAt,
 	}
-	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
-		return nil, err
-	}
-	if err := s.enforceDeviceLimit(ctx, in.UserID, row.ID, pol.MaxDevices); err != nil {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		return s.enforceDeviceLimit(ctx, tx, in.UserID, row.ID, pol.MaxDevices)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &Issued{Session: row, Token: formatToken(row.ID, secret), CookieTTL: sliding}, nil
 }
 
 // enforceDeviceLimit revokes the least recently used active sessions beyond max.
-func (s *Service) enforceDeviceLimit(ctx context.Context, userID, keep uuid.UUID, max int) error {
+func (s *Service) enforceDeviceLimit(ctx context.Context, db *gorm.DB, userID, keep uuid.UUID, max int) error {
 	var rows []Session
 	now := s.now()
-	if err := s.db.WithContext(ctx).
+	if err := db.WithContext(ctx).
 		Where("user_id = ? AND revoked_at IS NULL AND idle_expires_at > ? AND absolute_at > ?", userID, now, now).
 		Order("last_used_at DESC").Find(&rows).Error; err != nil {
 		return err
@@ -193,7 +217,7 @@ func (s *Service) enforceDeviceLimit(ctx context.Context, userID, keep uuid.UUID
 		if i < max || r.ID == keep {
 			continue
 		}
-		if err := s.revoke(ctx, r.ID, ReasonDeviceLimit); err != nil {
+		if err := s.revokeWith(ctx, db, r.ID, ReasonDeviceLimit); err != nil {
 			return err
 		}
 	}
@@ -201,77 +225,103 @@ func (s *Service) enforceDeviceLimit(ctx context.Context, userID, keep uuid.UUID
 }
 
 func (s *Service) revoke(ctx context.Context, id uuid.UUID, reason string) error {
-	return s.db.WithContext(ctx).Model(&Session{}).
+	return s.revokeWith(ctx, s.db, id, reason)
+}
+
+func (s *Service) revokeWith(ctx context.Context, db *gorm.DB, id uuid.UUID, reason string) error {
+	return db.WithContext(ctx).Model(&Session{}).
 		Where("id = ? AND revoked_at IS NULL", id).
 		Updates(map[string]any{"revoked_at": s.now(), "revoked_reason": reason}).Error
 }
 
 // Rotate validates a refresh token and swaps it for a new one, sliding the
-// idle expiry (never past the absolute cap). Replaying an already-rotated
-// token outside the grace window revokes the session.
+// idle expiry (never past the absolute cap).
+//
+// A token that was already rotated is accepted ONCE MORE-per-retry inside the
+// grace window (ReuseGrace, measured from the first rotation): the client most
+// likely lost the response of the rotation (network drop, closed lid) and still
+// holds the previous token. It gets a fresh secret and the session is kept.
+// Outside the grace window the same replay is treated as theft and the session
+// is revoked (ErrReused). The secret is always verified before any state
+// answer (revoked, expired) so a guessed id learns nothing.
 func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy) (*Issued, error) {
 	id, secret, err := parseToken(raw)
 	if err != nil {
 		return nil, err
 	}
 	pol = pol.Normalize()
-	var row Session
-	if err := s.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrInvalid
-		}
-		return nil, err
-	}
-	if row.RevokedAt != nil {
-		return nil, ErrRevoked
-	}
 	h := hashSecret(secret)
-	now := s.now()
-	switch {
-	case subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1:
-	case row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1:
-		if row.RotatedAt != nil && now.Sub(*row.RotatedAt) <= pol.ReuseGrace {
-			return nil, ErrConcurrent
-		}
-		if err := s.revoke(ctx, id, ReasonReuse); err != nil {
+	for attempt := 0; attempt < 3; attempt++ {
+		var row Session
+		if err := s.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrInvalid
+			}
 			return nil, err
 		}
-		return nil, ErrReused
-	default:
-		return nil, ErrInvalid
-	}
-	if !row.Active(now) {
-		_ = s.revoke(ctx, id, ReasonExpired)
-		return nil, ErrExpired
-	}
-	next, err := newSecret()
-	if err != nil {
-		return nil, err
-	}
-	sliding, _ := pol.window(row.Remember)
-	idle := now.Add(sliding)
-	if idle.After(row.AbsoluteAt) {
-		idle = row.AbsoluteAt
-	}
-	// Compare-and-swap: only one of two concurrent rotations wins.
-	res := s.db.WithContext(ctx).Model(&Session{}).
-		Where("id = ? AND current_hash = ? AND revoked_at IS NULL", id, row.CurrentHash).
-		Updates(map[string]any{
-			"current_hash": hashSecret(next), "previous_hash": row.CurrentHash, "rotated_at": now,
-			"rotations": row.Rotations + 1, "last_used_at": now, "idle_expires_at": idle,
+		isCurrent := subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1
+		isPrevious := (row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) ||
+			(row.GraceHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.GraceHash)) == 1)
+		if !isCurrent && !isPrevious {
+			return nil, ErrInvalid
+		}
+		if row.RevokedAt != nil {
+			return nil, ErrRevoked
+		}
+		now := s.now()
+		inGrace := isPrevious && row.RotatedAt != nil && now.Sub(*row.RotatedAt) <= pol.ReuseGrace
+		if isPrevious && !inGrace {
+			if err := s.revoke(ctx, id, ReasonReuse); err != nil {
+				return nil, err
+			}
+			return nil, ErrReused
+		}
+		if !row.Active(now) {
+			_ = s.revoke(ctx, id, ReasonExpired)
+			return nil, ErrExpired
+		}
+		next, err := newSecret()
+		if err != nil {
+			return nil, err
+		}
+		sliding, _ := pol.window(row.Remember)
+		idle := now.Add(sliding)
+		if idle.After(row.AbsoluteAt) {
+			idle = row.AbsoluteAt
+		}
+		upd := map[string]any{
+			"current_hash": hashSecret(next), "last_used_at": now, "idle_expires_at": idle,
 			"user_agent": clip(firstNonEmpty(meta.UserAgent, row.UserAgent), 300),
 			"ip":         clip(firstNonEmpty(meta.IP, row.IP), 64),
-		})
-	if res.Error != nil {
-		return nil, res.Error
+		}
+		if isCurrent {
+			upd["previous_hash"], upd["rotated_at"], upd["rotations"], upd["grace_hash"] = row.CurrentHash, now, row.Rotations+1, ""
+		} else {
+			upd["grace_hash"] = row.CurrentHash
+		}
+		// Grace retry: previous_hash and rotated_at stay, so the window is
+		// bounded from the FIRST rotation and the lost token keeps working
+		// until it ends.
+		// Compare-and-swap on the hash we read: of two concurrent rotations
+		// exactly one wins; the loser re-reads and is served as a grace retry.
+		res := s.db.WithContext(ctx).Model(&Session{}).
+			Where("id = ? AND current_hash = ? AND revoked_at IS NULL", id, row.CurrentHash).
+			Updates(upd)
+		if res.Error != nil {
+			return nil, res.Error
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		row.CurrentHash = hashSecret(next)
+		if isCurrent {
+			row.PreviousHash, row.RotatedAt = h, &now
+			row.Rotations++
+		}
+		row.LastUsedAt, row.IdleExpiresAt = now, idle
+		return &Issued{Session: row, Token: formatToken(id, next), CookieTTL: sliding}, nil
 	}
-	if res.RowsAffected == 0 {
-		return nil, ErrConcurrent
-	}
-	row.CurrentHash, row.PreviousHash, row.RotatedAt = hashSecret(next), row.CurrentHash, &now
-	row.Rotations++
-	row.LastUsedAt, row.IdleExpiresAt = now, idle
-	return &Issued{Session: row, Token: formatToken(id, next), CookieTTL: sliding}, nil
+	return nil, ErrConcurrent
 }
 
 // IsActive reports whether a session id (the `sid` claim) is still valid.
@@ -329,8 +379,21 @@ func (s *Service) RevokeAll(ctx context.Context, userID, except uuid.UUID, reaso
 // RevokeByToken ends the session of a raw refresh token (logout). Unknown or
 // malformed tokens are a no-op.
 func (s *Service) RevokeByToken(ctx context.Context, raw, reason string) error {
-	id, _, err := parseToken(raw)
+	id, secret, err := parseToken(raw)
 	if err != nil {
+		return nil
+	}
+	// Knowing a session id is not enough: the secret (current or previous)
+	// must match, in constant time, or an attacker could log users out by id.
+	var row Session
+	if err := s.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
+		return nil
+	}
+	h := hashSecret(secret)
+	okCur := subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1
+	okPrev := (row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) ||
+		(row.GraceHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.GraceHash)) == 1)
+	if !okCur && !okPrev {
 		return nil
 	}
 	return s.revoke(ctx, id, reason)
