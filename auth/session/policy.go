@@ -6,6 +6,9 @@ import "time"
 const (
 	MaxRememberTTL  = 90 * 24 * time.Hour
 	MaxAccessTTL    = time.Hour
+	// MinAccessTTL keeps the refresh cadence sane (a tiny TTL would hammer the
+	// refresh endpoint and break clients with clock skew).
+	MinAccessTTL = 2 * time.Minute
 	MaxIdleTTL      = 7 * 24 * time.Hour
 	MaxDevicesLimit = 50
 	// MaxRememberAbsoluteTTL is the hard lifetime of a remember-me session no
@@ -60,6 +63,9 @@ func (p Policy) Normalize() Policy {
 		p.ReuseGrace = d.ReuseGrace
 	}
 	p.AccessTTL = minDur(p.AccessTTL, MaxAccessTTL)
+	if p.AccessTTL < MinAccessTTL {
+		p.AccessTTL = MinAccessTTL
+	}
 	p.IdleTTL = minDur(p.IdleTTL, MaxIdleTTL)
 	p.RememberTTL = minDur(p.RememberTTL, MaxRememberTTL)
 	if p.MaxDevices > MaxDevicesLimit {

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -22,6 +23,8 @@ var (
 	ErrRevoked    = errors.New("session: revoked")
 	ErrReused     = errors.New("session: refresh token reuse detected, session revoked")
 	ErrConcurrent = errors.New("session: refresh already in flight, retry")
+	// ErrNoKey: the Service has no signing key (WithKey); rotation is refused.
+	ErrNoKey = errors.New("session: no refresh signing key configured")
 )
 
 // Revocation reasons.
@@ -46,10 +49,10 @@ type Session struct {
 	Remember       bool       `gorm:"not null;default:false" json:"remember"`
 	CurrentHash    string     `gorm:"size:64;not null" json:"-"`
 	PreviousHash   string     `gorm:"size:64" json:"-"`
-	// GraceHash is the secret a grace retry replaced: it keeps working until
-	// the grace window ends, so two tabs racing a lost response never strand
-	// one of them. Cleared on every regular rotation.
-	GraceHash string `gorm:"size:64" json:"-"`
+	// UsedHashes is the bounded history (last 32, comma separated) of secrets
+	// already rotated away: replaying any of them outside the grace window
+	// revokes the session, so an attacker cannot erase the trail by rotating twice.
+	UsedHashes string `gorm:"type:text" json:"-"`
 	RotatedAt      *time.Time `json:"-"`
 	Rotations      int        `gorm:"not null;default:0" json:"rotations"`
 	UserAgent      string     `gorm:"size:300" json:"user_agent"`
@@ -102,10 +105,25 @@ type Issued struct {
 type Service struct {
 	db  *gorm.DB
 	now func() time.Time
+	key []byte
 }
+
+// MinKeyLen is the minimum length of the refresh signing key.
+const MinKeyLen = 32
 
 // New builds a Service over db. Call AutoMigrate once at boot.
 func New(db *gorm.DB) *Service { return &Service{db: db, now: time.Now} }
+
+// WithKey sets the server key that derives the deterministic successor secret
+// (HMAC-SHA256). It must be at least MinKeyLen bytes, secret and STABLE across
+// restarts and replicas (hosts derive it from their JWT secret with a domain
+// separator). Without it Rotate refuses (ErrNoKey). Changing it never logs
+// anyone out: only an in-flight retry at that exact moment falls back to a
+// random secret.
+func (s *Service) WithKey(key []byte) *Service {
+	s.key = append([]byte(nil), key...)
+	return s
+}
 
 // AutoMigrate creates the (additive) sessions table.
 func (s *Service) AutoMigrate() error { return s.db.AutoMigrate(&Session{}) }
@@ -193,6 +211,12 @@ func (s *Service) Issue(ctx context.Context, in IssueInput, pol Policy) (*Issued
 		IdleExpiresAt: idleAt, AbsoluteAt: absAt,
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialize concurrent sign-ins of one user so the device cap holds.
+		if tx.Dialector.Name() == "postgres" {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "mc_sessions:"+in.UserID.String()).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -234,17 +258,61 @@ func (s *Service) revokeWith(ctx context.Context, db *gorm.DB, id uuid.UUID, rea
 		Updates(map[string]any{"revoked_at": s.now(), "revoked_reason": reason}).Error
 }
 
-// Rotate validates a refresh token and swaps it for a new one, sliding the
+// maxUsedHashes bounds the per-session history of secrets that were already
+// rotated away. A replay of ANY of them outside the grace window is theft.
+const maxUsedHashes = 32
+
+func histContains(hist, h string) bool {
+	found := false
+	for _, e := range strings.Split(hist, ",") {
+		if e != "" && subtle.ConstantTimeCompare([]byte(e), []byte(h)) == 1 {
+			found = true // no early exit: constant work per entry
+		}
+	}
+	return found
+}
+
+func histAppend(hist, add string) string {
+	parts := []string{}
+	for _, e := range strings.Split(hist, ",") {
+		if e != "" {
+			parts = append(parts, e)
+		}
+	}
+	parts = append(parts, add)
+	if len(parts) > maxUsedHashes {
+		parts = parts[len(parts)-maxUsedHashes:]
+	}
+	return strings.Join(parts, ",")
+}
+
+// successor is the DETERMINISTIC next secret of a presented secret:
+// HMAC(key, id || hash(presented)). The same token always rotates to the same
+// successor, so a retry (lost response, late timeout, two tabs without locks)
+// converges every client on ONE valid secret instead of forking the chain.
+func (s *Service) successor(id uuid.UUID, presentedHash string) string {
+	m := hmac.New(sha256.New, s.key)
+	m.Write([]byte("metacore/session/succ/v1"))
+	m.Write(id[:])
+	m.Write([]byte(presentedHash))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// Rotate validates a refresh token and swaps it for its successor, sliding the
 // idle expiry (never past the absolute cap).
 //
-// A token that was already rotated is accepted ONCE MORE-per-retry inside the
-// grace window (ReuseGrace, measured from the first rotation): the client most
-// likely lost the response of the rotation (network drop, closed lid) and still
-// holds the previous token. It gets a fresh secret and the session is kept.
-// Outside the grace window the same replay is treated as theft and the session
-// is revoked (ErrReused). The secret is always verified before any state
-// answer (revoked, expired) so a guessed id learns nothing.
+//   - The current secret rotates to a deterministic successor (see successor).
+//   - The immediately previous secret inside the grace window (ReuseGrace, from
+//     the rotation) is a retry: it gets the SAME successor, nothing forks.
+//   - Any already-used secret outside that window, or any older one at all, is a
+//     replay of a stolen token: the session is revoked (ErrReused).
+//
+// The secret is always verified before any state answer (revoked, expired) so
+// a guessed id learns nothing.
 func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy) (*Issued, error) {
+	if len(s.key) < MinKeyLen {
+		return nil, ErrNoKey
+	}
 	id, secret, err := parseToken(raw)
 	if err != nil {
 		return nil, err
@@ -260,9 +328,9 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 			return nil, err
 		}
 		isCurrent := subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1
-		isPrevious := (row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) ||
-			(row.GraceHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.GraceHash)) == 1)
-		if !isCurrent && !isPrevious {
+		isPrevious := row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1
+		isUsed := histContains(row.UsedHashes, h)
+		if !isCurrent && !isPrevious && !isUsed {
 			return nil, ErrInvalid
 		}
 		if row.RevokedAt != nil {
@@ -270,7 +338,7 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 		}
 		now := s.now()
 		inGrace := isPrevious && row.RotatedAt != nil && now.Sub(*row.RotatedAt) <= pol.ReuseGrace
-		if isPrevious && !inGrace {
+		if !isCurrent && !inGrace {
 			if err := s.revoke(ctx, id, ReasonReuse); err != nil {
 				return nil, err
 			}
@@ -280,30 +348,38 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 			_ = s.revoke(ctx, id, ReasonExpired)
 			return nil, ErrExpired
 		}
-		next, err := newSecret()
-		if err != nil {
-			return nil, err
-		}
 		sliding, _ := pol.window(row.Remember)
 		idle := now.Add(sliding)
 		if idle.After(row.AbsoluteAt) {
 			idle = row.AbsoluteAt
 		}
+		succ := s.successor(id, h)
+		succHash := hashSecret(succ)
 		upd := map[string]any{
-			"current_hash": hashSecret(next), "last_used_at": now, "idle_expires_at": idle,
+			"last_used_at": now, "idle_expires_at": idle,
 			"user_agent": clip(firstNonEmpty(meta.UserAgent, row.UserAgent), 300),
 			"ip":         clip(firstNonEmpty(meta.IP, row.IP), 64),
 		}
-		if isCurrent {
-			upd["previous_hash"], upd["rotated_at"], upd["rotations"], upd["grace_hash"] = row.CurrentHash, now, row.Rotations+1, ""
-		} else {
-			upd["grace_hash"] = row.CurrentHash
+		switch {
+		case isCurrent:
+			upd["current_hash"], upd["previous_hash"], upd["rotated_at"] = succHash, row.CurrentHash, now
+			upd["rotations"], upd["used_hashes"] = row.Rotations+1, histAppend(row.UsedHashes, row.CurrentHash)
+		case subtle.ConstantTimeCompare([]byte(succHash), []byte(row.CurrentHash)) == 1:
+			// Idempotent retry: the successor IS the current secret; hand it back.
+		default:
+			// The signing key changed between the rotation and the retry: the
+			// successor cannot be reproduced. Issue a random secret (previous and
+			// the window stay) rather than strand the client.
+			rnd, err := newSecret()
+			if err != nil {
+				return nil, err
+			}
+			succ, succHash = rnd, hashSecret(rnd)
+			upd["current_hash"], upd["used_hashes"] = succHash, histAppend(row.UsedHashes, row.CurrentHash)
 		}
-		// Grace retry: previous_hash and rotated_at stay, so the window is
-		// bounded from the FIRST rotation and the lost token keeps working
-		// until it ends.
 		// Compare-and-swap on the hash we read: of two concurrent rotations
-		// exactly one wins; the loser re-reads and is served as a grace retry.
+		// exactly one writes; the loser re-reads, finds its token is now the
+		// previous one inside the grace window and gets the same successor.
 		res := s.db.WithContext(ctx).Model(&Session{}).
 			Where("id = ? AND current_hash = ? AND revoked_at IS NULL", id, row.CurrentHash).
 			Updates(upd)
@@ -313,13 +389,11 @@ func (s *Service) Rotate(ctx context.Context, raw string, meta Meta, pol Policy)
 		if res.RowsAffected == 0 {
 			continue
 		}
-		row.CurrentHash = hashSecret(next)
+		row.CurrentHash, row.LastUsedAt, row.IdleExpiresAt = succHash, now, idle
 		if isCurrent {
-			row.PreviousHash, row.RotatedAt = h, &now
-			row.Rotations++
+			row.PreviousHash, row.RotatedAt, row.Rotations = h, &now, row.Rotations+1
 		}
-		row.LastUsedAt, row.IdleExpiresAt = now, idle
-		return &Issued{Session: row, Token: formatToken(id, next), CookieTTL: sliding}, nil
+		return &Issued{Session: row, Token: formatToken(id, succ), CookieTTL: sliding}, nil
 	}
 	return nil, ErrConcurrent
 }
@@ -391,8 +465,7 @@ func (s *Service) RevokeByToken(ctx context.Context, raw, reason string) error {
 	}
 	h := hashSecret(secret)
 	okCur := subtle.ConstantTimeCompare([]byte(h), []byte(row.CurrentHash)) == 1
-	okPrev := (row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) ||
-		(row.GraceHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.GraceHash)) == 1)
+	okPrev := (row.PreviousHash != "" && subtle.ConstantTimeCompare([]byte(h), []byte(row.PreviousHash)) == 1) || histContains(row.UsedHashes, h)
 	if !okCur && !okPrev {
 		return nil
 	}
