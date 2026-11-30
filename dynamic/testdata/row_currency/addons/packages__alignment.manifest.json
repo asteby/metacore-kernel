@@ -1,0 +1,123 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "alignment"
+ },
+ "models": [
+  {
+   "key": "AlignmentService",
+   "table": "alignment_services",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "technician_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "serviced_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "AlignmentMeasurement",
+   "table": "alignment_measurements",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "alignment_service_id",
+     "type": "uuid"
+    },
+    {
+     "name": "position",
+     "type": "text"
+    },
+    {
+     "name": "caster_before",
+     "type": "numeric"
+    },
+    {
+     "name": "camber_before",
+     "type": "numeric"
+    },
+    {
+     "name": "toe_before",
+     "type": "numeric"
+    },
+    {
+     "name": "caster_after",
+     "type": "numeric"
+    },
+    {
+     "name": "camber_after",
+     "type": "numeric"
+    },
+    {
+     "name": "toe_after",
+     "type": "numeric"
+    },
+    {
+     "name": "within_spec",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

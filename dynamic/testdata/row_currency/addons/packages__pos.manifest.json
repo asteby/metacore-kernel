@@ -1,0 +1,1078 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "pos"
+ },
+ "models": [
+  {
+   "key": "POSPaymentMethod",
+   "table": "pos_payment_methods",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "icon",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "hotkey",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "accepted_currencies",
+     "type": "jsonb"
+    },
+    {
+     "name": "settlement_channel",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "is_cash",
+     "type": "boolean"
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "requires_invoice",
+     "type": "boolean"
+    },
+    {
+     "name": "auto_invoice",
+     "type": "boolean"
+    },
+    {
+     "name": "requires_reference",
+     "type": "boolean"
+    },
+    {
+     "name": "reference_min_digits",
+     "type": "integer"
+    },
+    {
+     "name": "fiscal_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSPaymentSubMethod",
+   "table": "pos_payment_sub_methods",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "payment_method_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "hotkey",
+     "type": "text"
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSSession",
+   "table": "pos_sessions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "user_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_register_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "opening_balance",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "closing_balance",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "expected_balance",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total_sales",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total_transactions",
+     "type": "integer",
+     "display": "number",
+     "display_config": {
+      "decimals": 0
+     }
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "opened_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "closed_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "method_breakdown",
+     "type": "jsonb"
+    },
+    {
+     "name": "opening_by_currency",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "closing_by_currency",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "expected_by_currency",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "sales_by_currency",
+     "type": "jsonb",
+     "display": "tags"
+    },
+    {
+     "name": "cash_cut_ticket",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSSalePayment",
+   "table": "pos_sale_payments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "cash_session_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "payment_method_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "payment_sub_method_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "payment_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "provider_ref",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "rate_applied",
+     "type": "numeric"
+    },
+    {
+     "name": "amount_tendered",
+     "type": "numeric",
+     "display": "currency",
+     "display_config": {
+      "currency_field": "currency_code"
+     }
+    },
+    {
+     "name": "change_amount",
+     "type": "numeric",
+     "display": "currency",
+     "display_config": {
+      "currency_field": "change_currency_code"
+     }
+    },
+    {
+     "name": "change_currency_code",
+     "type": "text"
+    },
+    {
+     "name": "change_rate_applied",
+     "type": "numeric"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSPaymentHold",
+   "table": "pos_payment_holds",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "holder",
+     "type": "text"
+    },
+    {
+     "name": "owner_token",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "released_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "request_id",
+     "type": "text"
+    },
+    {
+     "name": "amount_declared",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "amount_collected",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "rounding_adjustment",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CashRegister",
+   "table": "cash_registers",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSOrgCurrency",
+   "table": "pos_org_currencies",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSFavoriteProduct",
+   "table": "pos_favorite_products",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "position",
+     "type": "integer"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSLocalExchangeRate",
+   "table": "pos_local_exchange_rates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "rate",
+     "type": "numeric"
+    },
+    {
+     "name": "date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSSessionCurrencyLine",
+   "table": "pos_session_currency_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "phase",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "rate_applied",
+     "type": "numeric"
+    },
+    {
+     "name": "amount_base",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "expected",
+     "type": "numeric"
+    },
+    {
+     "name": "difference",
+     "type": "numeric"
+    },
+    {
+     "name": "leave_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSPaymentReversal",
+   "table": "pos_payment_reversals",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "tender_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_session_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "payment_method_id",
+     "type": "uuid",
+     "display_config": {
+      "label_description": "none"
+     }
+    },
+    {
+     "name": "payment_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric(18,4)",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "request_id",
+     "type": "text"
+    },
+    {
+     "name": "cancelled_by",
+     "type": "uuid"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "order_seq",
+     "type": "integer"
+    },
+    {
+     "name": "cash_movement_ids",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSCashCutAudit",
+   "table": "pos_cash_cut_audits",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "previous_ticket",
+     "type": "text"
+    },
+    {
+     "name": "new_ticket",
+     "type": "text"
+    },
+    {
+     "name": "regenerated_by",
+     "type": "uuid"
+    },
+    {
+     "name": "regenerated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CashMovement",
+   "table": "pos_cash_movements",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "direction",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "amount",
+     "type": "numeric(18,4)",
+     "display": "currency",
+     "display_config": {
+      "currency_field": "currency_code"
+     }
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "source_kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid",
+     "display": "reference",
+     "display_config": {
+      "kind_field": "source_kind",
+      "kind_map": {
+       "pos_sale_payment": "pos.POSSalePayment",
+       "pos_sale_change": "pos.POSSalePayment",
+       "pos_payment_cancel": "pos.POSSalePayment",
+       "refund_claim": "customers.RefundClaim",
+       "layaway_payment": "customers.SalesLayawayPayment"
+      }
+     }
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid",
+     "display": "creator"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "TreasuryMovement",
+   "table": "pos_treasury_movements",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "location_kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cash_register_id",
+     "type": "uuid"
+    },
+    {
+     "name": "direction",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "amount_base",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "source_kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "POSCommandLog",
+   "table": "pos_command_log",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "client_request_id",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "device_id",
+     "type": "text"
+    },
+    {
+     "name": "local_seq",
+     "type": "bigint"
+    },
+    {
+     "name": "provisional_number",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "final_number",
+     "type": "text"
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "result",
+     "type": "jsonb"
+    },
+    {
+     "name": "payload",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,582 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "waybill_cartaporte"
+ },
+ "models": [
+  {
+   "key": "WaybillDocument",
+   "table": "waybill_documents",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "idccp",
+     "type": "text"
+    },
+    {
+     "name": "version",
+     "type": "text"
+    },
+    {
+     "name": "tipo",
+     "type": "text"
+    },
+    {
+     "name": "transporte_internacional",
+     "type": "boolean"
+    },
+    {
+     "name": "entrada_salida_mercancia",
+     "type": "text"
+    },
+    {
+     "name": "pais_origen",
+     "type": "text"
+    },
+    {
+     "name": "pais_destino",
+     "type": "text"
+    },
+    {
+     "name": "via_entrada_salida",
+     "type": "text"
+    },
+    {
+     "name": "total_distancia_rec_km",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "serie",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_uuid",
+     "type": "text"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "xml_url",
+     "type": "text"
+    },
+    {
+     "name": "pdf_url",
+     "type": "text"
+    },
+    {
+     "name": "provider_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "error_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "stamped_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancel_motivo",
+     "type": "text"
+    },
+    {
+     "name": "cancel_folio_sustituto",
+     "type": "text"
+    },
+    {
+     "name": "cancellation_requested_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancel_attempted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancellation_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillUbicacion",
+   "table": "waybill_ubicaciones",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "waybill_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tipo",
+     "type": "text"
+    },
+    {
+     "name": "id_ubicacion",
+     "type": "text"
+    },
+    {
+     "name": "rfc_remitente_destinatario",
+     "type": "text"
+    },
+    {
+     "name": "nombre_remitente_destinatario",
+     "type": "text"
+    },
+    {
+     "name": "num_reg_id_trib",
+     "type": "text"
+    },
+    {
+     "name": "residencia_fiscal",
+     "type": "text"
+    },
+    {
+     "name": "codigo_postal",
+     "type": "text"
+    },
+    {
+     "name": "municipio",
+     "type": "text"
+    },
+    {
+     "name": "estado",
+     "type": "text"
+    },
+    {
+     "name": "pais",
+     "type": "text"
+    },
+    {
+     "name": "fecha_hora_salida_llegada",
+     "type": "timestamptz"
+    },
+    {
+     "name": "distancia_recorrida_km",
+     "type": "numeric"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillAutotransporte",
+   "table": "waybill_autotransportes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "waybill_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "perm_sct",
+     "type": "text"
+    },
+    {
+     "name": "num_permiso_sct",
+     "type": "text"
+    },
+    {
+     "name": "config_vehicular",
+     "type": "text"
+    },
+    {
+     "name": "placa_vm",
+     "type": "text"
+    },
+    {
+     "name": "anio_modelo_vm",
+     "type": "integer"
+    },
+    {
+     "name": "aseguradora_resp_civil",
+     "type": "text"
+    },
+    {
+     "name": "poliza_resp_civil",
+     "type": "text"
+    },
+    {
+     "name": "aseguradora_med_ambiente",
+     "type": "text"
+    },
+    {
+     "name": "poliza_med_ambiente",
+     "type": "text"
+    },
+    {
+     "name": "aseguradora_carga",
+     "type": "text"
+    },
+    {
+     "name": "poliza_carga",
+     "type": "text"
+    },
+    {
+     "name": "prima_seguro",
+     "type": "numeric"
+    },
+    {
+     "name": "peso_bruto_vehicular_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillRemolque",
+   "table": "waybill_remolques",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "autotransporte_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sub_tipo_rem",
+     "type": "text"
+    },
+    {
+     "name": "placa",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillFigura",
+   "table": "waybill_figuras",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "waybill_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tipo_figura",
+     "type": "text"
+    },
+    {
+     "name": "rfc_figura",
+     "type": "text"
+    },
+    {
+     "name": "nombre_figura",
+     "type": "text"
+    },
+    {
+     "name": "num_licencia",
+     "type": "text"
+    },
+    {
+     "name": "num_reg_id_trib_figura",
+     "type": "text"
+    },
+    {
+     "name": "residencia_fiscal_figura",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillMercancia",
+   "table": "waybill_mercancias",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "waybill_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "bienes_transp",
+     "type": "text"
+    },
+    {
+     "name": "descripcion",
+     "type": "text"
+    },
+    {
+     "name": "cantidad",
+     "type": "numeric"
+    },
+    {
+     "name": "clave_unidad",
+     "type": "text"
+    },
+    {
+     "name": "peso_en_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "valor_mercancia",
+     "type": "numeric"
+    },
+    {
+     "name": "moneda",
+     "type": "text"
+    },
+    {
+     "name": "fraccion_arancelaria",
+     "type": "text"
+    },
+    {
+     "name": "uuid_comercio_ext",
+     "type": "text"
+    },
+    {
+     "name": "pedimento",
+     "type": "text"
+    },
+    {
+     "name": "material_peligroso",
+     "type": "boolean"
+    },
+    {
+     "name": "cve_material_peligroso",
+     "type": "text"
+    },
+    {
+     "name": "embalaje",
+     "type": "text"
+    },
+    {
+     "name": "desc_embalaje",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WaybillExternalCfdi",
+   "table": "waybill_external_cfdis",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "uid",
+     "type": "text"
+    },
+    {
+     "name": "uuid",
+     "type": "text"
+    },
+    {
+     "name": "serie",
+     "type": "text"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    },
+    {
+     "name": "receiver_rfc",
+     "type": "text"
+    },
+    {
+     "name": "receiver_name",
+     "type": "text"
+    },
+    {
+     "name": "total",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "rejection_reason",
+     "type": "text"
+    },
+    {
+     "name": "stamped_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "link_state",
+     "type": "text"
+    },
+    {
+     "name": "waybill_document_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "raw",
+     "type": "jsonb"
+    },
+    {
+     "name": "synced_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

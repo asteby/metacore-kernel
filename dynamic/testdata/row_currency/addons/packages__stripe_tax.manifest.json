@@ -1,0 +1,133 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "stripe_tax"
+ },
+ "models": [
+  {
+   "key": "StripeTaxCalculation",
+   "table": "stripe_tax_calculations",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cache_key",
+     "type": "text"
+    },
+    {
+     "name": "calculation_id",
+     "type": "text"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "total_tax",
+     "type": "text"
+    },
+    {
+     "name": "payload",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StripeTaxTransaction",
+   "table": "stripe_tax_transactions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "mode",
+     "type": "text"
+    },
+    {
+     "name": "stripe_transaction_id",
+     "type": "text"
+    },
+    {
+     "name": "original_transaction_id",
+     "type": "text"
+    },
+    {
+     "name": "calculation_id",
+     "type": "text"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "text"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

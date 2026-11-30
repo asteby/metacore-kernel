@@ -85,3 +85,49 @@ func TestRowCurrencyRules_WarnOnlyInValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveRowCurrency_OptOut(t *testing.T) {
+	off, on := false, true
+	m := Model{Columns: []Column{col("total", "numeric"), col("currency", "text")}}
+	if got := ResolveRowCurrency(m); got != "currency" {
+		t.Fatalf("baseline: %q", got)
+	}
+	m.RowCurrency = &off
+	if got := ResolveRowCurrency(m); got != "" {
+		t.Fatalf("row_currency:false must resolve to none, got %q", got)
+	}
+	m.CurrencyField = "currency"
+	if got := ResolveRowCurrency(m); got != "" {
+		t.Fatalf("row_currency:false beats a declared currency_field, got %q", got)
+	}
+	m.RowCurrency = &on
+	if got := ResolveRowCurrency(m); got != "currency" {
+		t.Fatalf("row_currency:true resolves as usual, got %q", got)
+	}
+}
+
+func TestRowCurrencyWarnings_DecisionsSilenceThem(t *testing.T) {
+	off := false
+	money := col("total", "numeric")
+	cases := map[string]Model{
+		"opted out":                {Key: "A", RowCurrency: &off, Columns: []Column{money}},
+		"declared (even invalid)":  {Key: "A", CurrencyField: "nope", Columns: []Column{money}},
+		"column names its own src": {Key: "A", Columns: []Column{{Name: "total", Type: "numeric", DisplayConfig: map[string]interface{}{"currency_field": "@scope"}}}},
+		"column fixed currency":    {Key: "A", Columns: []Column{{Name: "total", Type: "numeric", DisplayConfig: map[string]interface{}{"currency": "EUR"}}}},
+	}
+	for name, m := range cases {
+		if got := rowCurrencyWarnings(0, m); len(got) != 0 {
+			t.Errorf("%s: unexpected warnings %v", name, got)
+		}
+	}
+	// A currency-looking column that is not text says WHY (not "declare currency_field").
+	got := rowCurrencyWarnings(0, Model{Key: "A", Columns: []Column{money, col("currency_id", "uuid")}})
+	if len(got) != 1 || !strings.Contains(got[0], "not text") {
+		t.Fatalf("non-text currency-like column: %v", got)
+	}
+	// The no-currency advice names the way out.
+	got = rowCurrencyWarnings(0, Model{Key: "A", Columns: []Column{money}})
+	if len(got) != 1 || !strings.Contains(got[0], "row_currency") || !strings.Contains(got[0], "@scope") {
+		t.Fatalf("money_without_currency advice must name the opt-out: %v", got)
+	}
+}

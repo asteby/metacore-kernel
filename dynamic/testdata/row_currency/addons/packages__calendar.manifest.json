@@ -1,0 +1,115 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "calendar"
+ },
+ "models": [
+  {
+   "key": "Event",
+   "table": "events",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "start_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "end_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "all_day",
+     "type": "boolean"
+    },
+    {
+     "name": "location",
+     "type": "text"
+    },
+    {
+     "name": "recurrence_rule",
+     "type": "text"
+    },
+    {
+     "name": "related_entity_type",
+     "type": "text"
+    },
+    {
+     "name": "related_entity_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "EventAttendee",
+   "table": "event_attendees",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "event_id",
+     "type": "uuid"
+    },
+    {
+     "name": "contact_id",
+     "type": "uuid"
+    },
+    {
+     "name": "email",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

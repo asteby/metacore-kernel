@@ -1,0 +1,158 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "visor_core"
+ },
+ "models": [
+  {
+   "key": "VisorProject",
+   "table": "projects",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "VisorTimeLog",
+   "table": "time_logs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "project_id",
+     "type": "uuid"
+    },
+    {
+     "name": "user_id",
+     "type": "uuid"
+    },
+    {
+     "name": "device_id",
+     "type": "uuid"
+    },
+    {
+     "name": "started_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "ended_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "duration_ms",
+     "type": "bigint"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "VisorCapture",
+   "table": "captures",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "project_id",
+     "type": "uuid"
+    },
+    {
+     "name": "user_id",
+     "type": "uuid"
+    },
+    {
+     "name": "device_id",
+     "type": "uuid"
+    },
+    {
+     "name": "taken_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "thumb_data_url",
+     "type": "text"
+    },
+    {
+     "name": "image_url",
+     "type": "text"
+    },
+    {
+     "name": "local_path",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

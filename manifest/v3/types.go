@@ -1037,6 +1037,16 @@ type Model struct {
 	// otherwise the model has no per-row currency. An explicit currency_field
 	// or fixed currency on a column always wins over this model default.
 	CurrencyField string `json:"currency_field,omitempty"`
+
+	// RowCurrency, when set to false, opts the whole model OUT of the per-row
+	// currency: its money columns are served with currency_field "@scope" (the
+	// currency of the scope, never a row column) and no currency column is
+	// inferred. Use it when the amounts are in the base/scope currency even
+	// though the model has a currency-looking column (e.g. costs kept in the base
+	// currency next to the document's own currency). Omitted or true = resolve as
+	// usual (see ResolveRowCurrency). A column opts out alone with
+	// display_config.currency_field: "@scope".
+	RowCurrency *bool `json:"row_currency,omitempty"`
 }
 
 // Stage is one lifecycle stage of a model's StageField column. The kernel

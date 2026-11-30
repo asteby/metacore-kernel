@@ -1,0 +1,409 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "hr"
+ },
+ "models": [
+  {
+   "key": "Employee",
+   "table": "employees",
+   "scope": "merchant",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "first_name",
+     "type": "text"
+    },
+    {
+     "name": "last_name",
+     "type": "text"
+    },
+    {
+     "name": "email",
+     "type": "text"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "hire_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "termination_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "role_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "emergency_contact_name",
+     "type": "text"
+    },
+    {
+     "name": "emergency_contact_phone",
+     "type": "text"
+    },
+    {
+     "name": "tax_id",
+     "type": "text"
+    },
+    {
+     "name": "bank_account",
+     "type": "text"
+    },
+    {
+     "name": "bank_clabe",
+     "type": "text"
+    },
+    {
+     "name": "monthly_salary_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "HRRole",
+   "table": "hr_roles",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "default_hourly_rate_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "commission_pct",
+     "type": "numeric"
+    }
+   ]
+  },
+  {
+   "key": "Shift",
+   "table": "shifts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "start_time",
+     "type": "timestamptz"
+    },
+    {
+     "name": "end_time",
+     "type": "timestamptz"
+    },
+    {
+     "name": "clock_in_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "clock_out_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "AttendanceEvent",
+   "table": "attendance_events",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "event_type",
+     "type": "text"
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "location_id",
+     "type": "text"
+    },
+    {
+     "name": "method",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "Commission",
+   "table": "commissions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_type",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "base_amount_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "commission_pct",
+     "type": "numeric"
+    },
+    {
+     "name": "commission_amount_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "earned_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "paid_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "payment_method",
+     "type": "text"
+    },
+    {
+     "name": "paid_amount_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "approval_notes",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "EmploymentContract",
+   "table": "hr_employment_contracts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "start_date",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "type": "date"
+    },
+    {
+     "name": "contract_type",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "salary_cents",
+     "type": "integer"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "work_schedule",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "LeaveRequest",
+   "table": "hr_leave_requests",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "leave_type",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "start_date",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "type": "date"
+    },
+    {
+     "name": "days",
+     "type": "numeric"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

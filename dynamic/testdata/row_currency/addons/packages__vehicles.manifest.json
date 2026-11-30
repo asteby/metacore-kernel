@@ -1,0 +1,241 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "vehicles"
+ },
+ "models": [
+  {
+   "key": "Vehicle",
+   "table": "vehicles",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "plate",
+     "type": "text"
+    },
+    {
+     "name": "make",
+     "type": "text"
+    },
+    {
+     "name": "model",
+     "type": "text"
+    },
+    {
+     "name": "year",
+     "type": "integer"
+    },
+    {
+     "name": "color",
+     "type": "text"
+    },
+    {
+     "name": "vin",
+     "type": "text"
+    },
+    {
+     "name": "kilometers",
+     "type": "integer"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "VehicleService",
+   "table": "vehicle_services",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "service_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "kilometers_at_service",
+     "type": "integer"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "vehicle_label",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_number",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sales_order_number",
+     "type": "text"
+    },
+    {
+     "name": "invoice_number",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "VehicleServiceTire",
+   "table": "vehicle_service_tires",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_service_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "position",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "dot_code",
+     "type": "text"
+    },
+    {
+     "name": "tin",
+     "type": "text"
+    },
+    {
+     "name": "installed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "VehicleAttachment",
+   "table": "vehicle_attachments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "file_url",
+     "type": "text"
+    },
+    {
+     "name": "content_type",
+     "type": "text"
+    },
+    {
+     "name": "size_bytes",
+     "type": "integer"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

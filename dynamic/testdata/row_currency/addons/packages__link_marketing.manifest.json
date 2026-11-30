@@ -1,0 +1,536 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "link_marketing"
+ },
+ "models": [
+  {
+   "key": "BrandKit",
+   "table": "marketing_brand_kits",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "tagline",
+     "type": "text"
+    },
+    {
+     "name": "website",
+     "type": "text"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "primary_color",
+     "type": "text"
+    },
+    {
+     "name": "bg_color",
+     "type": "text"
+    },
+    {
+     "name": "text_color",
+     "type": "text"
+    },
+    {
+     "name": "subtext_color",
+     "type": "text"
+    },
+    {
+     "name": "logo_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "logo_light_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "logo_dark_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "style",
+     "type": "text"
+    },
+    {
+     "name": "palette",
+     "type": "jsonb"
+    },
+    {
+     "name": "tone",
+     "type": "text"
+    },
+    {
+     "name": "visual_rules",
+     "type": "text"
+    },
+    {
+     "name": "analysis_notes",
+     "type": "text"
+    },
+    {
+     "name": "icp_negocio",
+     "type": "text"
+    },
+    {
+     "name": "icp_rol",
+     "type": "text"
+    },
+    {
+     "name": "icp_audiencia",
+     "type": "text"
+    },
+    {
+     "name": "icp_dolor",
+     "type": "text"
+    },
+    {
+     "name": "icp_consecuencia",
+     "type": "text"
+    },
+    {
+     "name": "icp_beneficio",
+     "type": "text"
+    },
+    {
+     "name": "icp_prueba",
+     "type": "text"
+    },
+    {
+     "name": "icp_objecion",
+     "type": "text"
+    },
+    {
+     "name": "icp_cta",
+     "type": "text"
+    },
+    {
+     "name": "icp_hashtags",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Campaign",
+   "table": "marketing_campaigns",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "objective",
+     "type": "text"
+    },
+    {
+     "name": "brief",
+     "type": "text"
+    },
+    {
+     "name": "brand_kit_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "submitted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "approved_by",
+     "type": "uuid"
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "rejection_reason",
+     "type": "text"
+    },
+    {
+     "name": "published_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ProductReference",
+   "table": "marketing_product_references",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "asset_url",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "authorized",
+     "type": "boolean"
+    },
+    {
+     "name": "authorized_by",
+     "type": "uuid"
+    },
+    {
+     "name": "authorized_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Creative",
+   "table": "marketing_creatives",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "campaign_id",
+     "type": "uuid"
+    },
+    {
+     "name": "brand_kit_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_reference_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "format",
+     "type": "text"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "subtitle",
+     "type": "text"
+    },
+    {
+     "name": "cta_url",
+     "type": "text"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "caption",
+     "type": "text"
+    },
+    {
+     "name": "bg_prompt",
+     "type": "text"
+    },
+    {
+     "name": "background_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "composed_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "motion_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "render_error",
+     "type": "text"
+    },
+    {
+     "name": "current_version",
+     "type": "integer"
+    },
+    {
+     "name": "latest_generation_job_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "moderation_status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "moderated_by",
+     "type": "uuid"
+    },
+    {
+     "name": "moderated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "moderation_notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CreativeVersion",
+   "table": "marketing_creative_versions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "creative_id",
+     "type": "uuid"
+    },
+    {
+     "name": "version",
+     "type": "integer"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "generation_job_id",
+     "type": "uuid"
+    },
+    {
+     "name": "asset_url",
+     "type": "text"
+    },
+    {
+     "name": "prompt_snapshot",
+     "type": "text"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "GenerationJob",
+   "table": "marketing_generation_jobs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "campaign_id",
+     "type": "uuid"
+    },
+    {
+     "name": "brand_kit_id",
+     "type": "uuid"
+    },
+    {
+     "name": "creative_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_reference_id",
+     "type": "uuid"
+    },
+    {
+     "name": "provider_key",
+     "type": "text"
+    },
+    {
+     "name": "prompt",
+     "type": "text"
+    },
+    {
+     "name": "format",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "cost_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "cost_currency",
+     "type": "text"
+    },
+    {
+     "name": "provider_reference",
+     "type": "text"
+    },
+    {
+     "name": "result_asset_url",
+     "type": "text"
+    },
+    {
+     "name": "output_asset_id",
+     "type": "text"
+    },
+    {
+     "name": "error_code",
+     "type": "text"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "requested_by",
+     "type": "uuid"
+    },
+    {
+     "name": "completed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,56 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "search_basic"
+ },
+ "models": [
+  {
+   "key": "SearchSynonym",
+   "table": "search_basic_synonyms",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "locale",
+     "type": "text"
+    },
+    {
+     "name": "term",
+     "type": "text"
+    },
+    {
+     "name": "synonyms",
+     "type": "text"
+    },
+    {
+     "name": "two_way",
+     "type": "boolean"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

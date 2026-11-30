@@ -98,6 +98,89 @@ func isNumericColumnType(t string) bool {
 	return false
 }
 
+// RowCurrencyScope is the value of a money column's currency_field (and of the
+// style_config key the kernel serves) that says "this amount is in the currency
+// of the scope, not of a row column": the explicit opt-out of the per-row
+// currency. Authors write it as display_config.currency_field: "@scope" on a
+// column, or as Model.row_currency: false for the whole model.
+const RowCurrencyScope = "@scope"
+
+// IsCurrencyHolderType reports whether a storage type can hold an ISO currency
+// code: text, string, varchar, varchar(n). The one definition shared by the
+// resolver and the runtime.
+func IsCurrencyHolderType(t string) bool {
+	t = strings.ToLower(strings.TrimSpace(t))
+	return t == "text" || t == "string" || t == "varchar" || strings.HasPrefix(t, "varchar(")
+}
+
+// RowCurrencyColumn is the minimal, representation-neutral view of a column the
+// resolver needs, so the v3 manifest and the runtime's ModelDefinition resolve
+// through the SAME code (ResolveRowCurrencyColumns).
+type RowCurrencyColumn struct {
+	Name string
+	Type string
+	// Display is the column's cell renderer (v3 display / legacy CellStyle).
+	Display string
+}
+
+// ResolveRowCurrencyColumns is THE resolver of "the column holding the
+// currency of each row": declared (Model.currency_field) > a text column
+// displayed as CurrencyCodeCellStyle > the first text column named like one of
+// RowCurrencyConventions > "". optOut (Model.row_currency: false) resolves to
+// "". A declared field that is not a declared text column resolves to "" and
+// does NOT fall back to the convention (the validator reports it).
+func ResolveRowCurrencyColumns(declared string, optOut bool, cols []RowCurrencyColumn) string {
+	if optOut {
+		return ""
+	}
+	text := func(name string) string {
+		for _, c := range cols {
+			if strings.EqualFold(c.Name, name) && IsCurrencyHolderType(c.Type) {
+				return c.Name
+			}
+		}
+		return ""
+	}
+	if f := strings.TrimSpace(declared); f != "" {
+		return text(f)
+	}
+	for _, c := range cols {
+		if strings.EqualFold(strings.TrimSpace(c.Display), CurrencyCodeCellStyle) && IsCurrencyHolderType(c.Type) {
+			return c.Name
+		}
+	}
+	for _, conv := range rowCurrencyConventions {
+		if n := text(conv); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+// ResolveRowCurrency is ResolveRowCurrencyColumns over a v3 model.
+func ResolveRowCurrency(mod Model) string {
+	cols := make([]RowCurrencyColumn, len(mod.Columns))
+	for i, c := range mod.Columns {
+		cols[i] = RowCurrencyColumn{Name: c.Name, Type: c.Type, Display: c.Display}
+	}
+	return ResolveRowCurrencyColumns(mod.CurrencyField, mod.RowCurrencyOptOut(), cols)
+}
+
+// RowCurrencyOptOut reports Model.row_currency: false.
+func (m Model) RowCurrencyOptOut() bool { return m.RowCurrency != nil && !*m.RowCurrency }
+
+// columnOptsOutOfRowCurrency: the column serves its own source (a currency_field,
+// including "@scope") or a fixed currency, so the model-level resolution does
+// not apply to it.
+func columnOptsOutOfRowCurrency(c Column) bool {
+	for _, k := range []string{"currency_field", "currency"} {
+		if v, ok := c.DisplayConfig[k].(string); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // isMoneyColumn mirrors dynamic.IsMoneyColumn for a v3 column: an explicit
 // display of currency|money, or (no display) a money-looking name, over a
 // numeric type.
@@ -114,37 +197,6 @@ func isMoneyColumn(c Column) bool {
 	return false
 }
 
-// ResolveRowCurrency returns the column of mod that holds each row's currency,
-// or "". It is the v3 twin of dynamic.ModelCurrencyField (which delegates its
-// vocabulary here): declared Model.currency_field, else a text column displayed
-// as CurrencyCodeCellStyle, else the first text column named like a convention.
-// A declared field that is not a declared text column resolves to "" (the
-// validator reports it as an error).
-func ResolveRowCurrency(mod Model) string {
-	text := func(name string) string {
-		for _, c := range mod.Columns {
-			if strings.EqualFold(c.Name, name) && isTextColumnType(c.Type) {
-				return c.Name
-			}
-		}
-		return ""
-	}
-	if f := strings.TrimSpace(mod.CurrencyField); f != "" {
-		return text(f)
-	}
-	for _, c := range mod.Columns {
-		if strings.EqualFold(strings.TrimSpace(c.Display), CurrencyCodeCellStyle) && isTextColumnType(c.Type) {
-			return c.Name
-		}
-	}
-	for _, conv := range rowCurrencyConventions {
-		if n := text(conv); n != "" {
-			return n
-		}
-	}
-	return ""
-}
-
 // currencyLikeName reports a broader "this column is probably a currency"
 // name than the conventions: contains currency / moneda / divisa.
 func currencyLikeName(name string) bool {
@@ -154,11 +206,16 @@ func currencyLikeName(name string) bool {
 
 // rowCurrencyWarnings returns the warning-only findings about how a model's
 // money columns resolve their currency. Never an error: the rules are advice
-// for authors in the compatibility window.
+// for authors in the compatibility window. Silent when the author already made
+// a decision: a declared currency_field (validated as an error elsewhere),
+// row_currency: false, or a column that names its own source.
 func rowCurrencyWarnings(mi int, mod Model) []string {
+	if strings.TrimSpace(mod.CurrencyField) != "" || mod.RowCurrencyOptOut() {
+		return nil
+	}
 	var money []string
 	for _, c := range mod.Columns {
-		if isMoneyColumn(c) {
+		if isMoneyColumn(c) && !columnOptsOutOfRowCurrency(c) {
 			money = append(money, c.Name)
 		}
 	}
@@ -167,14 +224,19 @@ func rowCurrencyWarnings(mi int, mod Model) []string {
 	}
 	where := fmt.Sprintf("models[%d] (%s)", mi, mod.Key)
 	for _, c := range mod.Columns {
-		if currencyLikeName(c.Name) && c.Name != mod.CurrencyField {
-			return []string{fmt.Sprintf("[%s] %s: money columns (%s) but column %q looks like their currency and is not resolvable; declare \"currency_field\": %q (it must be a text column) so each row shows its own currency instead of the organization's",
-				RuleCurrencyFieldUnresolved, where, strings.Join(money, ", "), c.Name, c.Name)}
+		if !currencyLikeName(c.Name) {
+			continue
 		}
+		if IsCurrencyHolderType(c.Type) {
+			return []string{fmt.Sprintf("[%s] %s: money columns (%s) and a text column %q that looks like their currency, but its name is not one of the conventions (%s): declare \"currency_field\": %q so each row shows its own currency instead of the organization's",
+				RuleCurrencyFieldUnresolved, where, strings.Join(money, ", "), c.Name, strings.Join(rowCurrencyConventions, ", "), c.Name)}
+		}
+		return []string{fmt.Sprintf("[%s] %s: money columns (%s) and a column %q that looks like their currency but is %q, not text, so it cannot hold a currency code and the amounts have no row currency",
+			RuleCurrencyFieldUnresolved, where, strings.Join(money, ", "), c.Name, c.Type)}
 	}
 	switch mod.Scope.Effective() {
 	case ScopeTenant, ScopeMerchant:
-		return []string{fmt.Sprintf("[%s] %s: money columns (%s) and NO currency column: in an organization with branches in several currencies these amounts have no currency of their own and a client can only show the ambient one. Add a text currency column and declare \"currency_field\", or keep the model to a single-currency branch",
+		return []string{fmt.Sprintf("[%s] %s: money columns (%s) and NO currency column: in an organization with branches in several currencies a client can only show these amounts in the ambient (scope) currency. Add a text currency column (currency_code, currency or moneda, or declare \"currency_field\"); if the amounts really are in the base/scope currency, say so with \"row_currency\": false on the model or display_config.currency_field: \"@scope\" on the column",
 			RuleMoneyWithoutCurrency, where, strings.Join(money, ", "))}
 	}
 	return nil

@@ -1,0 +1,408 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "shipping_flat"
+ },
+ "models": [
+  {
+   "key": "ShippingSettings",
+   "table": "shipping_flat_settings",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "countries",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "taxes_included",
+     "type": "boolean"
+    },
+    {
+     "name": "subtotal_basis",
+     "type": "text"
+    },
+    {
+     "name": "fallback_enabled",
+     "type": "boolean"
+    },
+    {
+     "name": "fallback_on_carrier_failure",
+     "type": "boolean"
+    },
+    {
+     "name": "fallback_name",
+     "type": "text"
+    },
+    {
+     "name": "fallback_price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "fallback_free_over",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "fallback_eta_days_min",
+     "type": "integer"
+    },
+    {
+     "name": "fallback_eta_days_max",
+     "type": "integer"
+    },
+    {
+     "name": "origin_lat",
+     "type": "numeric"
+    },
+    {
+     "name": "origin_lng",
+     "type": "numeric"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingZone",
+   "table": "shipping_flat_zones",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "priority",
+     "type": "integer"
+    },
+    {
+     "name": "countries",
+     "type": "text"
+    },
+    {
+     "name": "states",
+     "type": "text"
+    },
+    {
+     "name": "postal_prefixes",
+     "type": "text"
+    },
+    {
+     "name": "postal_exclude",
+     "type": "text"
+    },
+    {
+     "name": "radius_km",
+     "type": "numeric"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingRate",
+   "table": "shipping_flat_rates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "zone_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "service_code",
+     "type": "text"
+    },
+    {
+     "name": "method",
+     "type": "text"
+    },
+    {
+     "name": "price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "free_over",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "list_cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "free_reason",
+     "type": "text"
+    },
+    {
+     "name": "min_subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "max_subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "min_weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "max_weight_kg",
+     "type": "numeric"
+    },
+    {
+     "name": "eta_days_min",
+     "type": "integer"
+    },
+    {
+     "name": "eta_days_max",
+     "type": "integer"
+    },
+    {
+     "name": "delivery_type",
+     "type": "text"
+    },
+    {
+     "name": "taxes_included",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingRateTier",
+   "table": "shipping_flat_tiers",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "rate_id",
+     "type": "uuid"
+    },
+    {
+     "name": "from_value",
+     "type": "numeric"
+    },
+    {
+     "name": "to_value",
+     "type": "numeric"
+    },
+    {
+     "name": "price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ShippingPickupPoint",
+   "table": "shipping_flat_pickup_points",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "service_name",
+     "type": "text"
+    },
+    {
+     "name": "warehouse_id",
+     "type": "uuid"
+    },
+    {
+     "name": "countries",
+     "type": "text"
+    },
+    {
+     "name": "price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "free_over",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "min_subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "prep_days_min",
+     "type": "integer"
+    },
+    {
+     "name": "prep_days_max",
+     "type": "integer"
+    },
+    {
+     "name": "taxes_included",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

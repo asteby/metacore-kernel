@@ -36,3 +36,20 @@ no deben tener la suya.
 `dynamic/row_currency_scale_test.go` recorre manifests reales (fixtures y, con `METACORE_ADDONS_DIR`, el repo de
 addons): toda columna de dinero resuelve su moneda o su modelo esta en
 `dynamic/testdata/row_currency/exceptions.json` con un motivo. No hay conversion de monedas en ningun punto.
+
+## Excluir una columna o un modelo
+
+Cuando los importes estan en la moneda base/del alcance aunque el modelo tenga una columna que parece de moneda
+(p. ej. costes en moneda base junto a la moneda del documento):
+
+- `models[].row_currency: false`: el modelo entero no usa moneda por fila.
+- `display_config.currency_field: "@scope"` en una columna: solo esa columna.
+
+El kernel sirve `styleConfig.currency_field: "@scope"` (`dynamic.RowCurrencyScope`): el cliente NO mira la fila
+(tampoco la convencion `currency`/`currency_code`/`moneda`) y usa la moneda del alcance. El pie de totales no
+agrupa esas columnas por moneda y el validador no avisa de ellas.
+
+## Precision
+
+Una columna de dinero `numeric(p,s)` con `s > 2` se sirve con `styleConfig.decimals = s` (salvo que declare
+sus propios `decimals`), para que costes de 4 decimales no se redondeen a centavos.

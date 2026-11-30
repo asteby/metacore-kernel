@@ -837,6 +837,7 @@ func mapModels(in []v3.Model) []ModelDefinition {
 		def.TitleField = m.TitleField
 		def.SubtitleField = m.SubtitleField
 		def.CurrencyField = m.CurrencyField
+		def.RowCurrency = m.RowCurrency
 		out = append(out, def)
 	}
 	return out

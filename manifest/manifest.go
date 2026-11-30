@@ -1496,6 +1496,9 @@ type ModelDefinition struct {
 	// CurrencyField carries v3 Model.currency_field: the text column holding
 	// the ISO currency of each row's money values. See dynamic.ModelCurrencyField.
 	CurrencyField string `json:"currency_field,omitempty"`
+	// RowCurrency carries v3 Model.row_currency (false = the model opts out of
+	// the per-row currency). See v3.ResolveRowCurrency.
+	RowCurrency *bool `json:"row_currency,omitempty"`
 	// OptionMetrics are the option_metrics[] of this addon that AGGREGATE this
 	// model (Metric.Model == ModelKey), copied here so a host persisting only
 	// model definitions keeps them. The same entries are in

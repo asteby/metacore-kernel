@@ -1,0 +1,282 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "payments_manual"
+ },
+ "models": [
+  {
+   "key": "ManualMethod",
+   "table": "payments_manual_methods",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "instructions",
+     "type": "text"
+    },
+    {
+     "name": "bank_name",
+     "type": "text"
+    },
+    {
+     "name": "beneficiary",
+     "type": "text"
+    },
+    {
+     "name": "account_type",
+     "type": "text"
+    },
+    {
+     "name": "account_number",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "min_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "max_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "expiration_hours",
+     "type": "integer"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ManualPayment",
+   "table": "payments_manual_payments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "payment_reference",
+     "type": "text"
+    },
+    {
+     "name": "provider_ref",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "method_kind",
+     "type": "text"
+    },
+    {
+     "name": "method_title",
+     "type": "text"
+    },
+    {
+     "name": "bank_name",
+     "type": "text"
+    },
+    {
+     "name": "beneficiary",
+     "type": "text"
+    },
+    {
+     "name": "account_type",
+     "type": "text"
+    },
+    {
+     "name": "account_number",
+     "type": "text"
+    },
+    {
+     "name": "instructions_text",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "paid_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "bank_reference",
+     "type": "text"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "amount_refunded",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "buyer_email",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "checkout_id",
+     "type": "text"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ManualRefund",
+   "table": "payments_manual_refunds",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "refund_id",
+     "type": "text"
+    },
+    {
+     "name": "provider_ref",
+     "type": "text"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "completed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

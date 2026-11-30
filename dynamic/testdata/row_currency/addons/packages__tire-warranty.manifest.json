@@ -1,0 +1,92 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "tire_warranty"
+ },
+ "models": [
+  {
+   "key": "TireWarranty",
+   "table": "tire_warranties",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tire_product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sale_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_date",
+     "type": "date"
+    },
+    {
+     "name": "warranty_months",
+     "type": "integer"
+    },
+    {
+     "name": "warranty_km_limit",
+     "type": "integer"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "claim_status",
+     "type": "text"
+    },
+    {
+     "name": "claim_reason",
+     "type": "text"
+    },
+    {
+     "name": "claim_date",
+     "type": "date"
+    },
+    {
+     "name": "resolution",
+     "type": "text"
+    },
+    {
+     "name": "claim_notes",
+     "type": "text"
+    },
+    {
+     "name": "claimed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "resolved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

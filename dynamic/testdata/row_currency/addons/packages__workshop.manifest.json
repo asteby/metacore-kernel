@@ -1,0 +1,504 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "workshop"
+ },
+ "models": [
+  {
+   "key": "WorkOrder",
+   "table": "work_orders",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid",
+     "display_config": {
+      "label_field": "plate",
+      "name_field": "plate",
+      "card": true
+     }
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid",
+     "display_config": {
+      "card": true
+     }
+    },
+    {
+     "name": "order_number",
+     "type": "text",
+     "display_config": {
+      "card_title": true
+     }
+    },
+    {
+     "name": "sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "opened_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "promised_at",
+     "type": "timestamptz",
+     "display_config": {
+      "card": true,
+      "overdue": true,
+      "overdue_unless": {
+       "status": [
+        "completed",
+        "cancelled"
+       ]
+      }
+     }
+    },
+    {
+     "name": "closed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "stage",
+     "type": "text"
+    },
+    {
+     "name": "assigned_mechanic_id",
+     "type": "uuid",
+     "display_config": {
+      "card": true
+     }
+    },
+    {
+     "name": "service_bay_id",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "odometer_km",
+     "type": "numeric"
+    },
+    {
+     "name": "intake_photo_url",
+     "type": "text"
+    },
+    {
+     "name": "total_amount_cents",
+     "type": "bigint",
+     "display": "code"
+    },
+    {
+     "name": "total_amount",
+     "type": "numeric",
+     "display": "currency",
+     "display_config": {
+      "card": true,
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "hours_assigned",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "hours_completed",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "hours_pending",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum",
+      "card": true
+     }
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WorkOrderItem",
+   "table": "work_order_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "service_type",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_price_cents",
+     "type": "bigint",
+     "display": "code"
+    },
+    {
+     "name": "total_cents",
+     "type": "bigint",
+     "display": "code"
+    },
+    {
+     "name": "subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "line_status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "technician_id",
+     "type": "uuid"
+    },
+    {
+     "name": "promised_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "estimated_hours",
+     "type": "numeric"
+    },
+    {
+     "name": "hours_completed",
+     "type": "numeric"
+    },
+    {
+     "name": "hours_pending",
+     "type": "numeric"
+    },
+    {
+     "name": "started_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "finished_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WorkOrderChecklist",
+   "table": "work_order_checklists",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "item_name",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "photo_url",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "WorkOrderChecklistTemplate",
+   "table": "work_order_checklist_templates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "item_name",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "required",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WorkOrderStageLog",
+   "table": "work_order_stage_logs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "stage",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "technician_id",
+     "type": "uuid"
+    },
+    {
+     "name": "entered_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "left_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "duration_minutes",
+     "type": "numeric",
+     "display_config": {
+      "aggregate": "sum"
+     }
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "WorkOrderSignature",
+   "table": "work_order_signatures",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "work_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "signed_by",
+     "type": "text"
+    },
+    {
+     "name": "signed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "signature_data",
+     "type": "text"
+    }
+   ]
+  },
+  {
+   "key": "ServiceBay",
+   "table": "service_bays",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "LaborItem",
+   "table": "labor_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "service_type",
+     "type": "text"
+    },
+    {
+     "name": "default_price_cents",
+     "type": "bigint"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

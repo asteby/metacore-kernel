@@ -1,0 +1,135 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "payroll"
+ },
+ "models": [
+  {
+   "key": "PayrollRun",
+   "table": "payroll_runs",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "period_start",
+     "type": "date"
+    },
+    {
+     "name": "period_end",
+     "type": "date"
+    },
+    {
+     "name": "pay_date",
+     "type": "date"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "payment_method",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "total_gross",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total_deductions",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total_net",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PayrollLine",
+   "table": "payroll_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "payroll_run_id",
+     "type": "uuid"
+    },
+    {
+     "name": "employee_id",
+     "type": "uuid"
+    },
+    {
+     "name": "gross_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "deductions_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "net_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

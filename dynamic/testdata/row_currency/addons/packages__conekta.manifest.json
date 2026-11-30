@@ -1,0 +1,57 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "conekta"
+ },
+ "models": [
+  {
+   "key": "ConektaRefundKey",
+   "table": "conekta_refund_keys",
+   "scope": "shared",
+   "currency_field": "currency",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "order_id",
+     "type": "text"
+    },
+    {
+     "name": "refund_id",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "bigint"
+    },
+    {
+     "name": "currency",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,92 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "billing_sat"
+ },
+ "models": [
+  {
+   "key": "FiscalDocument",
+   "table": "fiscal_documents",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "provider_key",
+     "type": "text"
+    },
+    {
+     "name": "document_type",
+     "type": "text"
+    },
+    {
+     "name": "source_model",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "external_id",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_uuid",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "xml_url",
+     "type": "text"
+    },
+    {
+     "name": "pdf_url",
+     "type": "text"
+    },
+    {
+     "name": "provider_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "error_message",
+     "type": "text"
+    },
+    {
+     "name": "stamped_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancelled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_by_id",
+     "type": "uuid"
+    }
+   ]
+  }
+ ]
+}

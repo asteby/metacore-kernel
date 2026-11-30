@@ -1,0 +1,198 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "erp_bridge"
+ },
+ "models": [
+  {
+   "key": "ERPDelivery",
+   "table": "erp_deliveries",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "channel_order_id",
+     "type": "text"
+    },
+    {
+     "name": "external_order_id",
+     "type": "text"
+    },
+    {
+     "name": "channel",
+     "type": "text"
+    },
+    {
+     "name": "sales_order_id",
+     "type": "text"
+    },
+    {
+     "name": "adapter",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "next_attempt_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "last_attempt_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "last_http_status",
+     "type": "integer"
+    },
+    {
+     "name": "error_code",
+     "type": "text"
+    },
+    {
+     "name": "last_error",
+     "type": "text"
+    },
+    {
+     "name": "erp_order_id",
+     "type": "text"
+    },
+    {
+     "name": "cancel_requested_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ERPDeliveryPayload",
+   "table": "erp_delivery_payloads",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "payload",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ERPBannerSync",
+   "table": "erp_banner_syncs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account",
+     "type": "text"
+    },
+    {
+     "name": "page_handle",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "last_version",
+     "type": "text"
+    },
+    {
+     "name": "planned_version",
+     "type": "text"
+    },
+    {
+     "name": "planned_count",
+     "type": "integer"
+    },
+    {
+     "name": "last_error",
+     "type": "text"
+    },
+    {
+     "name": "last_checked_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "last_applied_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

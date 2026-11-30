@@ -1,0 +1,254 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "clip"
+ },
+ "models": [
+  {
+   "key": "ClipPayment",
+   "table": "clip_payments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "sale_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "terminal_device_id",
+     "type": "uuid"
+    },
+    {
+     "name": "authorization_code",
+     "type": "text"
+    },
+    {
+     "name": "card_brand",
+     "type": "text"
+    },
+    {
+     "name": "last4",
+     "type": "text"
+    },
+    {
+     "name": "failure_reason",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ClipCheckout",
+   "table": "clip_checkouts",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "sale_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "payment_request_id",
+     "type": "text"
+    },
+    {
+     "name": "payment_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "qr_image_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "receipt_no",
+     "type": "text"
+    },
+    {
+     "name": "payment_type",
+     "type": "text"
+    },
+    {
+     "name": "payer_email",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "checkout_id",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "text"
+    },
+    {
+     "name": "amount_refunded",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "sandbox",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ClipCheckoutRefund",
+   "table": "clip_checkout_refunds",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "payment_request_id",
+     "type": "text"
+    },
+    {
+     "name": "clip_refund_id",
+     "type": "text"
+    },
+    {
+     "name": "receipt_no",
+     "type": "text"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "instructions",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

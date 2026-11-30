@@ -1,0 +1,209 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "mail"
+ },
+ "models": [
+  {
+   "key": "Mailbox",
+   "table": "mailboxes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "provider",
+     "type": "text"
+    },
+    {
+     "name": "address",
+     "type": "text"
+    },
+    {
+     "name": "display_name",
+     "type": "text"
+    },
+    {
+     "name": "sync_status",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Message",
+   "table": "messages",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "mailbox_id",
+     "type": "uuid"
+    },
+    {
+     "name": "thread_id",
+     "type": "text"
+    },
+    {
+     "name": "from_address",
+     "type": "text"
+    },
+    {
+     "name": "to_addresses",
+     "type": "text"
+    },
+    {
+     "name": "subject",
+     "type": "text"
+    },
+    {
+     "name": "body_preview",
+     "type": "text"
+    },
+    {
+     "name": "body_html",
+     "type": "text"
+    },
+    {
+     "name": "received_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "is_read",
+     "type": "boolean"
+    },
+    {
+     "name": "related_entity_type",
+     "type": "text"
+    },
+    {
+     "name": "related_entity_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "MessageAttachment",
+   "table": "message_attachments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "message_id",
+     "type": "uuid"
+    },
+    {
+     "name": "filename",
+     "type": "text"
+    },
+    {
+     "name": "storage_key",
+     "type": "text"
+    },
+    {
+     "name": "mime_type",
+     "type": "text"
+    },
+    {
+     "name": "size",
+     "type": "bigint"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "OutboxMessage",
+   "table": "outbox_messages",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "mailbox_id",
+     "type": "uuid"
+    },
+    {
+     "name": "to_addresses",
+     "type": "text"
+    },
+    {
+     "name": "subject",
+     "type": "text"
+    },
+    {
+     "name": "body_html",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "created_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

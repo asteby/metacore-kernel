@@ -1,0 +1,903 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "accounting_lite"
+ },
+ "models": [
+  {
+   "key": "Account",
+   "table": "accounts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "parent_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "type",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Journal",
+   "table": "journals",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "journal_type",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "FiscalPeriod",
+   "table": "fiscal_periods",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "start_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "end_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "is_closed",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "JournalEntry",
+   "table": "journal_entries",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "journal_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal_period_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "total_debit",
+     "type": "numeric"
+    },
+    {
+     "name": "total_credit",
+     "type": "numeric"
+    },
+    {
+     "name": "memo",
+     "type": "text"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "exchange_rate",
+     "type": "numeric"
+    },
+    {
+     "name": "source_kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid",
+     "display": "reference",
+     "display_config": {
+      "kind_field": "source_kind",
+      "kind_map": {
+       "sales_order": "customers.SalesOrder",
+       "sales_order_cogs": "customers.SalesOrder",
+       "sales_return": "customers.SalesReturn",
+       "sales_return_cogs": "customers.SalesReturn",
+       "wallet_transaction": "customers.WalletTransaction",
+       "payment": "customers.Payment",
+       "cash_movement": "pos.CashMovement",
+       "purchase_receipt": "purchases.GoodsReceipt",
+       "ap_invoice": "purchases.SupplierInvoice",
+       "ap_payment": "purchases.PurchasePayment",
+       "expense": "expenses.Expense",
+       "payroll_run": "payroll.PayrollRun"
+      },
+      "label_field": "number"
+     }
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "JournalEntryLine",
+   "table": "journal_entry_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "journal_entry_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cost_center_id",
+     "type": "uuid"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "debit",
+     "type": "numeric"
+    },
+    {
+     "name": "credit",
+     "type": "numeric"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "exchange_rate",
+     "type": "numeric"
+    },
+    {
+     "name": "debit_base",
+     "type": "numeric"
+    },
+    {
+     "name": "credit_base",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Budget",
+   "table": "budgets",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal_period_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "start_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "end_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "status",
+     "type": "text"
+    },
+    {
+     "name": "version",
+     "type": "integer"
+    },
+    {
+     "name": "total_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "approved_by_id",
+     "type": "uuid"
+    },
+    {
+     "name": "approved_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "BudgetLine",
+   "table": "budget_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "budget_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "department_id",
+     "type": "uuid"
+    },
+    {
+     "name": "cost_center_id",
+     "type": "uuid"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "planned_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "jan",
+     "type": "numeric"
+    },
+    {
+     "name": "feb",
+     "type": "numeric"
+    },
+    {
+     "name": "mar",
+     "type": "numeric"
+    },
+    {
+     "name": "apr",
+     "type": "numeric"
+    },
+    {
+     "name": "may",
+     "type": "numeric"
+    },
+    {
+     "name": "jun",
+     "type": "numeric"
+    },
+    {
+     "name": "jul",
+     "type": "numeric"
+    },
+    {
+     "name": "aug",
+     "type": "numeric"
+    },
+    {
+     "name": "sep",
+     "type": "numeric"
+    },
+    {
+     "name": "oct",
+     "type": "numeric"
+    },
+    {
+     "name": "nov",
+     "type": "numeric"
+    },
+    {
+     "name": "dec",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "BudgetRevision",
+   "table": "budget_revisions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "budget_id",
+     "type": "uuid"
+    },
+    {
+     "name": "budget_line_id",
+     "type": "uuid"
+    },
+    {
+     "name": "revision_number",
+     "type": "integer"
+    },
+    {
+     "name": "previous_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "new_amount",
+     "type": "numeric"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "revised_by_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "TaxGroup",
+   "table": "tax_groups",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "Tax",
+   "table": "taxes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tax_group_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "rate",
+     "type": "numeric"
+    },
+    {
+     "name": "tax_type",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal_data",
+     "type": "jsonb"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "BankAccount",
+   "table": "bank_accounts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "bank_name",
+     "type": "text"
+    },
+    {
+     "name": "account_number",
+     "type": "text"
+    },
+    {
+     "name": "clabe",
+     "type": "text"
+    },
+    {
+     "name": "swift",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "country",
+     "type": "text"
+    },
+    {
+     "name": "bank_code",
+     "type": "text"
+    },
+    {
+     "name": "holder_name",
+     "type": "text"
+    },
+    {
+     "name": "holder_id",
+     "type": "text"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "validation_status",
+     "type": "text"
+    },
+    {
+     "name": "validation_error",
+     "type": "text"
+    },
+    {
+     "name": "account_masked",
+     "type": "text"
+    },
+    {
+     "name": "phone_masked",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CostCenter",
+   "table": "cost_centers",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "parent_id",
+     "type": "uuid"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "ExchangeRate",
+   "table": "exchange_rates",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "rate",
+     "type": "numeric"
+    },
+    {
+     "name": "date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PaymentTerms",
+   "table": "payment_terms",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "due_days",
+     "type": "integer"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PaymentTermLine",
+   "table": "payment_term_lines",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "payment_terms_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sequence",
+     "type": "integer"
+    },
+    {
+     "name": "due_days",
+     "type": "integer"
+    },
+    {
+     "name": "percentage",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

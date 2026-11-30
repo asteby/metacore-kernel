@@ -1,0 +1,667 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "storefront_customers"
+ },
+ "models": [
+  {
+   "key": "StorefrontCustomerAccount",
+   "table": "storefront_customer_accounts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "contact_phone",
+     "type": "text"
+    },
+    {
+     "name": "first_name",
+     "type": "text"
+    },
+    {
+     "name": "last_name",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "customer_type",
+     "type": "text"
+    },
+    {
+     "name": "accepts_marketing",
+     "type": "boolean"
+    },
+    {
+     "name": "locale",
+     "type": "text"
+    },
+    {
+     "name": "preferences",
+     "type": "jsonb"
+    },
+    {
+     "name": "default_address_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fiscal",
+     "type": "jsonb"
+    },
+    {
+     "name": "fiscal_country",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_profiles_migrated",
+     "type": "boolean"
+    },
+    {
+     "name": "last_login_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "password_hash",
+     "type": "text"
+    },
+    {
+     "name": "password_set_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "email_unverified",
+     "type": "boolean"
+    },
+    {
+     "name": "owns_customer",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerSession",
+   "table": "storefront_customer_sessions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "token_hash",
+     "type": "text"
+    },
+    {
+     "name": "login_method",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "absolute_expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_used_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "revoked_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "revoked_reason",
+     "type": "text"
+    },
+    {
+     "name": "reauth_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "user_agent",
+     "type": "text"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerOtp",
+   "table": "storefront_customer_otps",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "identifier_kind",
+     "type": "text"
+    },
+    {
+     "name": "identifier_hash",
+     "type": "text"
+    },
+    {
+     "name": "delivery",
+     "type": "text"
+    },
+    {
+     "name": "code_hash",
+     "type": "text"
+    },
+    {
+     "name": "code_salt",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "max_attempts",
+     "type": "integer"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "consumed_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "purpose",
+     "type": "text"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "password_hash",
+     "type": "text"
+    },
+    {
+     "name": "first_name",
+     "type": "text"
+    },
+    {
+     "name": "last_name",
+     "type": "text"
+    },
+    {
+     "name": "customer_type",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerAuthAttempt",
+   "table": "storefront_customer_auth_attempts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "identifier_hash",
+     "type": "text"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "outcome",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerAddress",
+   "table": "storefront_customer_addresses",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "address",
+     "type": "jsonb"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "zip",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerFiscalProfile",
+   "table": "storefront_customer_fiscal_profiles",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "tax_id",
+     "type": "text"
+    },
+    {
+     "name": "legal_name",
+     "type": "text"
+    },
+    {
+     "name": "tax_regime",
+     "type": "text"
+    },
+    {
+     "name": "postal_code",
+     "type": "text"
+    },
+    {
+     "name": "invoice_use",
+     "type": "text"
+    },
+    {
+     "name": "person_type",
+     "type": "text"
+    },
+    {
+     "name": "document",
+     "type": "jsonb"
+    },
+    {
+     "name": "verification_status",
+     "type": "text"
+    },
+    {
+     "name": "verified_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "last_used_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerSubject",
+   "table": "storefront_customer_subjects",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "nickname",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "fit_key",
+     "type": "text"
+    },
+    {
+     "name": "attributes",
+     "type": "jsonb"
+    },
+    {
+     "name": "private_attributes",
+     "type": "jsonb"
+    },
+    {
+     "name": "is_default",
+     "type": "boolean"
+    },
+    {
+     "name": "last_used_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontWishlistItem",
+   "table": "storefront_wishlist_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerConsent",
+   "table": "storefront_customer_consents",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "granted",
+     "type": "boolean"
+    },
+    {
+     "name": "version",
+     "type": "text"
+    },
+    {
+     "name": "granted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "StorefrontCustomerEmailChange",
+   "table": "storefront_customer_email_changes",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "kind",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "old_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "new_email",
+     "type": "text",
+     "display": "email"
+    },
+    {
+     "name": "outcome",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "customer_synced",
+     "type": "boolean"
+    },
+    {
+     "name": "orders_kept",
+     "type": "integer"
+    },
+    {
+     "name": "session_id",
+     "type": "uuid"
+    },
+    {
+     "name": "ip_hash",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

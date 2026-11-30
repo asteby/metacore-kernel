@@ -1,0 +1,249 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "receivables"
+ },
+ "models": [
+  {
+   "key": "AccountStatement",
+   "table": "account_statements",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "party_type",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "as_of_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "bucket_current",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "bucket_1_30",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "bucket_31_60",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "bucket_61_90",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "bucket_90_plus",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "gross_balance",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "net_adjustment",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "net_balance",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "available_credit",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "public_token",
+     "type": "text"
+    },
+    {
+     "name": "truncated",
+     "type": "boolean"
+    },
+    {
+     "name": "generated_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "AccountStatementLine",
+   "table": "account_statement_lines",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "statement_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_model",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "document_number",
+     "type": "text"
+    },
+    {
+     "name": "document_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "due_date",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "days_overdue",
+     "type": "integer"
+    },
+    {
+     "name": "bucket",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "amount_due",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "CreditApplication",
+   "table": "credit_applications",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "party_type",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "credit_source_model",
+     "type": "text"
+    },
+    {
+     "name": "credit_source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "invoice_model",
+     "type": "text"
+    },
+    {
+     "name": "invoice_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "applied_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "applied_by",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

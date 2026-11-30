@@ -61,7 +61,7 @@ func DeriveTableColumns(def manifest.ModelDefinition) []modelbase.ColumnDef {
 		// follow the declared ones; they are not part of Columns on purpose.
 		cols = append(append([]manifest.ColumnDef(nil), def.Columns...), def.DisplayColumns...)
 	}
-	currencyField := ModelCurrencyField(def)
+	currencyField := ModelRowCurrencySource(def)
 	out := make([]modelbase.ColumnDef, 0, len(cols))
 	for _, c := range cols {
 		col := modelbase.ColumnDef{
@@ -155,6 +155,9 @@ func DeriveTableColumns(def manifest.ModelDefinition) []modelbase.ColumnDef {
 		// AFTER the cell style is resolved (it keys on it) and clones the
 		// StyleConfig, so the manifest's declared map is never mutated.
 		col.StyleConfig = StampRowCurrency(col.StyleConfig, col.CellStyle, c.Type, currencyField)
+		// Money precision: a numeric(p,s) column with s > 2 (unit costs) is
+		// served with decimals = s so a client never rounds it to cents.
+		col.StyleConfig = StampMoneyDecimals(col.StyleConfig, col.CellStyle, c.Type)
 		out = append(out, col)
 	}
 	return out

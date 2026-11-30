@@ -1,0 +1,177 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "customer_display"
+ },
+ "models": [
+  {
+   "key": "DisplayBoard",
+   "table": "display_boards",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "title",
+     "type": "text"
+    },
+    {
+     "name": "promo_message",
+     "type": "text"
+    },
+    {
+     "name": "show_workshop",
+     "type": "boolean"
+    },
+    {
+     "name": "show_warehouse",
+     "type": "boolean"
+    },
+    {
+     "name": "idle_title",
+     "type": "text"
+    },
+    {
+     "name": "idle_message",
+     "type": "text"
+    },
+    {
+     "name": "thanks_message",
+     "type": "text"
+    },
+    {
+     "name": "survey_question",
+     "type": "text"
+    },
+    {
+     "name": "survey_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "show_product_focus",
+     "type": "boolean"
+    },
+    {
+     "name": "public_token",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "DisplayQueueEntry",
+   "table": "display_queue_entries",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "display_board_id",
+     "type": "uuid"
+    },
+    {
+     "name": "source_addon",
+     "type": "text"
+    },
+    {
+     "name": "source_id",
+     "type": "uuid"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "sublabel",
+     "type": "text"
+    },
+    {
+     "name": "status_label",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "DisplayPromo",
+   "table": "display_promos",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "display_board_id",
+     "type": "uuid"
+    },
+    {
+     "name": "text",
+     "type": "text"
+    },
+    {
+     "name": "image_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

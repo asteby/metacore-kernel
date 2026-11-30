@@ -1,0 +1,95 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "fleet_customers"
+ },
+ "models": [
+  {
+   "key": "FleetCustomer",
+   "table": "fleet_customers",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fleet_size",
+     "type": "integer"
+    },
+    {
+     "name": "contact_role",
+     "type": "text"
+    },
+    {
+     "name": "billing_terms_days",
+     "type": "integer"
+    },
+    {
+     "name": "discount_tier",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "FleetVehicle",
+   "table": "fleet_vehicles",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "fleet_customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "assigned_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

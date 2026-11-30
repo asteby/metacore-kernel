@@ -1,0 +1,1 @@
+Models-only snapshot of asteby-hq/addons origin/main@9bdfb4d99 (packages/*, verticals/*). Regenerate: node a script reading each manifest.json and keeping metadata.key + models[].{key,table,scope,currency_field,row_currency,columns[].{name,type,display,display_config}}.

@@ -1,0 +1,311 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "quotes"
+ },
+ "models": [
+  {
+   "key": "Quote",
+   "table": "quotes",
+   "scope": "merchant",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "folio",
+     "type": "text"
+    },
+    {
+     "name": "customer_id",
+     "type": "uuid"
+    },
+    {
+     "name": "branch_id",
+     "type": "uuid"
+    },
+    {
+     "name": "price_type_id",
+     "type": "uuid"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "valid_until",
+     "type": "date",
+     "display": "date"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "discount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "vehicle_id",
+     "type": "uuid"
+    },
+    {
+     "name": "vehicle_label",
+     "type": "text"
+    },
+    {
+     "name": "lead_id",
+     "type": "uuid"
+    },
+    {
+     "name": "opportunity_id",
+     "type": "uuid"
+    },
+    {
+     "name": "conversation_id",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "public_token",
+     "type": "text"
+    },
+    {
+     "name": "converted_sales_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "converted_to",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "converted_layaway_id",
+     "type": "uuid"
+    },
+    {
+     "name": "option_group_id",
+     "type": "uuid"
+    },
+    {
+     "name": "option_tier",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "option_spec",
+     "type": "text"
+    },
+    {
+     "name": "sent_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "decided_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "rejection_reason",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "QuoteItem",
+   "table": "quote_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quote_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "discount_pct",
+     "type": "numeric"
+    },
+    {
+     "name": "tax_rate",
+     "type": "numeric"
+    },
+    {
+     "name": "tax_included",
+     "type": "boolean"
+    },
+    {
+     "name": "discount_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "subtotal",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "line_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "QuotePackage",
+   "table": "quote_packages",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "QuotePackageItem",
+   "table": "quote_package_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "package_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_id",
+     "type": "uuid"
+    },
+    {
+     "name": "quantity",
+     "type": "numeric"
+    },
+    {
+     "name": "per_option",
+     "type": "boolean"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

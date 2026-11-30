@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/asteby/metacore-kernel/manifest"
+	v3 "github.com/asteby/metacore-kernel/manifest/v3"
 	"github.com/asteby/metacore-kernel/modelbase"
 )
 
@@ -226,5 +227,93 @@ func TestInferCellStyle_PrecisionMoney(t *testing.T) {
 	}
 	if got := inferCellStyle("total", "text"); got == "currency" {
 		t.Fatalf("text total must not be money")
+	}
+}
+
+func TestRowCurrency_OptOutIsServedAsScope(t *testing.T) {
+	off := false
+	def := manifest.ModelDefinition{RowCurrency: &off, Columns: []manifest.ColumnDef{
+		{Name: "unit_cost", Type: "numeric"},
+		{Name: "currency", Type: "text"},
+	}}
+	if got := ModelCurrencyField(def); got != "" {
+		t.Fatalf("opted-out model must have no row currency column, got %q", got)
+	}
+	c := colByKey(t, DeriveTableColumns(def), "unit_cost")
+	if got := currencyOf(c); got != RowCurrencyScope {
+		t.Fatalf("opted-out money column must be served currency_field=%q, got %v", RowCurrencyScope, got)
+	}
+	if got := ColumnCurrencyField(def, "unit_cost"); got != "" {
+		t.Fatalf("scope currency has no row column: %q", got)
+	}
+	// Column-level opt-out beside a resolvable model currency.
+	def2 := manifest.ModelDefinition{Columns: []manifest.ColumnDef{
+		{Name: "total", Type: "numeric"},
+		{Name: "unit_cost", Type: "numeric", StyleConfig: map[string]interface{}{"currency_field": RowCurrencyScope}},
+		{Name: "currency", Type: "text"},
+	}}
+	cols := DeriveTableColumns(def2)
+	if got := currencyOf(colByKey(t, cols, "total")); got != "currency" {
+		t.Fatalf("total = %v", got)
+	}
+	if got := currencyOf(colByKey(t, cols, "unit_cost")); got != RowCurrencyScope {
+		t.Fatalf("column opt-out lost: %v", got)
+	}
+	if got := ColumnCurrencyField(def2, "unit_cost"); got != "" {
+		t.Fatalf("column opt-out must not group by currency: %q", got)
+	}
+}
+
+func TestStampMoneyDecimals(t *testing.T) {
+	cases := []struct {
+		typ   string
+		style string
+		have  map[string]interface{}
+		want  any
+	}{
+		{"numeric(18,4)", "currency", nil, 4},
+		{"decimal(12,6)", "currency", nil, 6},
+		{"numeric(18,2)", "currency", nil, nil},
+		{"numeric", "currency", nil, nil},
+		{"numeric(18,4)", "text", nil, nil},
+		{"numeric(18,4)", "currency", map[string]interface{}{"decimals": 3}, 3},
+	}
+	for _, c := range cases {
+		got := StampMoneyDecimals(c.have, c.style, c.typ)[MoneyDecimalsKey]
+		if got != c.want {
+			t.Errorf("%s/%s: decimals = %v, want %v", c.typ, c.style, got, c.want)
+		}
+	}
+	cols := DeriveTableColumns(manifest.ModelDefinition{Columns: []manifest.ColumnDef{{Name: "unit_cost", Type: "numeric(18,4)"}}})
+	if got := colByKey(t, cols, "unit_cost").StyleConfig[MoneyDecimalsKey]; got != 4 {
+		t.Fatalf("derived decimals = %v", got)
+	}
+}
+
+// ONE resolver: the v3 manifest and the runtime definition must agree on every
+// shape, including the ones where they used to differ (string type, display).
+func TestRowCurrency_ResolverParity(t *testing.T) {
+	off := false
+	cols := func(cs ...v3.Column) []v3.Column { return cs }
+	models := []v3.Model{
+		{Columns: cols(v3.Column{Name: "currency", Type: "text"})},
+		{Columns: cols(v3.Column{Name: "moneda", Type: "varchar(3)"})},
+		{Columns: cols(v3.Column{Name: "currency", Type: "string"})},
+		{Columns: cols(v3.Column{Name: "currency", Type: "varchar"})},
+		{Columns: cols(v3.Column{Name: "currency", Type: "integer"})},
+		{Columns: cols(v3.Column{Name: "currency_code", Type: "text"}, v3.Column{Name: "currency", Type: "text"})},
+		{Columns: cols(v3.Column{Name: "x", Type: "text", Display: "currency_code"}, v3.Column{Name: "currency", Type: "text"})},
+		{CurrencyField: "billing", Columns: cols(v3.Column{Name: "billing", Type: "text"}, v3.Column{Name: "currency", Type: "text"})},
+		{CurrencyField: "nope", Columns: cols(v3.Column{Name: "currency", Type: "text"})},
+		{RowCurrency: &off, Columns: cols(v3.Column{Name: "currency", Type: "text"})},
+		{Columns: cols(v3.Column{Name: "total", Type: "numeric"})},
+	}
+	for i, m := range models {
+		m.Key = "M"
+		m.Table = "m"
+		def := manifest.FromV3(&v3.Manifest{Models: []v3.Model{m}}).ModelDefinitions[0]
+		if a, b := v3.ResolveRowCurrency(m), ModelCurrencyField(def); a != b {
+			t.Errorf("case %d: v3 resolves %q, runtime %q", i, a, b)
+		}
 	}
 }

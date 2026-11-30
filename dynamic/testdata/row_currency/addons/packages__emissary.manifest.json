@@ -1,0 +1,402 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "emissary"
+ },
+ "models": [
+  {
+   "key": "EmissaryShipment",
+   "table": "emissary_shipments",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "reference_code",
+     "type": "text"
+    },
+    {
+     "name": "fulfillment_id",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "raw_status",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "tracking_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "warehouse",
+     "type": "text"
+    },
+    {
+     "name": "last_polled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_error",
+     "type": "text"
+    },
+    {
+     "name": "attempt_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "items",
+     "type": "text"
+    },
+    {
+     "name": "cancel_requested_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "cancel_reason",
+     "type": "text"
+    },
+    {
+     "name": "simulated",
+     "type": "boolean"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "EmissaryLabel",
+   "table": "emissary_labels",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "order_ref",
+     "type": "text"
+    },
+    {
+     "name": "reference_code",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "rate_id",
+     "type": "text"
+    },
+    {
+     "name": "shipping_id",
+     "type": "text"
+    },
+    {
+     "name": "label_status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "raw_status",
+     "type": "text"
+    },
+    {
+     "name": "tracking_number",
+     "type": "text"
+    },
+    {
+     "name": "carrier",
+     "type": "text"
+    },
+    {
+     "name": "tracking_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "label_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "label_stored",
+     "type": "boolean"
+    },
+    {
+     "name": "label_content_type",
+     "type": "text"
+    },
+    {
+     "name": "label_format",
+     "type": "text"
+    },
+    {
+     "name": "cost",
+     "type": "numeric"
+    },
+    {
+     "name": "environment",
+     "type": "text"
+    },
+    {
+     "name": "test_mode",
+     "type": "boolean"
+    },
+    {
+     "name": "simulated",
+     "type": "boolean"
+    },
+    {
+     "name": "doubtful",
+     "type": "boolean"
+    },
+    {
+     "name": "shipment_source",
+     "type": "text"
+    },
+    {
+     "name": "candidates",
+     "type": "text"
+    },
+    {
+     "name": "attempt_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_polled_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "last_error",
+     "type": "text"
+    },
+    {
+     "name": "cancel_requested_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "EmissaryLabelFile",
+   "table": "emissary_label_files",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "label_id",
+     "type": "uuid"
+    },
+    {
+     "name": "content_base64",
+     "type": "text"
+    },
+    {
+     "name": "content_type",
+     "type": "text"
+    },
+    {
+     "name": "format",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "EmissarySkuReconciliation",
+   "table": "emissary_sku_reconciliation",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "sku",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "emissary_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "emissary_onhand_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "emissary_reserved_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "ops_committed_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "ops_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "delta_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "matched",
+     "type": "boolean"
+    },
+    {
+     "name": "product_id",
+     "type": "text"
+    },
+    {
+     "name": "synced_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "EmissarySession",
+   "table": "emissary_sessions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "session_key",
+     "type": "text"
+    },
+    {
+     "name": "token",
+     "type": "text"
+    },
+    {
+     "name": "stored_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "expires_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

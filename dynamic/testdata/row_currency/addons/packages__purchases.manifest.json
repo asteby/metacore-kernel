@@ -1,0 +1,795 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "purchases"
+ },
+ "models": [
+  {
+   "key": "Supplier",
+   "table": "suppliers",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "tax_id",
+     "type": "text"
+    },
+    {
+     "name": "email",
+     "type": "text",
+     "display_config": {
+      "label_description": true
+     }
+    },
+    {
+     "name": "phone",
+     "type": "text"
+    },
+    {
+     "name": "address",
+     "type": "text"
+    },
+    {
+     "name": "website",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "image_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "payment_terms_id",
+     "type": "uuid"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "lead_time_days",
+     "type": "integer"
+    },
+    {
+     "name": "rating",
+     "type": "integer"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupplierProduct",
+   "table": "supplier_products",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_sku",
+     "type": "text"
+    },
+    {
+     "name": "unit_cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "lead_time_days",
+     "type": "integer"
+    },
+    {
+     "name": "min_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "uom_label",
+     "type": "text"
+    },
+    {
+     "name": "uom_factor",
+     "type": "numeric"
+    },
+    {
+     "name": "is_preferred",
+     "type": "boolean"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PurchaseOrder",
+   "table": "purchase_orders",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "order_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "expected_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "exchange_rate",
+     "type": "numeric"
+    },
+    {
+     "name": "sub_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "payment_terms_id",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PurchaseOrderItem",
+   "table": "purchase_order_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "qty",
+     "type": "numeric"
+    },
+    {
+     "name": "qty_received",
+     "type": "numeric"
+    },
+    {
+     "name": "qty_pending",
+     "type": "numeric",
+     "display": "number"
+    },
+    {
+     "name": "unit_price",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_rate_id",
+     "type": "uuid"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "sub_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "uom_id",
+     "type": "uuid"
+    },
+    {
+     "name": "uom_label",
+     "type": "text"
+    },
+    {
+     "name": "uom_factor",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "GoodsReceipt",
+   "table": "goods_receipts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "received_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "location_id",
+     "type": "uuid"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "received_by",
+     "type": "uuid"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "GoodsReceiptItem",
+   "table": "goods_receipt_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "goods_receipt_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_order_item_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "qty_ordered",
+     "type": "numeric"
+    },
+    {
+     "name": "qty_received",
+     "type": "numeric"
+    },
+    {
+     "name": "purchase_qty",
+     "type": "numeric"
+    },
+    {
+     "name": "purchase_unit_cost",
+     "type": "numeric"
+    },
+    {
+     "name": "uom_label",
+     "type": "text"
+    },
+    {
+     "name": "uom_factor",
+     "type": "numeric"
+    },
+    {
+     "name": "received_weight",
+     "type": "numeric"
+    },
+    {
+     "name": "lot_number",
+     "type": "text"
+    },
+    {
+     "name": "serial_number",
+     "type": "text"
+    },
+    {
+     "name": "expiry_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "lot_id",
+     "type": "uuid"
+    },
+    {
+     "name": "unit_cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "qty_returned",
+     "type": "numeric"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupplierReturn",
+   "table": "supplier_returns",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "goods_receipt_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "location_id",
+     "type": "uuid"
+    },
+    {
+     "name": "return_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "sub_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "credit_applied",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "credit_pending",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "supplier_invoice_id",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupplierReturnItem",
+   "table": "supplier_return_items",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_return_id",
+     "type": "uuid"
+    },
+    {
+     "name": "goods_receipt_item_id",
+     "type": "uuid"
+    },
+    {
+     "name": "product_variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "variant_id",
+     "type": "uuid"
+    },
+    {
+     "name": "qty",
+     "type": "numeric"
+    },
+    {
+     "name": "unit_cost",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "sub_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "SupplierInvoice",
+   "table": "supplier_invoices",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "purchase_order_id",
+     "type": "uuid"
+    },
+    {
+     "name": "goods_receipt_id",
+     "type": "uuid"
+    },
+    {
+     "name": "lines",
+     "type": "json"
+    },
+    {
+     "name": "number",
+     "type": "text"
+    },
+    {
+     "name": "supplier_ref",
+     "type": "text"
+    },
+    {
+     "name": "invoice_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "due_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "state",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "sub_total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "tax_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "total",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "amount_paid",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "credited_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "amount_due",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "bill_basis",
+     "type": "text"
+    },
+    {
+     "name": "ordered_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "received_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "match_state",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "PurchasePayment",
+   "table": "purchase_payments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_id",
+     "type": "uuid"
+    },
+    {
+     "name": "supplier_invoice_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "payment_date",
+     "type": "timestamptz"
+    },
+    {
+     "name": "payment_method",
+     "type": "text",
+     "display": "badge"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "bank_account_id",
+     "type": "uuid"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

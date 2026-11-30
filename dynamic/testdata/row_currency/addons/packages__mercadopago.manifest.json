@@ -1,0 +1,238 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "mercadopago"
+ },
+ "models": [
+  {
+   "key": "MercadoPagoPayment",
+   "table": "mp_payments",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "sale_id",
+     "type": "uuid"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "mp_preference_id",
+     "type": "text"
+    },
+    {
+     "name": "mp_payment_id",
+     "type": "text"
+    },
+    {
+     "name": "link_url",
+     "type": "text",
+     "display": "url"
+    },
+    {
+     "name": "payer_email",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "type": "text"
+    },
+    {
+     "name": "checkout_id",
+     "type": "text"
+    },
+    {
+     "name": "market",
+     "type": "text"
+    },
+    {
+     "name": "status_detail",
+     "type": "text"
+    },
+    {
+     "name": "diagnostic",
+     "type": "text"
+    },
+    {
+     "name": "payment_type_id",
+     "type": "text"
+    },
+    {
+     "name": "payment_method_id",
+     "type": "text"
+    },
+    {
+     "name": "installments",
+     "type": "integer"
+    },
+    {
+     "name": "attempt",
+     "type": "integer"
+    },
+    {
+     "name": "payment_point",
+     "type": "text"
+    },
+    {
+     "name": "expires_at",
+     "type": "text"
+    },
+    {
+     "name": "amount_refunded",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "sandbox",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "MercadoPagoRefund",
+   "table": "mp_refunds",
+   "scope": "shared",
+   "currency_field": "currency_code",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "mp_payment_id",
+     "type": "text"
+    },
+    {
+     "name": "mp_refund_id",
+     "type": "text"
+    },
+    {
+     "name": "reference",
+     "type": "text"
+    },
+    {
+     "name": "amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "reason",
+     "type": "text"
+    },
+    {
+     "name": "idempotency_key",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "MercadoPagoWebhookHint",
+   "table": "mp_webhook_hints",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "resource_id",
+     "type": "text"
+    },
+    {
+     "name": "hour_bucket",
+     "type": "text"
+    },
+    {
+     "name": "read_at",
+     "type": "text"
+    },
+    {
+     "name": "reconciled",
+     "type": "boolean"
+    },
+    {
+     "name": "outcome",
+     "type": "text"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

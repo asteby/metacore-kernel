@@ -1,0 +1,60 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "catalog_fitment"
+ },
+ "models": [
+  {
+   "key": "FitmentRule",
+   "table": "catalog_fitment_rules",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "subject_model",
+     "type": "text"
+    },
+    {
+     "name": "subject_attrs",
+     "type": "jsonb"
+    },
+    {
+     "name": "target_model",
+     "type": "text"
+    },
+    {
+     "name": "target_attrs",
+     "type": "jsonb"
+    },
+    {
+     "name": "note",
+     "type": "text"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

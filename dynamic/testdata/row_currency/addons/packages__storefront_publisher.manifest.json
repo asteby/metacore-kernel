@@ -1,0 +1,86 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "storefront_publisher"
+ },
+ "models": [
+  {
+   "key": "DeliveryAttempt",
+   "table": "delivery_attempts",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "event_id",
+     "type": "text"
+    },
+    {
+     "name": "event_type",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "entity_key",
+     "type": "text"
+    },
+    {
+     "name": "status",
+     "type": "text",
+     "display": "status"
+    },
+    {
+     "name": "attempts",
+     "type": "integer"
+    },
+    {
+     "name": "occurred_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "next_attempt_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "last_attempt_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "delivered_at",
+     "type": "timestamptz",
+     "display": "datetime"
+    },
+    {
+     "name": "last_status_code",
+     "type": "integer"
+    },
+    {
+     "name": "last_error",
+     "type": "text"
+    },
+    {
+     "name": "body",
+     "type": "text"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,796 @@
+{
+ "apiVersion": "asteby.com/v3",
+ "kind": "Addon",
+ "metadata": {
+  "key": "region_mx"
+ },
+ "models": [
+  {
+   "key": "RegionSettings",
+   "table": "region_settings",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "name_en",
+     "type": "text"
+    },
+    {
+     "name": "currency_code",
+     "type": "text"
+    },
+    {
+     "name": "currency_symbol",
+     "type": "text"
+    },
+    {
+     "name": "currency_minor_units",
+     "type": "integer"
+    },
+    {
+     "name": "symbol_before_value",
+     "type": "boolean"
+    },
+    {
+     "name": "rounding_mode",
+     "type": "text"
+    },
+    {
+     "name": "rounding_increment",
+     "type": "text"
+    },
+    {
+     "name": "cash_rounding_increment",
+     "type": "text"
+    },
+    {
+     "name": "decimal_separator",
+     "type": "text"
+    },
+    {
+     "name": "group_separator",
+     "type": "text"
+    },
+    {
+     "name": "default_locale",
+     "type": "text"
+    },
+    {
+     "name": "locales",
+     "type": "text"
+    },
+    {
+     "name": "timezone",
+     "type": "text"
+    },
+    {
+     "name": "date_format",
+     "type": "text"
+    },
+    {
+     "name": "measurement",
+     "type": "text"
+    },
+    {
+     "name": "prices_include_tax",
+     "type": "boolean"
+    },
+    {
+     "name": "tax_label",
+     "type": "text"
+    },
+    {
+     "name": "tax_included_label",
+     "type": "text"
+    },
+    {
+     "name": "tax_excluded_label",
+     "type": "text"
+    },
+    {
+     "name": "show_tax_breakdown",
+     "type": "boolean"
+    },
+    {
+     "name": "phone_calling_code",
+     "type": "text"
+    },
+    {
+     "name": "phone_national_length",
+     "type": "integer"
+    },
+    {
+     "name": "phone_legacy_prefixes",
+     "type": "text"
+    },
+    {
+     "name": "phone_example",
+     "type": "text"
+    },
+    {
+     "name": "postal_code_pattern",
+     "type": "text"
+    },
+    {
+     "name": "postal_code_example",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_kind",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_label",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_pattern",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_generic",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_person_patterns",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_id_checksum",
+     "type": "text"
+    },
+    {
+     "name": "default_invoice_use",
+     "type": "text"
+    },
+    {
+     "name": "address_format",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionSubdivision",
+   "table": "region_subdivisions",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "short_code",
+     "type": "text"
+    },
+    {
+     "name": "name",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "postal_prefixes",
+     "type": "text"
+    },
+    {
+     "name": "aliases",
+     "type": "text"
+    },
+    {
+     "name": "timezone",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionAddressField",
+   "table": "region_address_fields",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "field",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "label_en",
+     "type": "text"
+    },
+    {
+     "name": "placeholder",
+     "type": "text"
+    },
+    {
+     "name": "help",
+     "type": "text"
+    },
+    {
+     "name": "required",
+     "type": "boolean"
+    },
+    {
+     "name": "max_length",
+     "type": "integer"
+    },
+    {
+     "name": "pattern",
+     "type": "text"
+    },
+    {
+     "name": "input",
+     "type": "text"
+    },
+    {
+     "name": "input_mode",
+     "type": "text"
+    },
+    {
+     "name": "options_source",
+     "type": "text"
+    },
+    {
+     "name": "autocomplete",
+     "type": "text"
+    },
+    {
+     "name": "width",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionPostalZone",
+   "table": "region_postal_zones",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "zone_code",
+     "type": "text"
+    },
+    {
+     "name": "postal_prefix",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionTaxRule",
+   "table": "region_tax_rules",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "tax_name",
+     "type": "text"
+    },
+    {
+     "name": "tax_category",
+     "type": "text"
+    },
+    {
+     "name": "zone_code",
+     "type": "text"
+    },
+    {
+     "name": "rate",
+     "type": "numeric"
+    },
+    {
+     "name": "factor",
+     "type": "text"
+    },
+    {
+     "name": "authority_code",
+     "type": "text"
+    },
+    {
+     "name": "priority",
+     "type": "integer"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "label_en",
+     "type": "text"
+    },
+    {
+     "name": "notes",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionFiscalCatalog",
+   "table": "region_fiscal_catalogs",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "catalog",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "label_en",
+     "type": "text"
+    },
+    {
+     "name": "person_types",
+     "type": "text"
+    },
+    {
+     "name": "allowed_regimes",
+     "type": "text"
+    },
+    {
+     "name": "match_phrases",
+     "type": "text"
+    },
+    {
+     "name": "suggested_for_regimes",
+     "type": "text"
+    },
+    {
+     "name": "storefront_visible",
+     "type": "boolean"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionPaymentMethod",
+   "table": "region_payment_methods",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "code",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "label_en",
+     "type": "text"
+    },
+    {
+     "name": "description",
+     "type": "text"
+    },
+    {
+     "name": "description_en",
+     "type": "text"
+    },
+    {
+     "name": "kind",
+     "type": "text"
+    },
+    {
+     "name": "flow",
+     "type": "text"
+    },
+    {
+     "name": "providers",
+     "type": "text"
+    },
+    {
+     "name": "authority_payment_code",
+     "type": "text"
+    },
+    {
+     "name": "fiscal_payment_form",
+     "type": "text"
+    },
+    {
+     "name": "installments_enabled",
+     "type": "boolean"
+    },
+    {
+     "name": "installment_months",
+     "type": "text"
+    },
+    {
+     "name": "installments_min_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "min_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "max_amount",
+     "type": "numeric",
+     "display": "currency"
+    },
+    {
+     "name": "expires_hours",
+     "type": "integer"
+    },
+    {
+     "name": "icon",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  },
+  {
+   "key": "RegionIdentityDocument",
+   "table": "region_identity_documents",
+   "scope": "shared",
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid"
+    },
+    {
+     "name": "key",
+     "type": "text"
+    },
+    {
+     "name": "country_code",
+     "type": "text"
+    },
+    {
+     "name": "label",
+     "type": "text"
+    },
+    {
+     "name": "label_en",
+     "type": "text"
+    },
+    {
+     "name": "help",
+     "type": "text"
+    },
+    {
+     "name": "help_en",
+     "type": "text"
+    },
+    {
+     "name": "obtain_url",
+     "type": "text"
+    },
+    {
+     "name": "accept",
+     "type": "text"
+    },
+    {
+     "name": "max_bytes",
+     "type": "integer"
+    },
+    {
+     "name": "max_pages",
+     "type": "integer"
+    },
+    {
+     "name": "engine",
+     "type": "text"
+    },
+    {
+     "name": "rules",
+     "type": "text"
+    },
+    {
+     "name": "verify_kind",
+     "type": "text"
+    },
+    {
+     "name": "freshness_days",
+     "type": "integer"
+    },
+    {
+     "name": "discard_fields",
+     "type": "text"
+    },
+    {
+     "name": "image_mode",
+     "type": "text"
+    },
+    {
+     "name": "sort_order",
+     "type": "integer"
+    },
+    {
+     "name": "is_active",
+     "type": "boolean"
+    },
+    {
+     "name": "deleted_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz"
+    }
+   ]
+  }
+ ]
+}
