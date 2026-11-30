@@ -1388,6 +1388,11 @@
             "pattern": "^[a-z][a-z0-9_]*$",
             "description": "Column whose value titles a record in the detail page and the mobile card. Must be a declared column. Pure UI."
           },
+          "currency_field": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Text column holding the ISO currency code of each row's money values. Every money column of the model is presented in its own row's currency. Must be a declared text column. Empty = the column named currency_code when the model has one. A column's own currency_field or fixed currency wins."
+          },
           "subtitle_field": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$",
