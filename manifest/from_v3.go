@@ -1104,8 +1104,9 @@ func mapModelSeed(in *v3.Seed) *SeedDef {
 		return nil
 	}
 	return &SeedDef{
-		Key:  in.Key,
-		Rows: in.Rows,
+		Key:         in.Key,
+		Rows:        in.Rows,
+		OnlyIfEmpty: in.OnlyIfEmpty,
 	}
 }
 
