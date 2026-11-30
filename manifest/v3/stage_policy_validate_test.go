@@ -20,6 +20,9 @@ func strictStageModel(transitions []interface{}, stages []interface{}) map[strin
 				map[string]interface{}{"name": "status", "type": "text"},
 				map[string]interface{}{"name": "total", "type": "numeric"},
 				map[string]interface{}{"name": "paid", "type": "numeric"},
+				// Money columns need a currency column or the per-row currency
+				// advice (row_currency.go) adds a warning this fixture is not about.
+				map[string]interface{}{"name": "currency_code", "type": "text"},
 				map[string]interface{}{"name": "notes", "type": "text"},
 			},
 		},

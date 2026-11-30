@@ -252,7 +252,8 @@ func inferCellStyle(name, storageType string) string {
 		return "creator"
 	}
 	// Money columns: name match AND a numeric storage type.
-	if ui == "number" && moneyColumn(n) {
+	// A precision suffix (numeric(18,2)) is still a number: judge the base type.
+	if ColumnUIType(baseStorageType(storageType)) == "number" && moneyColumn(n) {
 		return "currency"
 	}
 	// Booleans get a dedicated renderer.
@@ -264,18 +265,7 @@ func inferCellStyle(name, storageType string) string {
 
 // moneyColumn reports whether a (lowercased) column name reads as a monetary
 // amount. Pure name heuristic; the caller additionally gates on a numeric type.
-func moneyColumn(n string) bool {
-	switch n {
-	case "price", "amount", "total", "cost", "subtotal", "balance", "paid":
-		return true
-	}
-	for _, suf := range []string{"_price", "_amount", "_total", "_cost", "_subtotal", "_balance", "_paid"} {
-		if strings.HasSuffix(n, suf) {
-			return true
-		}
-	}
-	return false
-}
+func moneyColumn(n string) bool { return v3.MoneyColumnName(n) }
 
 // toOptionDefs projects a declared column's static choice list
 // (manifest.Option, carried from the v3 Column.Options) onto the served

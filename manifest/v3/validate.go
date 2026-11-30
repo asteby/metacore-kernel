@@ -1771,6 +1771,8 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 		// Record presentation vocabulary (display_for, card_role, title_field,
 		// subtitle_field): references must resolve against the model's columns.
 		errs = append(errs, validateRecordPresentation(mi, mod, ownCols)...)
+		// Per-row currency: advice only (never an error). See row_currency.go.
+		*warnings = append(*warnings, rowCurrencyWarnings(mi, mod)...)
 		// Guided document create flow (document_forms): types, fields and lines.
 		errs = append(errs, validateDocumentForms(fmt.Sprintf("models[%d].document_forms", mi), mod.DocumentForms, ownCols, colsByModel)...)
 		// Row-locking strategy (guards): only ""/"row" are understood.

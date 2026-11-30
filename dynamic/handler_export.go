@@ -289,6 +289,7 @@ func resolveExportColumns(c fiber.Ctx, h *Handler, model string) ([]exportCol, e
 			out = all
 		}
 	}
+	out = withRowCurrencyColumns(out, meta.Columns, byKey)
 	applyClientColumnLabels(c.Query("column_labels"), out)
 	// A column the caller may not read (ReadPermission) is not exported at
 	// all — not even as an empty header the reader could ask about.
@@ -306,6 +307,34 @@ func resolveExportColumns(c fiber.Ctx, h *Handler, model string) ([]exportCol, e
 		out = kept
 	}
 	return out, nil
+}
+
+// withRowCurrencyColumns keeps an exported amount next to its currency: when a
+// selected money column follows a per-row currency column
+// (StyleConfig["currency_field"]) that the selection left out, that currency
+// column is appended. A spreadsheet of bare numbers from rows in several
+// currencies would otherwise lose which currency each figure is in. Columns the
+// metadata does not export, or the caller may not read (dropped by the read
+// mask afterwards), are never added.
+func withRowCurrencyColumns(out []exportCol, meta []modelbase.ColumnDef, byKey map[string]exportCol) []exportCol {
+	have := make(map[string]bool, len(out))
+	for _, ec := range out {
+		have[ec.Key] = true
+	}
+	for _, col := range meta {
+		if !have[col.Key] {
+			continue
+		}
+		cf := columnRowCurrency(col)
+		if cf == "" || have[cf] {
+			continue
+		}
+		if ec, ok := byKey[cf]; ok {
+			out = append(out, ec)
+			have[cf] = true
+		}
+	}
+	return out
 }
 
 // exportColsFromMeta projects TableMetadata columns into exportCols, skipping

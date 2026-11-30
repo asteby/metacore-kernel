@@ -1391,7 +1391,7 @@
           "currency_field": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$",
-            "description": "Text column holding the ISO currency code of each row's money values. Every money column of the model is presented in its own row's currency. Must be a declared text column. Empty = the column named currency_code when the model has one. A column's own currency_field or fixed currency wins."
+            "description": "Text column holding the ISO currency code of each row's money values. Every money column of the model is presented in its own row's currency. Must be a declared text column. Empty = by convention the first text column named currency_code, currency or moneda, or a text column whose display is currency_code. A column's own currency_field or fixed currency wins. A model with money columns and no resolvable currency column gets the warn-only advice [currency_field_unresolved] / [money_without_currency]."
           },
           "subtitle_field": {
             "type": "string",
@@ -1671,7 +1671,7 @@
         },
         "display": {
           "type": "string",
-          "description": "Optional cell renderer the SDK applies to the column's values (maps to ColumnDef.cellStyle). Pure UI metadata; ignored by the DDL plane. e.g. url, email, phone, currency, creator, status, badge, tags, color, code, percent, image, boolean, date."
+          "description": "Optional cell renderer the SDK applies to the column's values (maps to ColumnDef.cellStyle). Pure UI metadata; ignored by the DDL plane. e.g. url, email, phone, currency, currency_code (a text column holding the ISO currency of the row), creator, status, badge, tags, color, code, percent, image, boolean, date."
         },
         "widget": {
           "type": "string",

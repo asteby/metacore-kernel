@@ -168,3 +168,63 @@ func TestNormalizeCurrencyKey(t *testing.T) {
 		}
 	}
 }
+
+// channel_orders names its currency column `currency`, not `currency_code`. The
+// money columns of that model must follow it: this is the Gods Nutrition bug
+// (a USD order printed as MXN because nothing stamped the row currency).
+func TestDeriveTableColumns_RowCurrencyShortName(t *testing.T) {
+	def := manifest.ModelDefinition{Columns: []manifest.ColumnDef{
+		{Name: "subtotal", Type: "numeric"},
+		{Name: "tax_amount", Type: "numeric"},
+		{Name: "total", Type: "numeric"},
+		{Name: "channel_fee_total", Type: "numeric"},
+		{Name: "currency", Type: "text"},
+		{Name: "status", Type: "text"},
+	}}
+	cols := DeriveTableColumns(def)
+	for _, k := range []string{"subtotal", "tax_amount", "total", "channel_fee_total"} {
+		if got := currencyOf(colByKey(t, cols, k)); got != "currency" {
+			t.Errorf("%s currency_field = %v, want currency", k, got)
+		}
+		if got := ColumnCurrencyField(def, k); got != "currency" {
+			t.Errorf("ColumnCurrencyField(%s) = %q, want currency", k, got)
+		}
+	}
+	for _, k := range []string{"currency", "status"} {
+		if c := colByKey(t, cols, k); c.StyleConfig != nil {
+			t.Errorf("%s must not be stamped: %v", k, c.StyleConfig)
+		}
+	}
+}
+
+func TestModelCurrencyField_Conventions(t *testing.T) {
+	text := func(n string) manifest.ColumnDef { return manifest.ColumnDef{Name: n, Type: "text"} }
+	cases := []struct {
+		name string
+		def  manifest.ModelDefinition
+		want string
+	}{
+		{"currency", manifest.ModelDefinition{Columns: []manifest.ColumnDef{text("currency")}}, "currency"},
+		{"moneda", manifest.ModelDefinition{Columns: []manifest.ColumnDef{text("moneda")}}, "moneda"},
+		{"currency_code first", manifest.ModelDefinition{Columns: []manifest.ColumnDef{text("currency"), text("currency_code")}}, "currency_code"},
+		{"marker column", manifest.ModelDefinition{Columns: []manifest.ColumnDef{text("currency"), {Name: "iso", Type: "text", CellStyle: "currency_code"}}}, "iso"},
+		{"declared wins", manifest.ModelDefinition{CurrencyField: "billing", Columns: []manifest.ColumnDef{text("currency"), text("billing")}}, "billing"},
+		{"declared invalid does NOT fall back", manifest.ModelDefinition{CurrencyField: "nope", Columns: []manifest.ColumnDef{text("currency")}}, ""},
+		{"non text currency", manifest.ModelDefinition{Columns: []manifest.ColumnDef{{Name: "currency", Type: "integer"}}}, ""},
+	}
+	for _, c := range cases {
+		if got := ModelCurrencyField(c.def); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// A precision suffix must not hide a money column from the heuristic.
+func TestInferCellStyle_PrecisionMoney(t *testing.T) {
+	if got := inferCellStyle("total", "numeric(18,2)"); got != "currency" {
+		t.Fatalf("numeric(18,2) total style = %q, want currency", got)
+	}
+	if got := inferCellStyle("total", "text"); got == "currency" {
+		t.Fatalf("text total must not be money")
+	}
+}

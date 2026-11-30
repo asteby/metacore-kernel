@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/asteby/metacore-kernel/manifest"
+	v3 "github.com/asteby/metacore-kernel/manifest/v3"
 	"github.com/asteby/metacore-kernel/modelbase"
 )
 
@@ -26,8 +27,11 @@ import (
 //  1. a column that declares its own currency_field or a fixed currency
 //     (StyleConfig["currency_field"] / StyleConfig["currency"]) keeps it;
 //  2. the model's Model.currency_field;
-//  3. by convention, the model's text column named DefaultRowCurrencyColumn;
-//  4. none: the column has no per-row currency and the scope's currency applies.
+//  3. a text column the author marked as the currency of the row with
+//     display "currency_code" (CurrencyCodeCellStyle);
+//  4. by convention, the model's text column named like one of
+//     RowCurrencyConventions (currency_code, currency, moneda), first match;
+//  5. none: the column has no per-row currency and the scope's currency applies.
 //
 // There is no implicit currency conversion anywhere in this chain: a total is
 // reported per currency, never converted into one.
@@ -41,28 +45,60 @@ const RowCurrencyKey = "currency_field"
 // every row of a column.
 const fixedCurrencyKey = "currency"
 
-// DefaultRowCurrencyColumn is the conventional name of the column holding the
-// ISO currency of a row. A model that has such a text column and declares no
-// Model.currency_field uses it.
-const DefaultRowCurrencyColumn = "currency_code"
+// DefaultRowCurrencyColumn is the canonical conventional name of the column
+// holding the ISO currency of a row. The vocabulary (this name, the other
+// conventions, the CurrencyCodeCellStyle marker) lives in manifest/v3 so the
+// validator, the runtime and host tools share one copy.
+const DefaultRowCurrencyColumn = v3.DefaultRowCurrencyColumn
+
+// CurrencyCodeCellStyle is the column display an author sets on a text column
+// to say "this column holds the ISO currency of the row" whatever its name. A
+// plain text renderer shows the code.
+const CurrencyCodeCellStyle = v3.CurrencyCodeCellStyle
+
+// RowCurrencyConventions returns the ordered conventional names of a
+// row-currency column (currency_code, currency, moneda).
+func RowCurrencyConventions() []string { return v3.RowCurrencyConventions() }
 
 // ModelCurrencyField returns the column of def that holds each row's currency:
-// the declared Model.currency_field, otherwise the conventional
-// DefaultRowCurrencyColumn. It returns "" when the model has no per-row
-// currency. The column must be a declared text column; anything else fails
-// closed to "" so a money column is never stamped with a currency source that
-// cannot hold a currency code.
+// the declared Model.currency_field; otherwise a text column marked with
+// display "currency_code"; otherwise the first text column named like one of
+// RowCurrencyConventions. It returns "" when the model has no per-row currency.
+// The column must be a declared text column; anything else (including a
+// declared currency_field that is not one) fails closed to "" so a money column
+// is never stamped with a currency source that cannot hold a currency code.
 func ModelCurrencyField(def manifest.ModelDefinition) string {
-	field := strings.TrimSpace(def.CurrencyField)
-	if field == "" {
-		field = DefaultRowCurrencyColumn
+	if field := strings.TrimSpace(def.CurrencyField); field != "" {
+		return textColumnNamed(def, field)
 	}
 	for _, c := range def.Columns {
-		if strings.EqualFold(c.Name, field) && ColumnUIType(c.Type) == "text" && isTextColumnType(c.Type) {
+		if strings.EqualFold(strings.TrimSpace(c.CellStyle), CurrencyCodeCellStyle) && isCurrencyHolder(c) {
+			return c.Name
+		}
+	}
+	for _, conv := range v3.RowCurrencyConventions() {
+		if name := textColumnNamed(def, conv); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// textColumnNamed returns the declared name of the text column called field
+// (case-insensitive), or "".
+func textColumnNamed(def manifest.ModelDefinition, field string) string {
+	for _, c := range def.Columns {
+		if strings.EqualFold(c.Name, field) && isCurrencyHolder(c) {
 			return c.Name
 		}
 	}
 	return ""
+}
+
+// isCurrencyHolder reports whether a column can hold an ISO currency code: a
+// text-typed column.
+func isCurrencyHolder(c manifest.ColumnDef) bool {
+	return ColumnUIType(c.Type) == "text" && isTextColumnType(c.Type)
 }
 
 // IsMoneyColumn reports whether a column renders as money: its resolved cell
