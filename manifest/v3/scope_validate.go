@@ -69,15 +69,15 @@ const branchColumnName = "branch_id"
 func validateScope(m *Manifest) []string {
 	var errs []string
 	for mi, mod := range m.Models {
-		if len(mod.TranslationFields) > 0 {
+		if fields := mod.TranslatableFields(); len(fields) > 0 {
 			types := make(map[string]string, len(mod.Columns))
 			for _, col := range mod.Columns {
 				types[col.Name] = col.Type
 			}
 			if types["translations"] != "jsonb" {
-				errs = append(errs, fmt.Sprintf("model %q: translation_fields requires a translations jsonb column", mod.Key))
+				errs = append(errs, fmt.Sprintf("model %q: translatable columns (or translation_fields) require a translations jsonb column", mod.Key))
 			}
-			for _, name := range mod.TranslationFields {
+			for _, name := range fields {
 				if types[name] != "text" && types[name] != "varchar" {
 					errs = append(errs, fmt.Sprintf("model %q: translation field %q must be a text column", mod.Key, name))
 				}
@@ -126,4 +126,28 @@ func validateScope(m *Manifest) []string {
 		}
 	}
 	return errs
+}
+
+// TranslatableFields is the single source of truth for a model's translatable
+// columns: the union of `columns[].translatable: true` (canonical) and the
+// legacy `translation_fields` alias, deduplicated. Order: the alias list as
+// written, then the flagged columns in column order. Nil when none.
+func (m Model) TranslatableFields() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	for _, name := range m.TranslationFields {
+		add(name)
+	}
+	for _, c := range m.Columns {
+		if c.Translatable {
+			add(c.Name)
+		}
+	}
+	return out
 }

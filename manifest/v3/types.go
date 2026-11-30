@@ -822,7 +822,8 @@ type Model struct {
 	// branch), market (shared master, visible per its markets column), shared (organization-wide master) or group (group view only).
 	// Empty = undeclared (nothing changes). The kernel only validates coherence (see ScopeKind); the host enforces it.
 	Scope ScopeKind `json:"scope,omitempty"`
-	// TranslationFields lists editable source columns with alternate locales in translations JSONB.
+	// TranslationFields is the COMPATIBILITY ALIAS of Column.translatable: editable source columns with alternate locales in
+	// translations JSONB. Prefer `translatable: true` on the column; use TranslatableFields() for the effective set.
 	TranslationFields []string `json:"translation_fields,omitempty"`
 
 	// SearchKeys declares normalized search keys composed from this model's
@@ -1464,6 +1465,13 @@ type Column struct {
 	// onto modelbase.ColumnDef/FieldDef.Section — the DDL and write planes ignore
 	// it. Empty = the implicit General block. Optional.
 	Section string `json:"section,omitempty"`
+
+	// Translatable marks this text/varchar column as a source field whose
+	// alternate-locale values live in the model's `translations` jsonb column.
+	// It is the canonical declaration; Model.translation_fields is a
+	// compatibility alias and both yield the same set (Model.TranslatableFields).
+	// Pure metadata: it never touches the DDL plane.
+	Translatable bool `json:"translatable,omitempty"`
 
 	// ShowInTable shows a KERNEL-MANAGED column in the list table. The kernel owns
 	// id, created_at and updated_at (it injects and stamps them on every model),
