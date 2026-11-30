@@ -1770,7 +1770,9 @@ type Rollup struct {
 // SeedDef is the host-side projection of a v3 model's seed block. The installer
 // inserts each row in Rows on install, treating Key as the natural key for
 // idempotency: a row is only inserted when no existing row (scoped to the
-// installing org) already carries that Key value. Key names a declared column
+// installing org) already carries that Key value; soft-deleted rows count as
+// existing, so a seeded row the user deleted is never resurrected (see
+// docs/seed-contract.md). Key names a declared column
 // on the owning ModelDefinition; each Row is an object of column name → value.
 type SeedDef struct {
 	// Key is the column used for idempotency (the natural key the installer
@@ -1778,6 +1780,10 @@ type SeedDef struct {
 	Key string `json:"key"`
 	// Rows are the default records, each an object of column name → value.
 	Rows []map[string]any `json:"rows"`
+	// OnlyIfEmpty: seed the model only when the org has no rows at all in its
+	// table (live or soft-deleted). Zero value = legacy behaviour. See
+	// docs/seed-contract.md.
+	OnlyIfEmpty bool `json:"only_if_empty,omitempty"`
 }
 
 // RelationDef declares an inter-model relationship rooted at the owning
