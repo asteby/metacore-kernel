@@ -39,6 +39,7 @@
       {"name": "folio_ticket", "type": "text", "sequence": "ticket"},
       {"name": "total", "type": "numeric"},
       {"name": "paid_total", "type": "numeric"},
+      {"name": "currency_code", "type": "text"},
       {"name": "discount_pct", "type": "numeric"}
     ]
   }],
