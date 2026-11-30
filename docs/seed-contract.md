@@ -48,10 +48,22 @@ no resurreccion son las reglas siguientes, no el momento de ejecucion.
    vivas o borradas, siguen en la tabla y la reinstalacion no recrea ni duplica
    nada. No hay re-siembra automatica: volver a sembrar exige restaurar o crear
    la fila de forma explicita. El kernel no resucita nada por su cuenta.
-6. **Fila viva editada.** Si el usuario cambia el valor de `key` de una fila
+6. **Clave igual a la de una fila borrada antigua.** Una clave que coincide con
+   la de una fila borrada logicamente (aunque sea de hace meses) NO se siembra.
+   Restaurarla o recrearla es una accion explicita de la organizacion.
+7. **Fila viva editada.** Si el usuario cambia el valor de `key` de una fila
    sembrada (la renombra), la clave original ya no existe y una semilla sin
    `only_if_empty` la volveria a crear. Para datos de arranque que el usuario
    suele renombrar, declarar `only_if_empty: true`.
+
+## Cuando NO usar `only_if_empty`
+
+- **Tablas compartidas por varios addons.** `region_mx` y `region_us` escriben
+  en las mismas tablas `region_*`: con `only_if_empty` el segundo pais nunca se
+  sembraria porque la tabla ya tendria filas del primero. En tablas compartidas
+  usa solo la regla de clave (sin el flag).
+- **Catalogos de referencia** a los que quieres que lleguen claves nuevas en
+  versiones posteriores: el flag bloquearia esas claves nuevas.
 
 ## Compatibilidad e instalaciones existentes
 
@@ -62,9 +74,15 @@ no resurreccion son las reglas siguientes, no el momento de ejecucion.
   dos borradas y una viva) no pierde ni duplica nada: la siembra ve la clave,
   la cuenta como existente y no toca las filas. Limpiar las duplicadas es una
   decision de la organizacion (no se hace automaticamente).
-- Con un kernel anterior el flag `only_if_empty` no existe y el schema estricto
-  rechaza el manifest: publicar un addon que lo declare solo despues de liberar
-  el kernel y subir Ops a esa version.
+- **Hub y kernel anterior.** El schema es `additionalProperties: false`: un
+  manifest con `only_if_empty` ante un kernel que no lo conoce lo rechaza el hub
+  (400 al publicar) o el instalador. Todo addon que lo declare debe incluir
+  `compatibility.requires: [{ "key": "metacore-kernel", "version": ">=<version que lo publica>" }]`
+  (el hub no ofrece la version a un host viejo y `manifest.CheckRuntime` la
+  rechaza limpio) y publicarse solo despues de liberar el kernel y subir Ops y el hub.
+- **Host que no lo lee.** Un host cuyo kernel descarta el campo al convertir el
+  manifest (Ops con un kernel anterior) siembra como si no estuviera: la regla de
+  no resucitar es independiente y ya aplica.
 
 ## Auditoria de addons con `seed` (repo addons, 2026-11-30)
 

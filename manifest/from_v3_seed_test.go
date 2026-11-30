@@ -160,7 +160,13 @@ func TestFromV3_CarriesSeedOnlyIfEmpty(t *testing.T) {
 // schema types it as boolean), so a typo like "yes" never silently seeds.
 func TestV3Parse_RejectsNonBooleanOnlyIfEmpty(t *testing.T) {
 	bad := strings.Replace(seedManifestJSON, `"key": "code",`, `"key": "code", "only_if_empty": "yes",`, 1)
-	if _, err := v3.Parse([]byte(bad)); err == nil {
+	_, err := v3.Parse([]byte(bad))
+	if err == nil {
 		t.Fatal("expected a validation error for a non-boolean only_if_empty")
+	}
+	// A kernel that does not know the field would say "additional properties
+	// not allowed"; a kernel that knows it must complain about the TYPE.
+	if strings.Contains(err.Error(), "additional properties") || !strings.Contains(err.Error(), "boolean") {
+		t.Fatalf("expected a type error (boolean), got: %v", err)
 	}
 }

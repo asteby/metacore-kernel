@@ -1439,7 +1439,7 @@
         "key",
         "rows"
       ],
-      "description": "Declarative default-data block. The installer inserts rows on install, treating key as the natural key for idempotency (skip/upsert if a row with that key value already exists for the org).",
+      "description": "Declarative default-data block. The installer inserts rows on install, treating key as the natural key for idempotency (skip if a row with that key value already exists for the org; soft-deleted rows count as existing, so a deleted seed row is never resurrected). only_if_empty seeds the model only when the org has no rows at all; it is wrong for tables shared by several addons.",
       "properties": {
         "key": {
           "type": "string",
