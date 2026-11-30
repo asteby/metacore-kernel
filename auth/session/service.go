@@ -354,3 +354,21 @@ func (s *Service) SetOrganization(ctx context.Context, userID, id, orgID uuid.UU
 	return s.db.WithContext(ctx).Model(&Session{}).Where("id = ? AND revoked_at IS NULL", id).
 		Update("organization_id", orgID).Error
 }
+
+// Peek returns the session a raw refresh token points at WITHOUT verifying the
+// secret. It exists so a host can load the owner's policy before Rotate; never
+// treat its result as proof of identity.
+func (s *Service) Peek(ctx context.Context, raw string) (*Session, error) {
+	id, _, err := parseToken(raw)
+	if err != nil {
+		return nil, err
+	}
+	var row Session
+	if err := s.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrInvalid
+		}
+		return nil, err
+	}
+	return &row, nil
+}
