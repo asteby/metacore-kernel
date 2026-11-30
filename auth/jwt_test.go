@@ -165,3 +165,19 @@ func TestValidateTokenWithClaims_WrongSecret(t *testing.T) {
 		t.Fatal("expected error with wrong secret")
 	}
 }
+
+func TestSessionIDClaimRoundTrip(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	tok, _, err := GenerateToken(Claims{UserID: uuid.New(), SessionID: "sess-1"}, secret, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := ValidateToken(tok, secret)
+	if err != nil || c.SessionID != "sess-1" {
+		t.Fatalf("sid lost: %v %+v", err, c)
+	}
+	legacy, _, _ := GenerateToken(Claims{UserID: uuid.New()}, secret, time.Minute)
+	if c, err := ValidateToken(legacy, secret); err != nil || c.SessionID != "" {
+		t.Fatalf("legacy token must stay valid without sid: %v", err)
+	}
+}

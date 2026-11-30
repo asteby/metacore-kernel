@@ -20,6 +20,10 @@ type Claims struct {
 	// de los de sesión. Vacío o "session" = sesión; ValidateToken rechaza
 	// cualquier otro valor para que un token de otro flujo no valga como sesión.
 	Purpose string `json:"purpose,omitempty"`
+	// SessionID is the persistent session (auth/session) this access token was
+	// minted for. Empty on legacy stateless tokens, which stay valid until
+	// they expire. Hosts may check it against session.Service.IsActive.
+	SessionID string `json:"sid,omitempty"`
 }
 
 // PurposeSession es el valor explícito de Claims.Purpose para tokens de sesión.

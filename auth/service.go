@@ -295,6 +295,25 @@ func (s *Service) IssueToken(user modelbase.AuthUser) (string, time.Time, error)
 	return GenerateToken(claims, s.config.JWTSecret, s.config.JWTExpiry)
 }
 
+// IssueSessionToken issues a short-lived access JWT bound to a persistent
+// session (claim sid). ttl <= 0 falls back to the configured JWTExpiry.
+func (s *Service) IssueSessionToken(user modelbase.AuthUser, sessionID string, ttl time.Duration) (string, time.Time, error) {
+	if ttl <= 0 {
+		ttl = s.config.JWTExpiry
+	}
+	claims := Claims{
+		UserID:         user.GetID(),
+		OrganizationID: user.GetOrganizationID(),
+		Email:          user.GetEmail(),
+		Role:           user.GetRole(),
+		SessionID:      sessionID,
+	}
+	if s.config.JWTIssuer != "" {
+		claims.Issuer = s.config.JWTIssuer
+	}
+	return GenerateToken(claims, s.config.JWTSecret, ttl)
+}
+
 // ValidateToken is a thin wrapper so middleware / handlers can validate
 // without importing the package-level helper separately.
 func (s *Service) ValidateToken(tokenStr string) (*Claims, error) {
