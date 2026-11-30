@@ -181,6 +181,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		return fail("db_error", bErr.Error())
 	}
 
+	ownerPol := inv.ownerPolicyFor(ctx)
 	now := time.Now().UTC()
 	results := make([]*mutationResult, len(prepared))
 	for i, p := range prepared {
@@ -199,7 +200,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			rollbackScope()
 			return fail(code, fmt.Sprintf("mutations[%d]: %s", i, cErr.Error()))
 		}
-		res, code, mErr := applyMutation(work, p.req, p.data, p.inc, orgID, p.tbl, now, dynamic.ActorIDFromContext(ctx), dynamic.BranchIDFromContext(ctx), stageFor(inv, p.req.Table, p.req.Model), stagePolicyFor(execCtx, inv, addonKey, orgID, p.req), extensionsFor(inv, p.req.Table, p.req.Model), updateStampFor(execCtx, inv, work, orgID, p.req))
+		res, code, mErr := applyMutation(work, p.req, p.data, p.inc, orgID, p.tbl, now, dynamic.ActorIDFromContext(ctx), dynamic.BranchIDFromContext(ctx), stageFor(inv, p.req.Table, p.req.Model), stagePolicyFor(execCtx, inv, addonKey, orgID, p.req), extensionsFor(inv, p.req.Table, p.req.Model), updateStampFor(execCtx, inv, work, orgID, p.req), ownerPol)
 		if mErr != nil {
 			rollbackScope()
 			return withApprovalDetail(dataMutateFailDB(inv, addonKey, code, p.req.Table, mErr, orgID, start, dynamic.CorrelationIDFromContext(ctx), true, fmt.Sprintf("mutations[%d]: ", i), fail), mErr)

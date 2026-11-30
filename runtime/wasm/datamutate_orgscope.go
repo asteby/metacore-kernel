@@ -55,8 +55,8 @@ func (e *errChildCreateUnverifiable) Error() string {
 // Only the org-less path calls this. A table WITH organization_id keeps the
 // exact behaviour it had before (the column pins the row's tenancy), so this
 // change cannot regress any create that works today.
-func verifyChildCreateTenancy(work *gorm.DB, tbl string, data map[string]any, orgID uuid.UUID) error {
-	fks, err := orgScopedForeignKeys(work, tbl)
+func verifyChildCreateTenancy(work *gorm.DB, tbl string, data map[string]any, orgID uuid.UUID, own ownerPolicy) error {
+	fks, err := orgScopedForeignKeys(work, tbl, own)
 	if err != nil {
 		return err
 	}
@@ -107,9 +107,13 @@ func verifyChildCreateTenancy(work *gorm.DB, tbl string, data map[string]any, or
 // purpose: the guest learns only "not yours", never whether the id exists
 // elsewhere.
 func parentRowInOrg(work *gorm.DB, fk orgScopeFK, value any, orgID uuid.UUID) (bool, error) {
+	ownerSQL := ""
+	if q := fk.Owner.SQL(""); q != "" {
+		ownerSQL = " AND " + q // the parent must be inside the caller's owner scope too
+	}
 	stmt := fmt.Sprintf(
-		"SELECT 1 FROM %s WHERE %s = $1 AND organization_id = $2 LIMIT 1",
-		fk.ParentTable, quoteIdent(fk.ParentColumn))
+		"SELECT 1 FROM %s WHERE %s = $1 AND organization_id = $2%s LIMIT 1",
+		fk.ParentTable, quoteIdent(fk.ParentColumn), ownerSQL)
 	row, err := queryOneRow(work, stmt, value, orgID)
 	if err != nil {
 		return false, err

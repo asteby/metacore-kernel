@@ -88,6 +88,9 @@ type Host struct {
 	// off = every call sees the whole organization, as before.
 	entityResolver EntityScopeResolver
 	entityMode     entityscope.Mode
+	// ownerEnabled / ownerRequire: the data owner wall (see WithOwnerScope).
+	ownerEnabled bool
+	ownerRequire bool
 	// diag, when set, captures a sanitized diagnostic of every failed
 	// invocation (see WithDiagnostics). nil = no capture, as before.
 	diag          *diag.Recorder
@@ -1021,6 +1024,8 @@ func (h *Host) newInvocation(ctx context.Context, tx *gorm.DB, orgID, installati
 		enforcer:          h.enforcer,
 		resolveTable:      h.tableResolver,
 		entityMode:        h.entityMode,
+		ownerEnabled:      h.ownerEnabled,
+		ownerRequire:      h.ownerRequire,
 		sourceOwners:      h.sourceOwners,
 		modelOwner:        h.modelOwner,
 		execSchema:        h.execSchema,
