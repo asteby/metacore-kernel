@@ -219,6 +219,10 @@ type RelationMeta struct {
 	// instead of the default sub-table. Pure UI; projected from
 	// v3 ModelRelation.widget.
 	Widget string `json:"widget,omitempty"`
+	// Summary is the virtual list column that summarizes this relation's child
+	// rows (also served as a ColumnDef of type relation_summary). Projected
+	// from manifest/v3 ModelRelation.summary.
+	Summary *RelationSummary `json:"summary,omitempty"`
 }
 
 // ColumnDef describes a single column in a TableMetadata.

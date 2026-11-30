@@ -64,6 +64,26 @@ type RelationDef struct {
 	// onto RelationMeta.
 	Addon  string `json:"addon,omitempty"`
 	Widget string `json:"widget,omitempty"`
+
+	// Summary mirrors manifest.RelationDef.Summary: the virtual list column
+	// that summarizes this relation's child rows. The metadata service serves
+	// it as a column and dynamic.Service.List fills it. Only on one_to_many.
+	Summary *RelationSummary `json:"summary,omitempty"`
+}
+
+// RelationSummary is the compiled form of manifest/v3 RelationSummary (same
+// JSON keys, so it round-trips); the contract, limits and template grammar live
+// in package relsummary. See v3.RelationSummary for the field semantics.
+type RelationSummary struct {
+	Key            string `json:"key"`
+	Label          string `json:"label,omitempty"`
+	Template       string `json:"template"`
+	Limit          int    `json:"limit,omitempty"`
+	OrderBy        string `json:"order_by,omitempty"`
+	Order          string `json:"order,omitempty"`
+	Separator      string `json:"separator,omitempty"`
+	ReadPermission string `json:"read_permission,omitempty"`
+	CardRole       string `json:"card_role,omitempty"`
 }
 
 // HasRelations is implemented by compiled models that declare model-to-model

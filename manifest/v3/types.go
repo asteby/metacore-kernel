@@ -1262,6 +1262,55 @@ type ModelRelation struct {
 	// the affected parent via a single UPDATE. Optional — relations without
 	// aggregates omit it. Only meaningful for one_to_many. See Rollup.
 	Rollups []Rollup `json:"rollups,omitempty"`
+
+	// Summary declares a VIRTUAL list column on the owner that shows a short
+	// summary of this relation's child rows (the products of an order, the
+	// lines of a quote). The kernel resolves it in the list query with ONE
+	// batched query per page, scoped like the child model's own list. Stores
+	// nothing (no DDL). Optional; only meaningful for one_to_many. See
+	// RelationSummary.
+	Summary *RelationSummary `json:"summary,omitempty"`
+}
+
+// RelationSummary declares a virtual column of the PARENT model that the list
+// serves as a short summary of one relation's child rows: each visible child is
+// rendered through Template, at most Limit of them, plus the total so the UI can
+// say "+N more". It is the display sibling of Rollup (which folds the children
+// into a number stored on a parent column).
+//
+// SECURITY: the kernel reads the children as the CALLER would list the child
+// model: the child model's list permission, its organization / branch / data
+// owner scope and its per-column read permissions all apply, the rows are
+// limited to the parents on the page (a single query, never one per row) and at
+// most Limit rows per parent. A child the caller cannot read, a placeholder
+// over a column the caller cannot read, or a child model that is not installed
+// yields no summary (the key is omitted), never partial data.
+type RelationSummary struct {
+	// Key is the name of the virtual column on the parent (lower_snake_case).
+	// It must not collide with a column of the parent or another summary.
+	Key string `json:"key"`
+	// Label is the column header (i18n key or text). Empty = the relation label.
+	Label string `json:"label,omitempty"`
+	// Template renders one child row: literal text with {column} placeholders
+	// naming columns of the child model, e.g. "{quantity} x {product_name}".
+	// Required. Braces cannot be literals.
+	Template string `json:"template"`
+	// Limit is how many child rows are shown per parent. 0 = 3; at most 10.
+	Limit int `json:"limit,omitempty"`
+	// OrderBy is the child column the rows are ordered by (before the id, which
+	// breaks ties). Empty = the id.
+	OrderBy string `json:"order_by,omitempty"`
+	// Order is asc (default) | desc.
+	Order string `json:"order,omitempty"`
+	// Separator joins the visible items in the plain-text form. Empty = ", ".
+	Separator string `json:"separator,omitempty"`
+	// ReadPermission, when set, is the permission needed to see the column; it
+	// is enforced like a column's read_permission (the key is removed from the
+	// rows of a caller without it and the child query is not run).
+	ReadPermission string `json:"read_permission,omitempty"`
+	// CardRole is the role of the column in the mobile record card
+	// (title|subtitle|metric|status|hidden), as Column.card_role. Pure UI.
+	CardRole string `json:"card_role,omitempty"`
 }
 
 // Rollup declares a PARENT column whose value the kernel maintains as an

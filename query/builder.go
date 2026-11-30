@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/asteby/metacore-kernel/modelbase"
+	"github.com/asteby/metacore-kernel/relsummary"
 	"gorm.io/gorm"
 )
 
@@ -212,6 +213,11 @@ func New(meta *modelbase.TableMetadata, opts ...Option) *Builder {
 func buildAllowed(b *Builder, meta *modelbase.TableMetadata) {
 	for _, col := range meta.Columns {
 		if col.Key == "" || !isSafeIdent(col.Key) {
+			continue
+		}
+		// A relation summary is a VIRTUAL list column (no such SQL column): it
+		// can be neither sorted, filtered, grouped, aggregated nor searched.
+		if col.Type == relsummary.ColumnType {
 			continue
 		}
 		b.allowed[col.Key] = struct{}{}

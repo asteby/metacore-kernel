@@ -468,6 +468,20 @@ type Config struct {
 	// column_read.go for every read surface the column gate covers.
 	ColumnReadChecker ColumnReadChecker
 
+	// RelatedReadAuthorizer lets a host that authorizes in its own layer
+	// (PermissionsEnforcedByHost, no Permissions service) decide whether the
+	// caller may READ a model the kernel reads on its behalf as a side effect
+	// of listing another one: today the child rows of a relation summary
+	// (relations[].summary). It is called with the child model name and must
+	// return nil only when the caller could list that model. Without it, under
+	// PermissionsEnforcedByHost the kernel cannot tell, so it FAILS CLOSED: the
+	// summary is not served. With Permissions configured the kernel's own
+	// check applies and this hook, when set, can only narrow it. The columns of
+	// the child that the summary renders are gated by ColumnReadChecker (also
+	// required under PermissionsEnforcedByHost when such a column declares a
+	// read_permission).
+	RelatedReadAuthorizer func(ctx context.Context, user modelbase.AuthUser, model string) error
+
 	// ModelForModelKey is the inverse of ModelKeyForModel: the model name the
 	// metadata service knows for a canonical ModelKey ("Product" →
 	// "products"). Records that reach a client named by their ModelKey
@@ -568,6 +582,9 @@ type Service struct {
 	accessPolicies    AccessPolicyResolver
 	colCache          liveColsCache // live table columns (tablecols.go)
 	columnReadChecker ColumnReadChecker
+	relatedRead       func(ctx context.Context, user modelbase.AuthUser, model string) error
+	hostEnforced      bool // PermissionsEnforcedByHost with no Permissions service: the host authorizes
+	rsLogged          sync.Map
 	modelForModelKey  func(ctx context.Context, modelKey string) string
 	modelAliases      sync.Map // canonical event ModelKey → model as invoked (column_read.go)
 
@@ -697,6 +714,8 @@ func New(cfg Config) *Service {
 		optionDisplays:    cfg.OptionDisplayResolver,
 		accessPolicies:    cfg.AccessPolicyResolver,
 		columnReadChecker: cfg.ColumnReadChecker,
+		relatedRead:       cfg.RelatedReadAuthorizer,
+		hostEnforced:      cfg.PermissionsEnforcedByHost && cfg.Permissions == nil && !cfg.RequirePermissions,
 		modelForModelKey:  cfg.ModelForModelKey,
 
 		actorRolesResolver:        cfg.ActorRolesResolver,
@@ -913,6 +932,10 @@ func (s *Service) List(ctx context.Context, model string, user modelbase.AuthUse
 	if err := s.mergeExtensions(ctx, exts, items); err != nil {
 		return nil, query.PageMeta{}, err
 	}
+	// Relation summary columns (one batched query per summary per page, scoped
+	// like the child model's own list); before the mask so a gated summary key
+	// is removed like any column.
+	s.mergeRelationSummaries(ctx, model, tableMeta, mask, user, params, items)
 	items = mask.RedactRows(items)
 	s.resolveMediaURLs(ctx, user, tableMeta, items)
 	items = query.ProjectMaps(items, params.Fields)
