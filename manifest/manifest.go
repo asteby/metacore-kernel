@@ -1493,6 +1493,9 @@ type ModelDefinition struct {
 	// (pure UI): the columns that head a record in detail and card views.
 	TitleField    string `json:"title_field,omitempty"`
 	SubtitleField string `json:"subtitle_field,omitempty"`
+	// CurrencyField carries v3 Model.currency_field: the text column holding
+	// the ISO currency of each row's money values. See dynamic.ModelCurrencyField.
+	CurrencyField string `json:"currency_field,omitempty"`
 	// OptionMetrics are the option_metrics[] of this addon that AGGREGATE this
 	// model (Metric.Model == ModelKey), copied here so a host persisting only
 	// model definitions keeps them. The same entries are in

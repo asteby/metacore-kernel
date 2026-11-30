@@ -549,7 +549,7 @@ func mapModels(in []v3.Model) []ModelDefinition {
 			Label:             m.Label,
 			Extends:           m.Extends,
 			Scope:             string(m.Scope),
-			TranslationFields: m.TranslationFields,
+			TranslationFields: m.TranslatableFields(),
 		}
 		// An extension table carries the tenancy column implicitly (Validate
 		// forbids declaring it), so it is org-scoped like its target.
@@ -836,6 +836,7 @@ func mapModels(in []v3.Model) []ModelDefinition {
 		// TitleField / SubtitleField ride through verbatim (pure UI).
 		def.TitleField = m.TitleField
 		def.SubtitleField = m.SubtitleField
+		def.CurrencyField = m.CurrencyField
 		out = append(out, def)
 	}
 	return out
