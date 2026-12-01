@@ -2521,6 +2521,17 @@ func (p *WidgetParams) AllowsBranchScope() bool {
 	return p == nil || p.BranchScope == nil || *p.BranchScope
 }
 
+// HonoursPeriod reports whether the global period can actually bound this
+// widget: it must accept the override AND have a date column to bound
+// (query.date_field). Hosts MUST gate on it before building the aggregate: a
+// widget without date_field cannot take From/To (the engine would answer with
+// an error, and a host that swallows it makes the widget vanish), so it keeps
+// its own query.range and is shown as fixed. Nil-safe; false for widgets
+// without a query (block/custom decide for themselves).
+func (w DashboardWidget) HonoursPeriod() bool {
+	return w.Query != nil && w.Query.DateField != "" && w.Params.AllowsPeriodOverride()
+}
+
 // SupportsCompare reports whether the widget can show the comparison mode
 // (previous_period|same_period_last_year). With params.compare declared that
 // list decides; otherwise only the legacy compare.to the widget already had.

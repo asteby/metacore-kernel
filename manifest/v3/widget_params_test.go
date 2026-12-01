@@ -182,3 +182,42 @@ func hasWarn(ws []string, rule string) bool {
 	}
 	return false
 }
+
+// params.compare solo exige date_field: el periodo lo pone el filtro global.
+func TestWidgetParams_CompareNeedsNoRange(t *testing.T) {
+	w := map[string]interface{}{
+		"key": "x", "title": "t", "kind": "stat",
+		"query":  map[string]interface{}{"model": "S", "aggregate": "count", "date_field": "created_at"},
+		"params": map[string]interface{}{"compare": []interface{}{"previous_period"}}}
+	if _, err := validateWidgets(t, w); err != nil {
+		t.Fatalf("params.compare with date_field and no range must be valid: %v", err)
+	}
+	// El compare heredado (WidgetCompare) sigue exigiendo date_field + range.
+	w["params"] = nil
+	delete(w, "params")
+	w["compare"] = map[string]interface{}{"to": "previous_period"}
+	if _, err := validateWidgets(t, w); err == nil || !strings.Contains(err.Error(), "compare requires") {
+		t.Fatalf("legacy compare must still need range: %v", err)
+	}
+}
+
+func TestDashboardWidget_HonoursPeriod(t *testing.T) {
+	f := false
+	q := &WidgetQuery{Model: "S", DateField: "created_at"}
+	cases := []struct {
+		name string
+		w    DashboardWidget
+		want bool
+	}{
+		{"date_field, no params", DashboardWidget{Query: q}, true},
+		{"date_field, override true", DashboardWidget{Query: q, Params: &WidgetParams{}}, true},
+		{"pinned", DashboardWidget{Query: q, Params: &WidgetParams{PeriodOverride: &f}}, false},
+		{"no date_field", DashboardWidget{Query: &WidgetQuery{Model: "S"}}, false},
+		{"no query (block/custom)", DashboardWidget{}, false},
+	}
+	for _, c := range cases {
+		if got := c.w.HonoursPeriod(); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

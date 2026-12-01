@@ -378,8 +378,10 @@ func validateWidgetParams(where string, w DashboardWidget) []string {
 			errs = append(errs, fmt.Sprintf("%s.params.compare is only allowed for declarative kinds (got kind=%s)", where, w.Kind))
 		case !p.AllowsPeriodOverride():
 			errs = append(errs, fmt.Sprintf("%s.params.compare cannot be set with params.period_override=false (a fixed window has nothing to compare to)", where))
-		case w.Query != nil && (w.Query.DateField == "" || w.Query.Range == ""):
-			errs = append(errs, fmt.Sprintf("%s.params.compare requires query.date_field and query.range", where))
+		case w.Query != nil && w.Query.DateField == "":
+			// query.range is NOT required: with the global filter the period comes
+			// from the filter, the widget only needs a column to bound.
+			errs = append(errs, fmt.Sprintf("%s.params.compare requires query.date_field", where))
 		}
 		if w.Compare != nil && len(seen) > 0 {
 			if _, ok := seen[w.Compare.To]; !ok {

@@ -36,19 +36,35 @@ prev := spec
 if w.ApplyPrevious(&prev) { /* ejecutar tambien prev */ }
 ```
 
-- La zona del **negocio** (`loc`) manda; si es `nil` se usa `filter.TZ`; sin ninguna, UTC.
+- La zona del **negocio** (`loc`) manda; si es `nil` se usa `filter.TZ`; sin ninguna, UTC. Debe ser una zona IANA real: `time.Local` (la del SERVIDOR), `"Local"`, rutas (`/etc/localtime`, `../x`), `time.FixedZone` y cualquier zona cuyo nombre no cargue con `time.LoadLocation` se rechazan con `ErrFilterTZ` (`query.ValidateLocation`). Los alias de UTC (`Etc/UTC`, `GMT`, `Zulu`...) cuentan como UTC en el motor.
+- **tzdata**: el host debe traer la base de zonas (`import _ "time/tzdata"`; Ops ya lo hace) o `LoadLocation` falla en imagenes minimas. El Postgres tambien usa su propia tzdata: con una version vieja una frontera de horario recien cambiada puede agrupar un bucket corrido en el borde; mantener Postgres y Go con tzdata reciente.
 - Dias, semanas, meses y anios se calculan en esa zona y se convierten a UTC. Un pedido a las 23:30 locales cae en su dia local. Con cambio de horario los dias miden 23 o 25 horas y la frontera no se corre.
-- `previous_period`: los **mismos dias de calendario inmediatamente anteriores y contiguos**. Para `this_month` de marzo son 31 dias terminando el 28 de febrero. Si se quiere "el mes calendario anterior completo" el preset es `last_month` (para el 15 de marzo: del 1 al 28 de febrero).
+- `previous_period`: en los presets de calendario es el **periodo de calendario anterior** (`this_month`/`last_month` -> el mes anterior, `this_year` -> el anio anterior, semanas -> los 7 dias previos); en `today`, `last_7_days`, `last_30_days` y `custom`, los **mismos dias de calendario inmediatamente anteriores y contiguos**. El mes calendario anterior completo como PERIODO ACTUAL es el preset `last_month`.
 - `same_period_last_year`: las mismas fechas un anio atras; el 29 de febrero cae en el 28.
 - Filtro vacio: `Window.Bounded == false` y `Apply` no toca el spec (el widget conserva su `query.range`).
-- Los presets son el periodo calendario **completo** (`this_month` es del 1 al ultimo dia), igual que los tokens.
+- Los presets son el periodo calendario **completo** (`this_month` es del 1 al ultimo dia), igual que los tokens: `Window.Start/End` es el eje (la serie muestra el mes entero).
+
+### Modo «a la fecha» (el delta compara la misma duracion)
+
+Comparar 5 dias de marzo contra los 28 de febrero da un delta de -80% siempre (el «-100%» del 1 de diciembre contra noviembre completo). Por eso `Window` lleva, ademas del eje completo, el tramo comparable:
+
+| Campo | Significado |
+|-------|-------------|
+| `ToDate` | hubo recorte a la fecha |
+| `CurrentToDateEnd` (+ `...Date`) | fin del tramo actual comparable: fin de HOY en `this_week/this_month/this_year`; AHORA en `today`; `End` en el resto |
+| `ComparableStart/End` (+ `...Date`) | el tramo previo con la MISMA duracion transcurrida |
+| `PrevStart/PrevEnd` (+ `...Date`) | la ventana previa COMPLETA (eje o serie previa) |
+
+El 5 de marzo con `this_month`: actual comparable = 1-5 mar; `previous_period` -> 1-5 feb (no 29 ene-28 feb); `same_period_last_year` -> 1-5 mar del anio anterior. El 1 de diciembre -> `previous_period` = 1 de noviembre. El 29 de febrero de un bisiesto -> 28 de febrero del anio anterior; en meses cortos el previo se acota al mes. `today` se compara con ayer hasta la misma hora. `last_month`, rodantes y `custom` no se recortan: `ComparableStart/End == PrevStart/PrevEnd`, asi que el host SIEMPRE puede usar `ApplyCurrentToDate` y `ApplyComparable` para el delta y `Apply`/`ApplyPrevious` para el eje. Limite: sobre una columna `date` `today` no se puede recortar por hora (se compara el dia entero).
 
 ## Motor (`AggregateSpec`)
 
-- `From`, `To`: ventana `[From, To)` en UTC. Poner solo uno, o `To <= From`, es error (nunca se vuelve a `Range` en silencio).
+- `From`, `To`: ventana `[From, To)` en UTC. Poner solo uno, o `To <= From`, es error (nunca se vuelve a `Range` en silencio). Una serie con ventana explicita admite como maximo 405 dias (tope de buckets); un escalar o `group_by` no tiene tope.
+- **`DateOnly` + `FromDate`/`ToDate`** (columnas de tipo `date`, no timestamp): la ventana son las fechas civiles `[FromDate, ToDate)` (`Window.Apply` ya las llena) y se compara como fecha (`col >= CAST(? AS date)`), y la serie agrupa por la fecha guardada SIN `AT TIME ZONE`. Sin esto, comparar un `date` contra un instante lo convierte con la zona de sesion (UTC) y da numeros corridos un dia con cualquier zona distinta de UTC, sin error. El host conoce el tipo de la columna por el manifest y fija `DateOnly`; con `DateOnly` se ignoran `From/To` y `Location`, y `FromDate/ToDate` son obligatorios.
 - Serie (`DateField`): `From/To` acotan `DateField`.
 - Escalar y `group_by` (no tienen `DateField`): `From/To` acotan **`WindowField`**, que pasa a ser obligatorio. Sin `From/To`, esos caminos siguen sin aplicar `Range`, como siempre.
 - `Location`: con una zona distinta de UTC la serie agrupa por dia/semana/mes **local** (`date_trunc` sobre `col AT TIME ZONE`). Solo PostgreSQL; sqlite devuelve error en vez de agrupar en UTC sin avisar. La semana de la serie sigue siendo ISO (lunes); `week_start` solo afecta a las ventanas `this_week`/`last_week`.
+- `group_by` ordena por valor y desempata por la clave (`bucket_key ASC`): el top-N con empates es estable.
 - `AggregateResult.Truncated`: `true` cuando un `group_by` tenia mas grupos que el `Limit` (acotado a 1..24) y se recortaron. Antes el recorte era silencioso. Un cliente debe mostrar "top N".
 
 ## DashboardWidget.params
@@ -75,14 +91,14 @@ if w.ApplyPrevious(&prev) { /* ejecutar tambien prev */ }
 
 Errores: `params.currency` / `params.compare` fuera de enum o duplicados; `params.compare` en un widget `block`/`custom`, con `period_override: false`, o sin `query.date_field` y `query.range`; `compare.to` que no esta en `params.compare`; `params.currency` en `block`/`custom`.
 
-Avisos (no fallan): `[widget_compare_unknown]` (`compare.to` con un valor distinto de los dos conocidos), `[widget_period_without_date_field]` (`period_override: true` explicito sin `query.date_field`: la ventana global no tiene columna que acotar). Un widget sin `params` no genera ningun aviso nuevo.
+Avisos (no fallan): `[widget_compare_unknown]` (`compare.to` con un valor distinto de los dos conocidos), `[widget_period_without_date_field]` (`period_override: true` explicito sin `query.date_field`: la ventana global no tiene columna que acotar). `[widget_compare_unknown]` se evalua tambien en widgets SIN `params` si su `compare.to` es un valor desconocido (solo avisa); `[widget_period_without_date_field]` exige `params` explicito, asi que un widget sin `params` no genera ese aviso. `params.compare` exige `query.date_field` pero NO `query.range` (el periodo lo pone el filtro global); el `compare` heredado de `WidgetCompare` sigue exigiendo `date_field` y `range`.
 
 ## Contrato para el host (Ops)
 
 1. Leer el filtro del request, `Validate()` (400 con el error si falla) y resolver con la zona del negocio.
-2. Por widget: si `!Params.AllowsPeriodOverride()` usar su `query.range` como siempre; si no, `w.Apply(&spec)` (y `WindowField = query.date_field` en los widgets escalares y de grupo).
+2. Por widget: **`DashboardWidget.HonoursPeriod()`** (= acepta el override Y tiene `query.date_field`). Si es `false` el widget conserva su `query.range` y se muestra como fijo; NO se le aplica la ventana (sin `date_field` el motor responde error por falta de `WindowField`, y un host que lo traga hace desaparecer el widget). Si es `true`: `w.Apply(&spec)` para el eje, `WindowField = query.date_field` en escalares y `group_by`, y `spec.DateOnly = true` si la columna es de tipo `date`.
 3. Sucursales: `filter.Branches` vacia = todas; si `!Params.AllowsBranchScope()` ignorarla. Aplicarla con el alcance de sucursal del host (el kernel no sabe de sucursales).
-4. Comparativo: usar `SupportsCompare(filter.Compare)`; si no lo soporta, no pintar delta.
+4. Comparativo: usar `SupportsCompare(filter.Compare)`; si no lo soporta, no pintar delta. El delta se calcula con `ApplyCurrentToDate` contra `ApplyComparable` (misma duracion), nunca con la ventana completa.
 5. Si `Truncated`, indicarlo en la tarjeta.
 
 ## Fuera de alcance de este cambio
@@ -90,4 +106,5 @@ Avisos (no fallan): `[widget_compare_unknown]` (`compare.to` con un valor distin
 - No hay conversion de moneda ni suma entre monedas.
 - `last_hour` / `last_24_hours` (enum del schema de `query.range`) siguen sin resolverse en `resolveRange`; no se tocan.
 - La serie con `Location` agrupa semanas por lunes ISO.
+- Las ventanas de calendario con medianoche inexistente (America/Santiago) arrancan en el primer instante del dia local (01:00).
 - SDK: regenerar `manifest-v3.ts` (tygo); el tipo `DashboardFilter` vive en `query`, no en el manifest, y el SDK lo declara a mano.
