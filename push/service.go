@@ -13,9 +13,11 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/asteby/metacore-kernel/redact"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -147,6 +149,12 @@ type Payload struct {
 	Vibrate  []int          `json:"vibrate,omitempty"`
 	Silent   bool           `json:"silent,omitempty"`
 	Renotify bool           `json:"renotify,omitempty"`
+
+	// TTL (seconds) and Urgency (very-low|low|normal|high) shape the push
+	// service request, not the payload (never serialized). Zero values keep the
+	// historical defaults (86400 / high), so existing callers are unchanged.
+	TTL     int    `json:"-"`
+	Urgency string `json:"-"`
 }
 
 // SendToUser fans out a payload to every subscription the user has.
@@ -208,9 +216,26 @@ func (s *Service) BroadcastToOrg(ctx context.Context, tenantID uuid.UUID, resolv
 // Send delivers to a single subscription using AES128GCM payload encryption
 // and a proper VAPID JWT (RFC 8292). Returns the HTTP status observed.
 func (s *Service) Send(ctx context.Context, sub *PushSubscription, p Payload) (int, error) {
+	r, err := s.SendDetailed(ctx, sub, p)
+	return r.Status, err
+}
+
+// Result is the answer of the push service: the HTTP status and, on a
+// non-2xx answer, a bounded and scrubbed reason (the body explains, e.g., why
+// Apple answers 403). Reason never carries credentials and is safe to log.
+type Result struct {
+	Status int
+	Reason string
+}
+
+const maxReasonBytes = 512
+
+// SendDetailed is Send plus the bounded reason of a rejection. Payload.TTL and
+// Payload.Urgency, when set, replace the 86400 / high defaults.
+func (s *Service) SendDetailed(ctx context.Context, sub *PushSubscription, p Payload) (Result, error) {
 	plaintext, err := json.Marshal(p)
 	if err != nil {
-		return 0, err
+		return Result{}, err
 	}
 
 	var body []byte
@@ -220,7 +245,7 @@ func (s *Service) Send(ctx context.Context, sub *PushSubscription, p Payload) (i
 	if s.vapidPriv != nil && sub.P256DH != "" && sub.Auth != "" {
 		enc, err := encryptPayload(sub.P256DH, sub.Auth, plaintext)
 		if err != nil {
-			return 0, fmt.Errorf("push: encrypt: %w", err)
+			return Result{}, fmt.Errorf("push: encrypt: %w", err)
 		}
 		body = enc.ciphertext
 		contentType = "application/octet-stream"
@@ -231,11 +256,21 @@ func (s *Service) Send(ctx context.Context, sub *PushSubscription, p Payload) (i
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sub.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return 0, err
+		return Result{}, err
+	}
+	ttl := p.TTL
+	if ttl <= 0 {
+		ttl = 86400
+	}
+	urgency := p.Urgency
+	switch urgency {
+	case "very-low", "low", "normal", "high":
+	default:
+		urgency = "high"
 	}
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("TTL", "86400")
-	req.Header.Set("Urgency", "high")
+	req.Header.Set("TTL", strconv.Itoa(ttl))
+	req.Header.Set("Urgency", urgency)
 	if contentEncoding != "" {
 		req.Header.Set("Content-Encoding", contentEncoding)
 	}
@@ -243,18 +278,24 @@ func (s *Service) Send(ctx context.Context, sub *PushSubscription, p Payload) (i
 	if s.vapidECDSA != nil && s.pub != "" {
 		token, err := s.createVAPIDToken(sub.Endpoint)
 		if err != nil {
-			return 0, fmt.Errorf("push: vapid jwt: %w", err)
+			return Result{}, fmt.Errorf("push: vapid jwt: %w", err)
 		}
 		req.Header.Set("Authorization", fmt.Sprintf("vapid t=%s, k=%s", token, s.pub))
 	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return 0, err
+		return Result{}, err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
 	status := resp.StatusCode
+	res := Result{Status: status}
+	if status >= 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxReasonBytes))
+		res.Reason = redact.TruncateRunes(redact.String(redact.StripControls(string(b))), 200)
+	} else {
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}
 	if IsExpiredStatus(status) {
 		if s.onExpired != nil {
 			_ = s.onExpired(ctx, sub)
@@ -262,7 +303,7 @@ func (s *Service) Send(ctx context.Context, sub *PushSubscription, p Payload) (i
 			_ = s.Unsubscribe(ctx, sub.Endpoint)
 		}
 	}
-	return status, nil
+	return res, nil
 }
 
 // IsExpiredStatus reports whether an HTTP response status from a push endpoint
