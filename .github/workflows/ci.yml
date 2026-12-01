@@ -110,9 +110,9 @@ jobs:
       # data_owner_id y estados monotonos en Postgres real. No se pueden saltar en silencio.
       - name: payments ledger external (Postgres, no skips)
         run: |
-          go test -count=1 -race -v -run 'TestRecordExternal|TestObserveMonotonicAfterRecord|TestMigrateAddsBranchColumns|TestHostRecordContract|TestLedgerOverConformingProvider/Postgres' ./payments/ledger/ | tee ledger-ext.log
+          go test -count=1 -race -v -run 'TestRecordExternal|TestObserveMonotonicAfterRecord|TestMigrate|TestHostRecordContract|TestLedgerOverConformingProvider|TestTenancy|TestOneCurrency|TestGuestObserve|TestPartialRefunds|TestRecordedPayment/Postgres' ./payments/ledger/ | tee ledger-ext.log
           if grep -q -- "--- SKIP" ledger-ext.log; then echo "a ledger Postgres test was skipped" >&2; exit 1; fi
-          test "$(grep -c -- '^    --- PASS: Test.*/Postgres' ledger-ext.log)" -ge 10
+          test "$(grep -c -- '^--- PASS: Test' ledger-ext.log)" -ge 19
       # Puente legado: candado por fila y cursor con dos aplicadores a la vez.
       - run: go test -count=1 -race -v -run '/postgres' ./legacybridge/
       # Diagnostico de addons: concurrencia del agregador, jsonb y migracion 0009 en Postgres real.

@@ -62,6 +62,9 @@ func validOutcome(o payments.Outcome) error {
 			errs = append(errs, "amount_refunded: "+err.Error())
 		}
 	}
+	if o.Card != nil {
+		errs = append(errs, o.Card.CheckLengths()...)
+	}
 	if !capability.ValidCurrency(o.Currency) {
 		errs = append(errs, "currency must be ISO 4217")
 	}
@@ -149,9 +152,9 @@ func (l *Ledger) observe(ctx context.Context, org uuid.UUID, provider string, o 
 		case decision.Decision == payments.Apply || corrected:
 			applyOutcome(updates, row, o, now)
 			applied, prevStatus, prevRefunded = true, p.Status, row.AmountRefunded
-			if corrected {
-				updates["anomaly"], updates["anomaly_status"] = "", ""
-			}
+			// A consistent read the lifecycle accepts closes whatever anomaly an
+			// earlier read left on the payment (a late refund, a stale total).
+			updates["anomaly"], updates["anomaly_status"] = "", ""
 			publish = o.Status != payments.StatusPending && o.Status != payments.StatusRequiresAction
 		case decision.Decision == payments.Anomaly:
 			updates["anomaly"], updates["anomaly_status"] = decision.Reason, string(o.Status)

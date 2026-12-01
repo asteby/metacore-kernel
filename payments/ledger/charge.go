@@ -37,8 +37,9 @@ type ChargeRequest struct {
 	// live hold exists).
 	HoldToken string
 	Market    string
-	// BranchID / DataOwnerID stamp the payment (uuid strings, optional). Empty:
-	// taken from the context (dynamic.BranchIDFromContext / OwnerScope), else NULL.
+	// BranchID / DataOwnerID stamp the payment (uuid strings, optional, host
+	// only). Empty: the call's own (Config.Tenancy), else NULL; an explicit
+	// value must match it or be approved by Config.TenancyResolver.
 	BranchID    string
 	DataOwnerID string
 	// Cash details of a drawer payment (tendered, change, rounding).
@@ -78,7 +79,7 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 	if err := validateCharge(req); err != nil {
 		return ChargeResult{}, err
 	}
-	stamp, err := resolveTenancy(ctx, req.BranchID, req.DataOwnerID)
+	tenant, err := l.resolveTenancy(ctx, org, req.BranchID, req.DataOwnerID)
 	if err != nil {
 		return ChargeResult{}, err
 	}
@@ -101,6 +102,9 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 		}
 		doc, err := l.document(tx, org, req.DocumentType, req.DocumentID)
 		if err != nil {
+			return err
+		}
+		if err := checkDocumentCurrency(doc.Payments, req.Currency); err != nil {
 			return err
 		}
 		// The key is unique per provider: a key reused with another provider
@@ -126,7 +130,7 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 			DeviceID: req.DeviceID, IdempotencyKey: req.IdempotencyKey, Status: string(payments.StatusPending),
 			Amount: req.Amount, Currency: req.Currency, DocumentTotal: strPtr(req.DocumentTotal), AmountRefunded: "0", Seller: jsonPtr(req.Seller),
 			TestMode: req.TestMode, CreatedBy: req.Caller, CreatedAt: now, UpdatedAt: now,
-			BranchID: stamp.branch, DataOwnerID: stamp.owner,
+			BranchID: tenant.branch, DataOwnerID: tenant.owner,
 		}
 		if req.Channel == payments.ChannelCash {
 			// Drawer cash: counted by staff, nothing to re-read.

@@ -3,6 +3,7 @@ package payments
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -214,6 +215,9 @@ func (p Payment) Validate() []string {
 		if p.Card.Last4 != "" && !last4Re.MatchString(p.Card.Last4) {
 			bad("card.last4 must be four digits")
 		}
+		for _, p := range p.Card.CheckLengths() {
+			bad("%s", p)
+		}
 	}
 	if p.Seller != nil {
 		if err := ValidateSeller(*p.Seller, p.Amount, cur); err != nil {
@@ -287,4 +291,21 @@ func ValidateSeller(s Seller, amount, currency string) error {
 		return fmt.Errorf("seller.application_fee %s must be within [0, amount]", fee)
 	}
 	return nil
+}
+
+// MaxCardField is the longest value accepted for the free-text fields of a
+// Card (brand, auth_code, entry_mode, type): a provider answer is not allowed
+// to store arbitrary blobs in a payment row.
+const MaxCardField = 64
+
+// CheckLengths reports the Card fields longer than MaxCardField.
+func (c Card) CheckLengths() []string {
+	var out []string
+	for name, v := range map[string]string{"type": c.Type, "brand": c.Brand, "auth_code": c.AuthCode, "entry_mode": c.EntryMode} {
+		if len(v) > MaxCardField {
+			out = append(out, fmt.Sprintf("card.%s is longer than %d bytes", name, MaxCardField))
+		}
+	}
+	sort.Strings(out)
+	return out
 }

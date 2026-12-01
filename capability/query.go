@@ -677,7 +677,7 @@ func (e Executor) Run(ctx context.Context, c Contract, org uuid.UUID, market str
 			}
 			res.Results[i] = e.one(ctx, c, org, market, p, input, invoke)
 			e.reportFailure(ctx, c, org, market, res.Results[i])
-			e.Breaker.Observe(res.Results[i])
+			e.Breaker.Observe(c.Key, org, res.Results[i])
 		}(i, p)
 	}
 	wg.Wait()

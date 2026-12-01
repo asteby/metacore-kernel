@@ -3,11 +3,11 @@ package ledger
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/asteby/metacore-kernel/capability"
-	"github.com/asteby/metacore-kernel/dynamic"
 	"github.com/asteby/metacore-kernel/payments"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -138,6 +138,10 @@ func TestRecordExternalMoneyPerRow(t *testing.T) {
 		bad("no ref", func(r *ExternalPayment) { r.ProviderRef = " " })
 		bad("no status", func(r *ExternalPayment) { r.Status = "" })
 		bad("unknown status word", func(r *ExternalPayment) { r.Status, r.ProviderStatus = "", "on_the_moon" })
+		// Ambiguous words are not mapped unless the host declares them.
+		for _, w := range []string{"approved", "complete", "completed", "success"} {
+			bad("ambiguous "+w, func(r *ExternalPayment) { r.Status, r.ProviderStatus = "", w })
+		}
 		bad("refunded above amount", func(r *ExternalPayment) { r.Status, r.AmountRefunded = payments.StatusPartiallyRefunded, "150.00" })
 		bad("refunds on open payment", func(r *ExternalPayment) { r.Status, r.AmountRefunded = payments.StatusPending, "10.00" })
 		bad("bad branch", func(r *ExternalPayment) { r.BranchID = "not-a-uuid" })
@@ -146,7 +150,7 @@ func TestRecordExternalMoneyPerRow(t *testing.T) {
 		}
 		// Currency by row, no conversion: JPY (0 decimals) next to MXN and USD.
 		jp := ext("jp", "paid")
-		jp.Currency, jp.Amount = "JPY", "1500"
+		jp.Currency, jp.Amount, jp.DocumentID = "JPY", "1500", "SO-JP"
 		us := ext("us", "paid")
 		us.Currency, us.Amount, us.DocumentID = "USD", "12.34", "SO-10"
 		for _, r := range []ExternalPayment{jp, us, ext("mx", "paid")} {
@@ -165,10 +169,12 @@ func TestRecordExternalMoneyPerRow(t *testing.T) {
 func TestRecordExternalProviderStatusMapping(t *testing.T) {
 	eachDialect(t, func(t *testing.T, db *gorm.DB) {
 		h := newHarness(t, db)
-		h.l.cfg.StatusAliases = map[string]map[string]payments.Status{"mercadopago": {"charged_back_review": payments.StatusPaid}}
+		// approved is provider-dependent: mercadopago declares it (key spelled
+		// with a capital and a dash on purpose: keys are normalized).
+		h.l.cfg.StatusAliases = map[string]map[string]payments.Status{"mercadopago": {"Approved": payments.StatusPaid, "In-Mediation-Review": payments.StatusPending}}
 		for word, want := range map[string]payments.Status{
-			"approved": payments.StatusPaid, "in_process": payments.StatusPending, "rejected": payments.StatusFailed,
-			"requires_capture": payments.StatusAuthorized, "Canceled": payments.StatusCancelled, "charged_back_review": payments.StatusPaid,
+			"approved": payments.StatusPaid, "in_process": payments.StatusPending, "In-Process": payments.StatusPending, "rejected": payments.StatusFailed,
+			"requires_capture": payments.StatusAuthorized, "Canceled": payments.StatusCancelled, "in mediation review": payments.StatusPending,
 		} {
 			r := ext("ps_"+word, "")
 			r.ProviderStatus = word
@@ -183,7 +189,7 @@ func TestRecordExternalProviderStatusMapping(t *testing.T) {
 func TestRecordExternalGuestRules(t *testing.T) {
 	eachDialect(t, func(t *testing.T, db *gorm.DB) {
 		h := newHarness(t, db)
-		r := ext("g1", "paid")
+		r := ext("g1", "pending")
 		r.Caller, r.Provider = "clip", "mercadopago"
 		if _, err := h.l.RecordExternal(ctx, h.org, r); ErrorCode(err) != CodeForbidden {
 			t.Fatalf("another provider: %v", err)
@@ -196,6 +202,36 @@ func TestRecordExternalGuestRules(t *testing.T) {
 		got, err := h.l.RecordExternal(ctx, h.org, r)
 		if err != nil || got.Payment.Provider != "mercadopago" {
 			t.Fatalf("own: %+v %v", got, err)
+		}
+		// A guest cannot assert settled money: only open states, the rest
+		// arrives through Observe with the provider re-read.
+		for _, st := range []string{"paid", "refunded", "failed", "cancelled"} {
+			s := ext("g-"+st, st)
+			s.Caller = "mercadopago"
+			if _, err := h.l.RecordExternal(ctx, h.org, s); ErrorCode(err) != CodeForbidden {
+				t.Fatalf("guest recorded %s: %v", st, err)
+			}
+		}
+		for _, st := range []string{"requires_action", "authorized", "at_device"} {
+			s := ext("g-"+st, st)
+			s.Caller = "mercadopago"
+			if _, err := h.l.RecordExternal(ctx, h.org, s); err != nil {
+				t.Fatalf("guest %s: %v", st, err)
+			}
+		}
+		// No IsPaymentsProvider configured: a guest can never be verified.
+		h.l.cfg.IsPaymentsProvider = nil
+		s := ext("g-nil", "pending")
+		s.Caller = "mercadopago"
+		if _, err := h.l.RecordExternal(ctx, h.org, s); ErrorCode(err) != CodeForbidden {
+			t.Fatalf("nil IsPaymentsProvider: %v", err)
+		}
+		if _, err := h.l.Observe(ctx, h.org, "mercadopago", "", payments.Outcome{OrderRef: "SO-9", Status: payments.StatusPaid, Amount: "100.00", Currency: "MXN", ProviderRef: "g1"}, payments.SourceWebhook); ErrorCode(err) != CodeForbidden {
+			t.Fatalf("nil IsPaymentsProvider on Observe: %v", err)
+		}
+		// The host (caller "") is trusted with any state.
+		if _, err := h.l.RecordExternal(ctx, h.org, ext("host-paid", "paid")); err != nil {
+			t.Fatalf("host: %v", err)
 		}
 	})
 }
@@ -291,62 +327,6 @@ func TestRefundUpdatesKeepPaymentFacts(t *testing.T) {
 	})
 }
 
-func TestRecordExternalStampsBranchAndOwner(t *testing.T) {
-	eachDialect(t, func(t *testing.T, db *gorm.DB) {
-		h := newHarness(t, db)
-		b1, o1 := uuid.New(), uuid.New()
-		r := ext("br1", "paid")
-		r.BranchID, r.DataOwnerID = b1.String(), o1.String()
-		got, err := h.l.RecordExternal(ctx, h.org, r)
-		if err != nil || got.Payment.BranchID != b1.String() || got.Payment.DataOwnerID != o1.String() {
-			t.Fatalf("explicit: %+v %v", got.Payment, err)
-		}
-		// From the context the host already carries.
-		b2, o2 := uuid.New(), uuid.New()
-		cx := dynamic.WithBranchID(context.Background(), b2.String())
-		cx = dynamic.WithOwnerScope(cx, dynamic.OwnerScope{Mode: dynamic.OwnerModeTenant, Write: o2, Read: []uuid.UUID{o2}})
-		if got, err = h.l.RecordExternal(cx, h.org, ext("br2", "paid")); err != nil || got.Payment.BranchID != b2.String() || got.Payment.DataOwnerID != o2.String() {
-			t.Fatalf("context: %+v %v", got.Payment, err)
-		}
-		// Explicit wins over context; legacy owner mode stamps nothing.
-		cx = dynamic.WithOwnerScope(dynamic.WithBranchID(context.Background(), b2.String()), dynamic.OwnerScope{Mode: dynamic.OwnerModeLegacy, Write: o2})
-		r = ext("br3", "paid")
-		r.BranchID = b1.String()
-		if got, err = h.l.RecordExternal(cx, h.org, r); err != nil || got.Payment.BranchID != b1.String() || got.Payment.DataOwnerID != "" {
-			t.Fatalf("explicit over context: %+v %v", got.Payment, err)
-		}
-		// No branch tenancy: NULL, as before.
-		if got, err = h.l.RecordExternal(ctx, h.org, ext("br4", "paid")); err != nil || got.Payment.BranchID != "" || got.Payment.DataOwnerID != "" {
-			t.Fatalf("none: %+v %v", got.Payment, err)
-		}
-		// The updated event rides the branch of the payment (dispatcher stamp).
-		var branches []string
-		h2 := newHarness(t, db)
-		h2.l.cfg.Publish = func(c context.Context, _, ev string, _ uuid.UUID, _ any) error {
-			if ev == capability.CommercePaymentsUpdated {
-				branches = append(branches, dynamic.BranchIDFromContext(c))
-			}
-			return nil
-		}
-		r = ext("br5", "paid")
-		r.BranchID = b1.String()
-		if _, err = h2.l.RecordExternal(ctx, h2.org, r); err != nil || len(branches) != 1 || branches[0] != b1.String() {
-			t.Fatalf("event branch %v %v", branches, err)
-		}
-		// StartCharge (drawer cash) and refunds carry it too.
-		cc := cashCharge("kb", "100.00")
-		cc.BranchID = b1.String()
-		res, err := h.l.StartCharge(ctx, h.org, cc)
-		if err != nil || res.Payment.BranchID != b1.String() {
-			t.Fatalf("charge: %+v %v", res.Payment, err)
-		}
-		rf, err := h.l.CreateRefund(ctx, h.org, RefundRequest{PaymentID: res.Payment.ID, Amount: "10", Destination: payments.RefundToCash, IdempotencyKey: "rk"})
-		if err != nil || rf.Refund.BranchID != b1.String() {
-			t.Fatalf("refund: %+v %v", rf.Refund, err)
-		}
-	})
-}
-
 // Ledgers created by an older kernel get the columns, once, idempotently.
 func TestMigrateAddsBranchColumns(t *testing.T) {
 	eachDialect(t, func(t *testing.T, db *gorm.DB) {
@@ -396,7 +376,7 @@ func TestHostRecordContract(t *testing.T) {
 		hq := HostQuerier{Ledger: h.l}
 		in := map[string]any{
 			"document_type": "sales_order", "document_id": "SO-7", "channel": "online", "provider": "mercadopago",
-			"provider_ref": "hq1", "amount": "50.00", "currency": "MXN", "provider_status": "approved",
+			"provider_ref": "hq1", "amount": "50.00", "currency": "MXN", "provider_status": "succeeded",
 		}
 		call := func(caller string) (map[string]any, error) {
 			res, err := hq.Query(ctx, capability.Query{Org: h.org, Capability: ChargeRecord, Input: in, Caller: caller})
@@ -415,9 +395,37 @@ func TestHostRecordContract(t *testing.T) {
 		if err != nil || out["payment"].(map[string]any)["status"] != "paid" || out["replay"] != nil {
 			t.Fatalf("%v %v", out, err)
 		}
-		if out, err = call("mercadopago"); err != nil || out["replay"] != true {
+		if out, err = call(""); err != nil || out["replay"] != true {
 			t.Fatalf("replay: %v %v", out, err)
 		}
+		// A guest replay of an open payment, a guest cannot set tenancy and the
+		// pinned q.Provider never decides who a guest records as.
+		in["provider_ref"], in["status"] = "hq2", "pending"
+		delete(in, "provider_status")
+		if out, err = call("mercadopago"); err != nil || out["payment"].(map[string]any)["status"] != "pending" {
+			t.Fatalf("guest open payment: %v %v", out, err)
+		}
+		if out, err = call("mercadopago"); err != nil || out["replay"] != true {
+			t.Fatalf("guest replay: %v %v", out, err)
+		}
+		in["branch_id"] = uuid.New().String()
+		if _, err = call("mercadopago"); err == nil {
+			t.Fatal("a guest set branch_id")
+		}
+		delete(in, "branch_id")
+		in["provider_ref"], in["provider"] = "hq3", "clip"
+		res, qerr := hq.Query(ctx, capability.Query{Org: h.org, Capability: ChargeRecord, Input: in, Caller: "mercadopago", Provider: "mercadopago"})
+		if raw, err := res.One(); qerr != nil || err == nil {
+			t.Fatalf("guest recorded as another provider: %s %v", raw, err)
+		}
+		// q.Provider fixed to another provider does not redirect a guest.
+		in["provider"], in["provider_ref"] = "mercadopago", "hq4"
+		res, qerr = hq.Query(ctx, capability.Query{Org: h.org, Capability: ChargeRecord, Input: in, Caller: "mercadopago", Provider: "clip"})
+		raw, oerr := res.One()
+		if qerr != nil || oerr != nil || !strings.Contains(string(raw), `"provider":"mercadopago"`) {
+			t.Fatalf("pinned provider redirected a guest: %s %v %v", raw, qerr, oerr)
+		}
+		in["provider"], in["provider_ref"] = "mercadopago", "hq1"
 		if _, err = call("clip"); err == nil {
 			t.Fatal("another provider recorded as mercadopago")
 		}

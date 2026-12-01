@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"regexp"
 
 	"gorm.io/gorm"
 )
@@ -39,6 +40,17 @@ func Migrate(ctx context.Context, db *gorm.DB) error {
 			return err
 		}
 		for _, q := range Schema(tx.Dialector.Name()) {
+			if isPostgres(tx) {
+				// ALTER TABLE ... IF NOT EXISTS and CREATE INDEX ... IF NOT EXISTS
+				// take their table lock BEFORE checking the object exists, and
+				// every replica would repeat that at every boot. The catalog is
+				// read without a lock instead: nothing present, nothing run.
+				if present, err := alreadyThere(tx, q); err != nil {
+					return err
+				} else if present {
+					continue
+				}
+			}
 			if err := tx.Exec(q).Error; err != nil {
 				return err
 			}
@@ -184,8 +196,13 @@ func Schema(dialect string) []string {
 	// nullable columns, no default, so Postgres adds them without rewriting
 	// the table. Tables created by an older kernel get them here; on SQLite
 	// Migrate adds them (SQLite has no ADD COLUMN IF NOT EXISTS). The indexes
-	// are PARTIAL (branch_id IS NOT NULL): empty when created, so building
-	// them never blocks writers on a populated table.
+	// are PARTIAL (WHERE branch_id IS NOT NULL): they start empty and stay
+	// small, but CREATE INDEX (not CONCURRENTLY: it cannot run in the
+	// migration transaction) still scans the table once under a SHARE lock,
+	// which blocks writers for that scan. Migrate only runs it when the index
+	// is missing (once), bounded by lock_timeout while it waits for the lock;
+	// a host with a very large table runs the CONCURRENTLY form by hand and
+	// boots with SkipMigrate.
 	if dialect == "postgres" {
 		for _, t := range []string{TablePayments, TableRefunds} {
 			for _, c := range BranchColumns {
@@ -235,4 +252,27 @@ func lockKey(name string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("metacore:payments:" + name))
 	return int64(h.Sum64())
+}
+
+var (
+	addColumnRe = regexp.MustCompile(`(?i)^ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+) `)
+	indexRe     = regexp.MustCompile(`(?i)^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+) `)
+)
+
+// alreadyThere reports whether the column or index a Postgres DDL statement
+// would add already exists in the current schema, reading the catalog (no
+// table lock). Other statements are never "already there".
+func alreadyThere(tx *gorm.DB, stmt string) (bool, error) {
+	var n int64
+	switch {
+	case addColumnRe.MatchString(stmt):
+		m := addColumnRe.FindStringSubmatch(stmt)
+		err := tx.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?`, m[1], m[2]).Scan(&n).Error
+		return n > 0, err
+	case indexRe.MatchString(stmt):
+		m := indexRe.FindStringSubmatch(stmt)
+		err := tx.Raw(`SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?`, m[1]).Scan(&n).Error
+		return n > 0, err
+	}
+	return false, nil
 }

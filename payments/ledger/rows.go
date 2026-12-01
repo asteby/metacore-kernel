@@ -42,7 +42,7 @@ type paymentRow struct {
 	CreatedBy      string     `gorm:"column:created_by"`
 	BranchID       *uuid.UUID `gorm:"column:branch_id"`
 	DataOwnerID    *uuid.UUID `gorm:"column:data_owner_id"`
-	ExpiresAt     *time.Time `gorm:"column:expires_at"`
+	ExpiresAt      *time.Time `gorm:"column:expires_at"`
 	LastCheckedAt  *time.Time `gorm:"column:last_checked_at"`
 	PaidAt         *time.Time `gorm:"column:paid_at"`
 	CreatedAt      time.Time  `gorm:"column:created_at"`
@@ -96,7 +96,7 @@ type refundRow struct {
 	CreatedBy       string     `gorm:"column:created_by"`
 	BranchID        *uuid.UUID `gorm:"column:branch_id"`
 	DataOwnerID     *uuid.UUID `gorm:"column:data_owner_id"`
-	SettledAt      *time.Time `gorm:"column:settled_at"`
+	SettledAt       *time.Time `gorm:"column:settled_at"`
 	CreatedAt       time.Time  `gorm:"column:created_at"`
 	UpdatedAt       time.Time  `gorm:"column:updated_at"`
 }
@@ -191,7 +191,7 @@ func (r paymentRow) payment() payments.Payment {
 		Seller: decodeInto[payments.Seller](r.Seller), TestMode: r.TestMode, Anomaly: r.Anomaly,
 		CancelledFrom: payments.Status(r.CancelledFrom),
 		BranchID:      uuidStr(r.BranchID), DataOwnerID: uuidStr(r.DataOwnerID),
-		PaidAt:       r.PaidAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		PaidAt: r.PaidAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	if r.ProviderRef != nil {
 		p.ProviderRef = *r.ProviderRef

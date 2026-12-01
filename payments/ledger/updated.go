@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/asteby/metacore-kernel/capability"
-	"github.com/asteby/metacore-kernel/dynamic"
 	"github.com/asteby/metacore-kernel/payments"
 	"github.com/google/uuid"
 )
@@ -54,7 +53,7 @@ func (l *Ledger) safePublish(ctx context.Context, emitter, event string, org uui
 // and for a payment recorded from outside the ledger (RecordExternal), so a
 // shadow consumer sees every change. It is only a signal: the payment id is
 // the handle, the subscriber re-reads. The payment's branch rides on the
-// context (dynamic.WithBranchID), which the dispatcher stamps as branch_id.
+// context (Config.WithBranch), which the dispatcher stamps as branch_id.
 func (l *Ledger) publishUpdated(ctx context.Context, org uuid.UUID, row paymentRow, change string, prev payments.Status, occurredAt string, source payments.Source) {
 	if l.cfg.Publish == nil {
 		return
@@ -82,8 +81,10 @@ func (l *Ledger) publishUpdated(ctx context.Context, org uuid.UUID, row paymentR
 			payload[k] = v
 		}
 	}
-	if row.BranchID != nil && dynamic.BranchIDFromContext(ctx) == "" {
-		ctx = dynamic.WithBranchID(ctx, row.BranchID.String())
+	// The event always carries the branch of the ROW, not whoever triggered the
+	// change (a webhook has none; a staff action may be in another branch).
+	if row.BranchID != nil && l.cfg.WithBranch != nil {
+		ctx = l.cfg.WithBranch(ctx, row.BranchID.String())
 	}
 	l.safePublish(ctx, p.Provider, capability.CommercePaymentsUpdated, org, payload)
 }
