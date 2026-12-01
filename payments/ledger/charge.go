@@ -37,6 +37,10 @@ type ChargeRequest struct {
 	// live hold exists).
 	HoldToken string
 	Market    string
+	// BranchID / DataOwnerID stamp the payment (uuid strings, optional). Empty:
+	// taken from the context (dynamic.BranchIDFromContext / OwnerScope), else NULL.
+	BranchID    string
+	DataOwnerID string
 	// Cash details of a drawer payment (tendered, change, rounding).
 	Cash *payments.CashTender
 	// Seller routes a marketplace payment.
@@ -74,9 +78,13 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 	if err := validateCharge(req); err != nil {
 		return ChargeResult{}, err
 	}
+	stamp, err := resolveTenancy(ctx, req.BranchID, req.DataOwnerID)
+	if err != nil {
+		return ChargeResult{}, err
+	}
 	var res ChargeResult
 	var created *paymentRow
-	err := l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockDocument(tx, org, req.DocumentType, req.DocumentID); err != nil {
 			return err
 		}
@@ -118,6 +126,7 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 			DeviceID: req.DeviceID, IdempotencyKey: req.IdempotencyKey, Status: string(payments.StatusPending),
 			Amount: req.Amount, Currency: req.Currency, DocumentTotal: strPtr(req.DocumentTotal), AmountRefunded: "0", Seller: jsonPtr(req.Seller),
 			TestMode: req.TestMode, CreatedBy: req.Caller, CreatedAt: now, UpdatedAt: now,
+			BranchID: stamp.branch, DataOwnerID: stamp.owner,
 		}
 		if req.Channel == payments.ChannelCash {
 			// Drawer cash: counted by staff, nothing to re-read.

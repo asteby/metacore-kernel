@@ -98,6 +98,7 @@ func (l *Ledger) CreateRefund(ctx context.Context, org uuid.UUID, req RefundRequ
 			IdempotencyKey: req.IdempotencyKey, SourceType: req.SourceType, SourceID: req.SourceID,
 			CreditNoteRequired: req.CreditNoteRequired, AdjustsTotal: req.AdjustsTotal, RefundApplicationFee: req.RefundApplicationFee,
 			CreatedBy: req.Caller, CreatedAt: now, UpdatedAt: now,
+			BranchID: row.BranchID, DataOwnerID: row.DataOwnerID,
 		}
 		if req.Destination == payments.RefundToOriginal {
 			r.Provider = p.Provider

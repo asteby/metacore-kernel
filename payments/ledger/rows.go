@@ -40,7 +40,9 @@ type paymentRow struct {
 	AnomalyStatus  string     `gorm:"column:anomaly_status"`
 	CancelledFrom  string     `gorm:"column:cancelled_from"`
 	CreatedBy      string     `gorm:"column:created_by"`
-	ExpiresAt      *time.Time `gorm:"column:expires_at"`
+	BranchID       *uuid.UUID `gorm:"column:branch_id"`
+	DataOwnerID    *uuid.UUID `gorm:"column:data_owner_id"`
+	ExpiresAt     *time.Time `gorm:"column:expires_at"`
 	LastCheckedAt  *time.Time `gorm:"column:last_checked_at"`
 	PaidAt         *time.Time `gorm:"column:paid_at"`
 	CreatedAt      time.Time  `gorm:"column:created_at"`
@@ -92,7 +94,9 @@ type refundRow struct {
 	CashSessionID   string     `gorm:"column:cash_session_id"`
 	Instructions    string     `gorm:"column:instructions"`
 	CreatedBy       string     `gorm:"column:created_by"`
-	SettledAt       *time.Time `gorm:"column:settled_at"`
+	BranchID        *uuid.UUID `gorm:"column:branch_id"`
+	DataOwnerID     *uuid.UUID `gorm:"column:data_owner_id"`
+	SettledAt      *time.Time `gorm:"column:settled_at"`
 	CreatedAt       time.Time  `gorm:"column:created_at"`
 	UpdatedAt       time.Time  `gorm:"column:updated_at"`
 }
@@ -186,7 +190,8 @@ func (r paymentRow) payment() payments.Payment {
 		Card: decodeInto[payments.Card](r.Card), Cash: decodeInto[payments.CashTender](r.Cash),
 		Seller: decodeInto[payments.Seller](r.Seller), TestMode: r.TestMode, Anomaly: r.Anomaly,
 		CancelledFrom: payments.Status(r.CancelledFrom),
-		PaidAt:        r.PaidAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		BranchID:      uuidStr(r.BranchID), DataOwnerID: uuidStr(r.DataOwnerID),
+		PaidAt:       r.PaidAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	if r.ProviderRef != nil {
 		p.ProviderRef = *r.ProviderRef
@@ -204,8 +209,15 @@ func (r refundRow) refund() payments.Refund {
 		Status: payments.RefundStatus(r.Status), Reason: r.Reason, IdempotencyKey: r.IdempotencyKey,
 		SourceType: r.SourceType, SourceID: r.SourceID, CreditNoteRequired: r.CreditNoteRequired,
 		AdjustsTotal: r.AdjustsTotal, CreditNoteID: r.CreditNoteID, CashSessionID: r.CashSessionID, CreatedAt: r.CreatedAt, SettledAt: r.SettledAt,
-		NeedsReview: r.NeedsReview,
+		NeedsReview: r.NeedsReview, BranchID: uuidStr(r.BranchID), DataOwnerID: uuidStr(r.DataOwnerID),
 	}
+}
+
+func uuidStr(u *uuid.UUID) string {
+	if u == nil || *u == uuid.Nil {
+		return ""
+	}
+	return u.String()
 }
 
 func (r holdRow) hold() payments.Hold {

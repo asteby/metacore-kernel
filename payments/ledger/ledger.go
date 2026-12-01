@@ -74,6 +74,10 @@ const (
 var moneyMismatch = map[string]bool{
 	payments.ReasonAmountMismatch: true, payments.ReasonCurrencyMismatch: true,
 	payments.ReasonProviderRefMismatch: true, payments.ReasonInvalidOutcome: true,
+	// A refund the provider reports as undone (refunded -> paid, a smaller
+	// refunded total) is never applied by a second read: statuses past paid
+	// are monotonic, a human decides.
+	payments.ReasonRefundReversed: true,
 }
 
 // AnomalyEvent is the host event published (as "kernel") for every anomaly,
@@ -115,6 +119,10 @@ type Config struct {
 	// DefaultRefundRepostWindow for providers not in RefundRepostWindow;
 	// 0 = DefaultRefundRepostWindow (12 h).
 	DefaultRefundRepostWindow time.Duration
+	// StatusAliases refines, per provider (addon key), how RecordExternal maps
+	// the provider's own status words (lower-case keys) onto the normalized
+	// statuses; payments.NormalizeProviderStatus has the default table.
+	StatusAliases map[string]map[string]payments.Status
 	// SkipMigrate skips Migrate in New.
 	SkipMigrate bool
 }

@@ -30,6 +30,10 @@ type EventContract struct {
 	Payload *Schema
 	// Doc is a one-line description.
 	Doc string
+	// Version is the contract version of the payload (0 = 1). Additive changes
+	// (new optional fields) keep it; a breaking change is a new event name or
+	// a new Version announced in the CHANGELOG.
+	Version int
 }
 
 // HostStampedEventFields are the top-level keys the dispatcher writes into a
@@ -131,4 +135,13 @@ func ProvidesDomain(provides []string, domain string) bool {
 		}
 	}
 	return false
+}
+
+// ContractVersion is the contract version of the event payload (1 when the
+// contract does not set Version).
+func (e EventContract) ContractVersion() int {
+	if e.Version <= 0 {
+		return 1
+	}
+	return e.Version
 }

@@ -107,6 +107,12 @@ type Payment struct {
 	Seller       *Seller     `json:"seller,omitempty"`
 	TestMode     bool        `json:"test_mode,omitempty"`
 
+	// BranchID / DataOwnerID are the branch (sucursal) and data owner the
+	// payment belongs to. Optional: empty on rows recorded before they
+	// existed and by hosts without branch tenancy.
+	BranchID    string `json:"branch_id,omitempty"`
+	DataOwnerID string `json:"data_owner_id,omitempty"`
+
 	// HoldToken is the document hold the charge was taken under (Hold).
 	HoldToken string `json:"hold_token,omitempty"`
 	// Anomaly is the last unresolved Observe reason (late_capture, ...).
