@@ -79,6 +79,11 @@ jobs:
       # Upgrade (rollback sin tocar la versión instalada), las columnas de
       # auditoría añadidas antes de las migraciones (caso customers@037) y las
       # reglas unique. Sin este paso un verde del job no prueba nada de eso.
+      # Filtro global de tablero: serie agrupada por dia LOCAL (AT TIME ZONE) contra Postgres real; no puede saltarse.
+      - run: |
+          go test -count=1 -v -run 'TestPostgres_AggregateSeriesLocalDays' ./query/ | tee aggtz.log
+          ! grep -q -- '--- SKIP' aggtz.log
+          grep -q -- '--- PASS: TestPostgres_AggregateSeriesLocalDays' aggtz.log
       - run: go test -count=1 -v ./installer/
       # data_mutate sobre tabla sin columnas de auditoría (legacy), Postgres real.
       - run: go test -count=1 -v -run 'Postgres' ./runtime/wasm/

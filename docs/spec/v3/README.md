@@ -635,6 +635,7 @@ without a federated bundle or an aggregation `query`.
   `block` (a reference, below). It forbids `query` and `expose`; every other
   kind forbids `ui` and `block`.
 - `refresh_s` (integer >= 10, any kind) is the backup poll interval in seconds.
+- `params` (optional) declares what the widget supports of the dashboard global filter (period, comparison, branches): `period_override` (default `true`; `false` pins it to its own `query.range`), `compare` (`previous_period`|`same_period_last_year`), `branch_scope` (default `true`) and `currency` (`auto`|`by_row`). `compare.to` also accepts `same_period_last_year`. A widget without `params` behaves exactly as before. See [docs/dashboard-filter.md](../../dashboard-filter.md).
 
 To avoid defining the same UI twice (a sidebar page and a dashboard tile),
 declare it ONCE in `contributions.blocks[]` (`{key, title?, permission?, ui}`;

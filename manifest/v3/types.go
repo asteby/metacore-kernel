@@ -2464,10 +2464,80 @@ type DashboardWidget struct {
 	// host re-fetches the widget at. Applies to any kind. 0/absent = no poll.
 	RefreshS int `json:"refresh_s,omitempty"`
 
+	// Params declares which parts of the dashboard's GLOBAL FILTER (period,
+	// comparison, branches; query.DashboardFilter) this widget honours. Nil =
+	// the defaults of WidgetParams, i.e. exactly the behaviour before the
+	// global filter existed for manifests that never heard of it. Optional.
+	Params *WidgetParams `json:"params,omitempty"`
+
 	// Condition gates this contribution server-side: when set, the host only
 	// serves it to organizations where the predicate holds (e.g. another addon
 	// is installed). Nil = always served. See Condition.
 	Condition *Condition `json:"condition,omitempty"`
+}
+
+// Dashboard-filter vocabulary shared by WidgetParams.Compare, WidgetCompare.To
+// and query.DashboardFilter.Compare. Strings (not a named type) so manifests
+// round-trip as they always did.
+const (
+	WidgetComparePreviousPeriod     = "previous_period"
+	WidgetCompareSamePeriodLastYear = "same_period_last_year"
+
+	WidgetCurrencyAuto  = "auto"
+	WidgetCurrencyByRow = "by_row"
+)
+
+// WidgetParams declares what a widget supports of the dashboard's global
+// filter. Every field is optional and the zero value keeps the historical
+// behaviour, so an old manifest means the same thing as before.
+type WidgetParams struct {
+	// PeriodOverride says whether the global period replaces query.range.
+	// Default (nil) true. false pins the widget to its own query.range (e.g.
+	// "Total de clientes", an all-time count): the host must not apply the
+	// filter's window to it and should show it as fixed.
+	PeriodOverride *bool `json:"period_override,omitempty"`
+	// Compare lists the comparisons the widget can show:
+	// previous_period|same_period_last_year. Empty = only what Compare.To
+	// (WidgetCompare) already declares, or none.
+	Compare []string `json:"compare,omitempty"`
+	// BranchScope says whether the global branch selection narrows the widget.
+	// Default (nil) true. false = always the whole organization.
+	BranchScope *bool `json:"branch_scope,omitempty"`
+	// Currency says how a money widget behaves with several currencies:
+	// auto (default: the host decides, never adding different currencies) or
+	// by_row (one figure per currency, using the model's currency_field).
+	Currency string `json:"currency,omitempty"`
+}
+
+// AllowsPeriodOverride reports whether the global period applies to the widget
+// (default true). Nil-safe.
+func (p *WidgetParams) AllowsPeriodOverride() bool {
+	return p == nil || p.PeriodOverride == nil || *p.PeriodOverride
+}
+
+// AllowsBranchScope reports whether the global branch selection applies to the
+// widget (default true). Nil-safe.
+func (p *WidgetParams) AllowsBranchScope() bool {
+	return p == nil || p.BranchScope == nil || *p.BranchScope
+}
+
+// SupportsCompare reports whether the widget can show the comparison mode
+// (previous_period|same_period_last_year). With params.compare declared that
+// list decides; otherwise only the legacy compare.to the widget already had.
+// A widget with a fixed period (params.period_override=false) never compares.
+func (w DashboardWidget) SupportsCompare(mode string) bool {
+	if !w.Params.AllowsPeriodOverride() {
+		return false
+	}
+	if w.Params != nil && len(w.Params.Compare) > 0 {
+		for _, c := range w.Params.Compare {
+			if c == mode {
+				return true
+			}
+		}
+		return false
+	}
+	return w.Compare != nil && w.Compare.To == mode
 }
 
 // WidgetQuery is the aggregation spec a declarative DashboardWidget carries.
@@ -2521,7 +2591,11 @@ type WidgetLink struct {
 // WidgetCompare requests a delta computation against an earlier window.
 type WidgetCompare struct {
 	// To is the comparison window. "previous_period" compares against the
-	// window immediately preceding Query.Range.
+	// window immediately preceding Query.Range; "same_period_last_year"
+	// against the same dates one year earlier. It is the widget's default
+	// comparison: the global filter's compare mode (query.DashboardFilter),
+	// when the user picks one the widget supports (WidgetParams.Compare),
+	// takes priority.
 	To string `json:"to"`
 }
 

@@ -302,6 +302,7 @@ func validateDashboard(m *Manifest) []string {
 		if w.RefreshS != 0 && w.RefreshS < MinWidgetRefreshS {
 			errs = append(errs, fmt.Sprintf("%s.refresh_s %d must be an integer >= %d (seconds)", where, w.RefreshS, MinWidgetRefreshS))
 		}
+		errs = append(errs, validateWidgetParams(where, w)...)
 		if w.Kind != "block" && hasJSON(w.UI) {
 			errs = append(errs, fmt.Sprintf("%s.ui is only allowed for kind=block (got kind=%s)", where, w.Kind))
 		}
@@ -345,6 +346,78 @@ func validateDashboard(m *Manifest) []string {
 		}
 	}
 	return errs
+}
+
+// validateWidgetParams enforces the coherence of DashboardWidget.params with
+// the rest of the widget (the schema already closed the enums). Widgets
+// without params are never touched, so old manifests validate exactly as
+// before.
+func validateWidgetParams(where string, w DashboardWidget) []string {
+	p := w.Params
+	if p == nil {
+		return nil
+	}
+	var errs []string
+	if p.Currency != "" && p.Currency != WidgetCurrencyAuto && p.Currency != WidgetCurrencyByRow {
+		errs = append(errs, fmt.Sprintf("%s.params.currency %q is not one of auto|by_row", where, p.Currency))
+	}
+	seen := map[string]struct{}{}
+	for _, c := range p.Compare {
+		if c != WidgetComparePreviousPeriod && c != WidgetCompareSamePeriodLastYear {
+			errs = append(errs, fmt.Sprintf("%s.params.compare %q is not one of previous_period|same_period_last_year", where, c))
+		}
+		if _, dup := seen[c]; dup {
+			errs = append(errs, fmt.Sprintf("%s.params.compare %q is duplicated", where, c))
+		}
+		seen[c] = struct{}{}
+	}
+	declarative := w.Kind != "block" && w.Kind != "custom" && w.Kind != ""
+	if len(p.Compare) > 0 {
+		switch {
+		case !declarative:
+			errs = append(errs, fmt.Sprintf("%s.params.compare is only allowed for declarative kinds (got kind=%s)", where, w.Kind))
+		case !p.AllowsPeriodOverride():
+			errs = append(errs, fmt.Sprintf("%s.params.compare cannot be set with params.period_override=false (a fixed window has nothing to compare to)", where))
+		case w.Query != nil && (w.Query.DateField == "" || w.Query.Range == ""):
+			errs = append(errs, fmt.Sprintf("%s.params.compare requires query.date_field and query.range", where))
+		}
+		if w.Compare != nil && len(seen) > 0 {
+			if _, ok := seen[w.Compare.To]; !ok {
+				errs = append(errs, fmt.Sprintf("%s.compare.to %q must be one of params.compare", where, w.Compare.To))
+			}
+		}
+	}
+	if p.Currency != "" && !declarative {
+		errs = append(errs, fmt.Sprintf("%s.params.currency is only allowed for declarative kinds (got kind=%s)", where, w.Kind))
+	}
+	return errs
+}
+
+// dashboardParamsWarnings reports non-fatal incoherences of the global-filter
+// declarations: authoring slips that still produce a working widget.
+func dashboardParamsWarnings(m *Manifest) []string {
+	if m.Contributions == nil {
+		return nil
+	}
+	var warns []string
+	for i, w := range m.Contributions.Dashboard {
+		id := w.Key
+		if id == "" {
+			id = fmt.Sprintf("#%d", i)
+		}
+		where := fmt.Sprintf("contributions.dashboard[%s]", id)
+		if w.Compare != nil && w.Compare.To != WidgetComparePreviousPeriod && w.Compare.To != WidgetCompareSamePeriodLastYear {
+			warns = append(warns, fmt.Sprintf("[widget_compare_unknown] %s.compare.to %q is not previous_period|same_period_last_year; hosts that know no other value will not draw the delta", where, w.Compare.To))
+		}
+		p := w.Params
+		if p == nil || w.Query == nil {
+			continue
+		}
+		if p.PeriodOverride != nil && *p.PeriodOverride && w.Query.DateField == "" {
+			warns = append(warns, fmt.Sprintf("[widget_period_without_date_field] %s.params.period_override is true but query.date_field is empty: the global period has no column to bound; set period_override=false or declare query.date_field", where))
+		}
+	}
+	return warns
 }
 
 // validateWidgetQuery enforces the kind-conditional rules of a declarative
@@ -2142,6 +2215,7 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 	errs = append(errs, validateNavAnchors(&m, func(msg string) { *warnings = append(*warnings, msg) })...)
 	*warnings = append(*warnings, contractConformanceWarnings(m.Contracts)...)
 	*warnings = append(*warnings, scopeLegacyWarnings(&m)...)
+	*warnings = append(*warnings, dashboardParamsWarnings(&m)...)
 	errs = append(errs, validateLoom(&m, warnOnly)...)
 	*warnings = append(*warnings, RoleMissingWarnings(m.RoleFacts())...)
 	roleErrs, roleWarns := CheckRoles(m.RoleFacts(), opts.RoleCatalog)

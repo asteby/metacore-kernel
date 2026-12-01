@@ -98,6 +98,25 @@ type AggregateSpec struct {
 	// Now, when non-zero, overrides the reference clock used to resolve Range.
 	// Tests set it for determinism; production leaves it zero (time.Now()).
 	Now time.Time
+
+	// From and To, when BOTH are non-zero, are an explicit window [From, To)
+	// (instants, normalised to UTC) that takes PRIORITY over Range: the host
+	// resolves the user's global filter with ResolveWindow and passes it here.
+	// Setting only one, or To not after From, is an error (never a silent
+	// fallback to Range). Zero values keep the legacy Range behaviour exactly.
+	// For a time series the window bounds DateField; for a scalar or group_by
+	// aggregate it bounds WindowField, which is then required.
+	From, To time.Time
+	// WindowField is the date/timestamp column From/To bound on a scalar or
+	// group_by aggregate (those paths have no DateField: a DateField makes the
+	// aggregate a series). Ignored when From/To are zero.
+	WindowField string
+	// Location, when non-nil and not UTC, buckets a time series by LOCAL
+	// calendar day/week/month (PostgreSQL: date_trunc over `col AT TIME ZONE`).
+	// Nil/UTC keeps the legacy UTC bucketing. sqlite cannot do it and returns an
+	// error rather than silently bucketing in UTC. Only meaningful with
+	// DateField.
+	Location *time.Location
 }
 
 // AggregateBucket is one row of a grouped/time-series aggregate.
@@ -119,6 +138,11 @@ type AggregateResult struct {
 	Scalar *float64 `json:"scalar,omitempty"`
 	// Buckets is the per-group / per-interval series otherwise.
 	Buckets []AggregateBucket `json:"buckets,omitempty"`
+	// Truncated is true when a group_by aggregate had more distinct groups
+	// than the (clamped, 1..24) Limit and the extra ones were dropped, so a
+	// client can say "showing top N" instead of presenting a partial list as
+	// complete. Absent (false) otherwise; a series is never truncated.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // aggMinLimit / aggMaxLimit bound the number of buckets a grouped aggregate
@@ -166,6 +190,9 @@ func Aggregate(ctx context.Context, db *gorm.DB, spec AggregateSpec) (AggregateR
 	}
 
 	if err := ValidateWhereMap(spec.Where); err != nil {
+		return zero, err
+	}
+	if err := validateExplicitWindow(spec); err != nil {
 		return zero, err
 	}
 
@@ -388,7 +415,7 @@ func toFloat(v any) float64 {
 // supplies the date filter via Where; the scalar path itself applies no date
 // bounds.
 func aggregateScalar(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn string) (AggregateResult, error) {
-	q := baseQuery(db, spec).WithContext(ctx).Select(aggExpr(fn, spec.Field) + " AS value")
+	q := windowQuery(baseQuery(db, spec).WithContext(ctx), spec).Select(aggExpr(fn, spec.Field) + " AS value")
 	var out struct{ Value *float64 }
 	if err := q.Scan(&out).Error; err != nil {
 		return AggregateResult{}, fmt.Errorf("query.Aggregate scalar: %w", err)
@@ -415,11 +442,13 @@ func aggregateGroup(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn str
 	}
 
 	expr := aggExpr(fn, spec.Field)
-	q := baseQuery(db, spec).WithContext(ctx).
+	// Fetch one extra row so a cut-off is detected (Truncated) instead of
+	// silently dropping groups; the extra row is never returned.
+	q := windowQuery(baseQuery(db, spec).WithContext(ctx), spec).
 		Select(fmt.Sprintf("%s AS bucket_key, %s AS value", spec.GroupBy, expr)).
 		Group(spec.GroupBy).
 		Order(fmt.Sprintf("value %s", order)).
-		Limit(limit)
+		Limit(limit + 1)
 
 	type row struct {
 		BucketKey *string
@@ -430,6 +459,10 @@ func aggregateGroup(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn str
 		return AggregateResult{}, fmt.Errorf("query.Aggregate group: %w", err)
 	}
 
+	truncated := len(rows) > limit
+	if truncated {
+		rows = rows[:limit]
+	}
 	buckets := make([]AggregateBucket, 0, len(rows))
 	keys := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -451,7 +484,7 @@ func aggregateGroup(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn str
 			}
 		}
 	}
-	return AggregateResult{Buckets: buckets}, nil
+	return AggregateResult{Buckets: buckets, Truncated: truncated}, nil
 }
 
 // clampLimit applies the contract's 1..24 bucket clamp. A zero/negative limit
@@ -482,14 +515,24 @@ func aggregateSeries(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn st
 	if now.IsZero() {
 		now = time.Now()
 	}
-	start, end, bounded := resolveRange(spec.Range, now)
+	start, end, bounded := windowOf(spec, now)
 
 	q := baseQuery(db, spec).WithContext(ctx)
 	if bounded {
 		q = q.Where(fmt.Sprintf("%s >= ? AND %s < ?", spec.DateField, spec.DateField), start, end)
 	}
 
+	loc := bucketLocation(spec)
 	truncExpr := dateTruncExpr(db, interval, spec.DateField)
+	if loc != nil {
+		if db.Dialector == nil || db.Dialector.Name() != "postgres" {
+			return AggregateResult{}, fmt.Errorf("query.Aggregate: Location bucketing requires PostgreSQL")
+		}
+		if !tzNameRe.MatchString(loc.String()) || loc.String() == "Local" {
+			return AggregateResult{}, fmt.Errorf("query.Aggregate: location %q is not an IANA zone name", loc.String())
+		}
+		truncExpr = fmt.Sprintf("date_trunc('%s', %s AT TIME ZONE '%s')", string(interval), spec.DateField, loc.String())
+	}
 	expr := aggExpr(fn, spec.Field)
 	q = q.Select(fmt.Sprintf("%s AS bucket_key, %s AS value", truncExpr, expr)).
 		Group(truncExpr).
@@ -523,7 +566,19 @@ func aggregateSeries(ctx context.Context, db *gorm.DB, spec AggregateSpec, fn st
 
 	// Build the full, gap-free sequence of buckets across Range.
 	var buckets []AggregateBucket
-	if bounded {
+	if bounded && loc != nil {
+		// Local calendar buckets: walk civil dates (UTC-midnight stand-ins) from
+		// the local date of start up to the local date covering end.
+		first := civilNow(start, loc)
+		last := civilNow(end, loc)
+		if !instant(last, loc).Equal(end.UTC()) {
+			last = addDays(last, 1) // end falls inside a local day: include it
+		}
+		for cur := truncateTime(first, interval); cur.Before(last); cur = stepInterval(cur, interval) {
+			key := cur.Format("2006-01-02")
+			buckets = append(buckets, AggregateBucket{Key: key, Label: key, Value: have[key]})
+		}
+	} else if bounded {
 		for cur := truncateTime(start, interval); cur.Before(end); cur = stepInterval(cur, interval) {
 			key := cur.Format("2006-01-02")
 			buckets = append(buckets, AggregateBucket{Key: key, Label: key, Value: have[key]})
@@ -657,6 +712,51 @@ func resolveRange(r TimeRange, now time.Time) (start, end time.Time, bounded boo
 	default:
 		return time.Time{}, time.Time{}, false
 	}
+}
+
+// validateExplicitWindow checks the From/To contract of an AggregateSpec. With
+// both zero (the legacy case) it is a no-op.
+func validateExplicitWindow(spec AggregateSpec) error {
+	if spec.From.IsZero() && spec.To.IsZero() {
+		return nil
+	}
+	if spec.From.IsZero() || spec.To.IsZero() {
+		return fmt.Errorf("query.Aggregate: from and to must be set together")
+	}
+	if !spec.To.After(spec.From) {
+		return fmt.Errorf("query.Aggregate: to must be after from")
+	}
+	if spec.DateField == "" && !isSafeIdent(spec.WindowField) {
+		return fmt.Errorf("query.Aggregate: from/to need window_field (a safe date column) on a scalar or group_by aggregate; got %q", spec.WindowField)
+	}
+	return nil
+}
+
+// windowOf returns the effective [start, end) of a series: the explicit From/To
+// when set (priority), else the Range token resolved in UTC.
+func windowOf(spec AggregateSpec, now time.Time) (start, end time.Time, bounded bool) {
+	if !spec.From.IsZero() && !spec.To.IsZero() {
+		return spec.From.UTC(), spec.To.UTC(), true
+	}
+	return resolveRange(spec.Range, now)
+}
+
+// windowQuery bounds a scalar/group_by query by the explicit window on
+// WindowField. Without From/To it returns q untouched (Range was never applied
+// to those paths, and still is not).
+func windowQuery(q *gorm.DB, spec AggregateSpec) *gorm.DB {
+	if spec.From.IsZero() || spec.To.IsZero() {
+		return q
+	}
+	return q.Where(fmt.Sprintf("%s >= ? AND %s < ?", spec.WindowField, spec.WindowField), spec.From.UTC(), spec.To.UTC())
+}
+
+// bucketLocation is the zone a series buckets in, or nil for the legacy UTC.
+func bucketLocation(spec AggregateSpec) *time.Location {
+	if spec.Location == nil || spec.Location.String() == "UTC" {
+		return nil
+	}
+	return spec.Location
 }
 
 // PreviousRange returns the window immediately preceding r (same duration),
