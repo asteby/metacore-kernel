@@ -274,8 +274,14 @@ func (f DashboardFilter) parseCustom() (from, to civil, err error) {
 // el delta se calcula con CurrentToDate* contra Comparable*, que siempre tienen
 // la MISMA duracion transcurrida: el 5 de marzo, actual = 1-5 de marzo y
 // comparable = 1-5 de febrero (previous_period) o 1-5 de marzo del anio
-// anterior (same_period_last_year). Con today el recorte es por HORA (hoy hasta
-// ahora contra ayer hasta la misma hora). En cualquier otro preset (last_*,
+// anterior (same_period_last_year). Dentro del dia el recorte es por TIEMPO
+// TRANSCURRIDO, anclado al DIA CIVIL comparable (ComparableEnd = inicio local
+// del ultimo dia comparable + lo transcurrido de hoy, con tope en el fin del
+// comparable por dias; la duracion es absoluta solo dentro del dia, asi el
+// 29-feb y los cambios de horario no desplazan la hora): en today, hoy hasta ahora contra ayer hasta la misma
+// hora; en this_*, el 1-dic a las 10:00 contra el 1-nov a las 10:00, no contra
+// todo el 1-nov. Las fechas civiles (ComparableEndDate, columnas date) siguen
+// siendo de dia completo. En cualquier otro preset (last_*,
 // custom, rodantes) no hay recorte: CurrentToDateEnd == End y Comparable* ==
 // Prev*, de modo que el host siempre puede usar CurrentToDate*/Comparable*.
 type Window struct {
@@ -292,10 +298,12 @@ type Window struct {
 	HasPrev                    bool
 	PrevStart, PrevEnd         time.Time
 	PrevStartDate, PrevEndDate time.Time
-	// ToDate indica que se aplico el recorte «a la fecha» (ver arriba).
+	// ToDate indica que se aplico el recorte «a la fecha» (ver arriba): el periodo
+	// esta en curso (this_*/today con ahora dentro y ya transcurrido algo).
 	ToDate bool
 	// CurrentToDateEnd es el fin exclusivo del tramo actual comparable (el
-	// inicio es Start): fin de hoy en this_*, ahora en today, End en el resto.
+	// inicio es Start): AHORA en today y this_* en curso (CurrentToDateEndDate = fin
+	// de hoy, dia completo, para columnas date), End en el resto.
 	CurrentToDateEnd     time.Time
 	CurrentToDateEndDate time.Time
 	// ComparableStart/End (y sus fechas civiles) es el tramo previo de la MISMA
@@ -317,8 +325,8 @@ type Window struct {
 // Los dias, semanas, meses y anios se calculan en esa zona (un pedido de las
 // 23:30 locales cae en su dia local) y los limites se convierten a UTC, de modo
 // que un cambio de horario da dias de 23 o 25 horas sin correr la frontera.
-// Si la medianoche local no existe (p. ej. America/Santiago), Go elige uno de
-// los dos instantes vecinos de la transicion; el dia sigue siendo el correcto.
+// Si la medianoche local no existe (p. ej. America/Santiago), el dia empieza en
+// el primer instante que ya es de ese dia (instant()); el dia sigue siendo el correcto.
 //
 // previous_period: en los presets de calendario es el periodo de calendario
 // anterior (this_month/last_month -> el mes anterior; this_year -> el anio
@@ -400,10 +408,17 @@ func ResolveWindow(f DashboardFilter, loc *time.Location, now time.Time) (Window
 	cutByHour := false
 	switch preset {
 	case PresetThisWeek, PresetThisMonth, PresetThisYear:
-		if c := addDays(today, 1); c.Before(e) {
-			cutDate = c
+		// El periodo esta en curso (hoy cae dentro y ya transcurrio algo, igual
+		// que today): el comparable se recorta por tiempo transcurrido, tambien
+		// el ultimo dia. Con now == Start exacto no hay recorte (duracion cero).
+		if now.After(w.Start) && now.Before(w.End) {
+			cutByHour = true
 			w.ToDate = true
-			w.CurrentToDateEnd, w.CurrentToDateEndDate = instant(c, loc), c
+			w.CurrentToDateEnd = now.UTC()
+			if c := addDays(today, 1); c.Before(e) {
+				cutDate = c
+				w.CurrentToDateEndDate = c
+			}
 		}
 	case PresetToday:
 		if now.Before(w.End) && now.After(w.Start) {
@@ -446,10 +461,29 @@ func ResolveWindow(f DashboardFilter, loc *time.Location, now time.Time) (Window
 		w.setPrev(loc, ps, pe, ps, ce)
 	}
 	if w.HasPrev && cutByHour {
-		// today: ayer (o el dia comparable) hasta la misma hora transcurrida.
-		end := w.ComparableStart.Add(now.Sub(w.Start))
-		if end.After(w.PrevEnd) {
-			end = w.PrevEnd
+		// today y this_*: el comparable termina a la MISMA hora del dia civil
+		// comparable que hoy lleva transcurrida (anclado al inicio de ese dia
+		// local, no a ComparableStart + duracion absoluta: asi 29-feb y los
+		// cambios de horario no desplazan el reloj). previous_period: el dia
+		// numero elapsedDays del previo; same_period_last_year: la misma fecha
+		// un anio atras (today: 29-feb -> 28-feb; this_*: 29-feb -> 1-mar y el tope lo deja en el
+		// 28-feb completo). Sin acotar el dia: si cae fuera del
+		// previo (mes corto) el tope es el fin del comparable por dias.
+		var lastCmp civil
+		if f.Compare == CompareSamePeriodLastYear {
+			lastCmp = shiftYear(today, -1)
+			if preset != PresetToday {
+				// this_*: el 29-feb cae en el 1-mar (AddDate), no en el 28-feb: el 28-feb
+				// ya es un dia entero del comparable y colapsaria el tramo (vacio con
+				// transcurrido cero); el tope lo deja en el 28-feb-2027 completo.
+				lastCmp = today.AddDate(-1, 0, 0)
+			}
+		} else {
+			lastCmp = addDays(w.ComparableStartDate, elapsedDays-1)
+		}
+		end := instant(lastCmp, loc).Add(now.Sub(instant(today, loc)))
+		if end.After(w.ComparableEnd) {
+			end = w.ComparableEnd
 		}
 		w.ComparableEnd = end.UTC()
 	}
