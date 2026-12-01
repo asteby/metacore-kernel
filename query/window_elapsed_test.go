@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// this_*: el comparable dura lo mismo que lo TRANSCURRIDO del periodo actual
-// (ahora - Start), no el ultimo dia completo. Relojes fijos.
+// this_*: el comparable termina a la misma hora del dia civil comparable que
+// hoy lleva transcurrida (no el ultimo dia completo). Relojes fijos.
 func TestResolveWindow_ComparableElapsed(t *testing.T) {
 	utc := time.UTC
 	mx := mustLoc(t, "America/Mexico_City")
@@ -51,9 +51,9 @@ func TestResolveWindow_ComparableElapsed(t *testing.T) {
 			DashboardFilter{Preset: "this_month", Compare: "previous_period"}, utc, "2026-02-28T10:00:00Z",
 			"2026-01-01T00:00:00Z", "2026-01-28T10:00:00Z", "2026-02-01T00:00:00Z", true},
 		// bisiesto
-		{"29 feb 2028 10:00 same_period_last_year: 29-feb -> 28-feb-2027 10:00",
+		{"29 feb 2028 10:00 same_period_last_year: 29-feb -> 28-feb-2027 completo (tope)",
 			DashboardFilter{Preset: "this_month", Compare: "same_period_last_year"}, utc, "2028-02-29T10:00:00Z",
-			"2027-02-01T00:00:00Z", "2027-02-28T10:00:00Z", "2027-03-01T00:00:00Z", true},
+			"2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z", "2027-03-01T00:00:00Z", true},
 		{"29 feb 2028 10:00 this_month previous_period vs ene",
 			DashboardFilter{Preset: "this_month", Compare: "previous_period"}, utc, "2028-02-29T10:00:00Z",
 			"2028-01-01T00:00:00Z", "2028-01-29T10:00:00Z", "2028-02-01T00:00:00Z", true},
@@ -77,6 +77,10 @@ func TestResolveWindow_ComparableElapsed(t *testing.T) {
 		{"NY otono: 1-nov 12:00 EST (13 h desde las 00:00 EDT)",
 			DashboardFilter{Preset: "this_month", Compare: "previous_period"}, ny, "2026-11-01T17:00:00Z",
 			"2026-10-01T04:00:00Z", "2026-10-01T17:00:00Z", "2026-11-01T04:00:00Z", true},
+		// Semana que empieza el lunes 28-feb-2028 y now = 29-feb 00:00:00: yoy no queda vacio.
+		{"this_week lunes 28-feb-2028, yoy a las 29-feb 00:00:00 no es vacio",
+			DashboardFilter{Preset: "this_week", Compare: "same_period_last_year"}, utc, "2028-02-29T00:00:00Z",
+			"2027-02-28T00:00:00Z", "2027-03-01T00:00:00Z", "2027-03-06T00:00:00Z", true},
 		// yoy anclado al dia civil: misma fecha, misma hora (bisiesto).
 		{"yoy this_year 2028-03-05 10:00 -> 2027-03-05 10:00 (no el dia completo)",
 			DashboardFilter{Preset: "this_year", Compare: "same_period_last_year"}, utc, "2028-03-05T10:00:00Z",

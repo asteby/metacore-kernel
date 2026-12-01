@@ -275,8 +275,10 @@ func (f DashboardFilter) parseCustom() (from, to civil, err error) {
 // la MISMA duracion transcurrida: el 5 de marzo, actual = 1-5 de marzo y
 // comparable = 1-5 de febrero (previous_period) o 1-5 de marzo del anio
 // anterior (same_period_last_year). Dentro del dia el recorte es por TIEMPO
-// TRANSCURRIDO (ComparableEnd = ComparableStart + (ahora - Start), con tope en
-// el fin del previo): en today, hoy hasta ahora contra ayer hasta la misma
+// TRANSCURRIDO, anclado al DIA CIVIL comparable (ComparableEnd = inicio local
+// del ultimo dia comparable + lo transcurrido de hoy, con tope en el fin del
+// comparable por dias; la duracion es absoluta solo dentro del dia, asi el
+// 29-feb y los cambios de horario no desplazan la hora): en today, hoy hasta ahora contra ayer hasta la misma
 // hora; en this_*, el 1-dic a las 10:00 contra el 1-nov a las 10:00, no contra
 // todo el 1-nov. Las fechas civiles (ComparableEndDate, columnas date) siguen
 // siendo de dia completo. En cualquier otro preset (last_*,
@@ -323,8 +325,8 @@ type Window struct {
 // Los dias, semanas, meses y anios se calculan en esa zona (un pedido de las
 // 23:30 locales cae en su dia local) y los limites se convierten a UTC, de modo
 // que un cambio de horario da dias de 23 o 25 horas sin correr la frontera.
-// Si la medianoche local no existe (p. ej. America/Santiago), Go elige uno de
-// los dos instantes vecinos de la transicion; el dia sigue siendo el correcto.
+// Si la medianoche local no existe (p. ej. America/Santiago), el dia empieza en
+// el primer instante que ya es de ese dia (instant()); el dia sigue siendo el correcto.
 //
 // previous_period: en los presets de calendario es el periodo de calendario
 // anterior (this_month/last_month -> el mes anterior; this_year -> el anio
@@ -464,11 +466,18 @@ func ResolveWindow(f DashboardFilter, loc *time.Location, now time.Time) (Window
 		// local, no a ComparableStart + duracion absoluta: asi 29-feb y los
 		// cambios de horario no desplazan el reloj). previous_period: el dia
 		// numero elapsedDays del previo; same_period_last_year: la misma fecha
-		// un anio atras (29-feb -> 28-feb). Sin acotar el dia: si cae fuera del
+		// un anio atras (today: 29-feb -> 28-feb; this_*: 29-feb -> 1-mar y el tope lo deja en el
+		// 28-feb completo). Sin acotar el dia: si cae fuera del
 		// previo (mes corto) el tope es el fin del comparable por dias.
 		var lastCmp civil
 		if f.Compare == CompareSamePeriodLastYear {
 			lastCmp = shiftYear(today, -1)
+			if preset != PresetToday {
+				// this_*: el 29-feb cae en el 1-mar (AddDate), no en el 28-feb: el 28-feb
+				// ya es un dia entero del comparable y colapsaria el tramo (vacio con
+				// transcurrido cero); el tope lo deja en el 28-feb-2027 completo.
+				lastCmp = today.AddDate(-1, 0, 0)
+			}
 		} else {
 			lastCmp = addDays(w.ComparableStartDate, elapsedDays-1)
 		}

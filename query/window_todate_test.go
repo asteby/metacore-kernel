@@ -31,7 +31,7 @@ func TestResolveWindow_ToDateComparable(t *testing.T) {
 		{"30 mar previous_period clamps to the 28 days of Feb", DashboardFilter{Preset: "this_month", Compare: "previous_period"}, utc, "2026-03-30T10:00:00Z",
 			true, "2026-03-31T00:00:00Z", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"},
 		{"29 feb 2028 same_period_last_year -> 28 feb 2027", DashboardFilter{Preset: "this_month", Compare: "same_period_last_year"}, utc, "2028-02-29T10:00:00Z",
-			true, "2028-03-01T00:00:00Z", "2027-02-01T00:00:00Z", "2027-02-28T10:00:00Z", "2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z"},
+			true, "2028-03-01T00:00:00Z", "2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z", "2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z"},
 		{"28 feb 2028 same_period_last_year", DashboardFilter{Preset: "this_month", Compare: "same_period_last_year"}, utc, "2028-02-28T10:00:00Z",
 			true, "2028-02-29T00:00:00Z", "2027-02-01T00:00:00Z", "2027-02-28T10:00:00Z", "2027-02-01T00:00:00Z", "2027-03-01T00:00:00Z"},
 		{"this_week (wed) previous_period = same 3 days of last week", DashboardFilter{Preset: "this_week", Compare: "previous_period"}, utc, "2026-03-11T12:00:00Z",
@@ -39,7 +39,7 @@ func TestResolveWindow_ToDateComparable(t *testing.T) {
 		{"this_year 5 mar previous_period = 1 jan..5 mar 2025", DashboardFilter{Preset: "this_year", Compare: "previous_period"}, utc, "2026-03-05T10:00:00Z",
 			true, "2026-03-06T00:00:00Z", "2025-01-01T00:00:00Z", "2025-03-05T10:00:00Z", "2025-01-01T00:00:00Z", "2026-01-01T00:00:00Z"},
 		{"this_year 29 feb 2028 same_period_last_year ends 28 feb 2027", DashboardFilter{Preset: "this_year", Compare: "same_period_last_year"}, utc, "2028-02-29T10:00:00Z",
-			true, "2028-03-01T00:00:00Z", "2027-01-01T00:00:00Z", "2027-02-28T10:00:00Z", "2027-01-01T00:00:00Z", "2028-01-01T00:00:00Z"},
+			true, "2028-03-01T00:00:00Z", "2027-01-01T00:00:00Z", "2027-03-01T00:00:00Z", "2027-01-01T00:00:00Z", "2028-01-01T00:00:00Z"},
 		// last_month es completo y se compara contra el mes anterior completo.
 		{"last_month stays complete vs previous full month", DashboardFilter{Preset: "last_month", Compare: "previous_period"}, utc, "2026-03-05T10:00:00Z",
 			false, "2026-03-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"},
