@@ -274,8 +274,12 @@ func (f DashboardFilter) parseCustom() (from, to civil, err error) {
 // el delta se calcula con CurrentToDate* contra Comparable*, que siempre tienen
 // la MISMA duracion transcurrida: el 5 de marzo, actual = 1-5 de marzo y
 // comparable = 1-5 de febrero (previous_period) o 1-5 de marzo del anio
-// anterior (same_period_last_year). Con today el recorte es por HORA (hoy hasta
-// ahora contra ayer hasta la misma hora). En cualquier otro preset (last_*,
+// anterior (same_period_last_year). Dentro del dia el recorte es por TIEMPO
+// TRANSCURRIDO (ComparableEnd = ComparableStart + (ahora - Start), con tope en
+// el fin del previo): en today, hoy hasta ahora contra ayer hasta la misma
+// hora; en this_*, el 1-dic a las 10:00 contra el 1-nov a las 10:00, no contra
+// todo el 1-nov. Las fechas civiles (ComparableEndDate, columnas date) siguen
+// siendo de dia completo. En cualquier otro preset (last_*,
 // custom, rodantes) no hay recorte: CurrentToDateEnd == End y Comparable* ==
 // Prev*, de modo que el host siempre puede usar CurrentToDate*/Comparable*.
 type Window struct {
@@ -402,8 +406,13 @@ func ResolveWindow(f DashboardFilter, loc *time.Location, now time.Time) (Window
 	case PresetThisWeek, PresetThisMonth, PresetThisYear:
 		if c := addDays(today, 1); c.Before(e) {
 			cutDate = c
-			w.ToDate = true
 			w.CurrentToDateEnd, w.CurrentToDateEndDate = instant(c, loc), c
+		}
+		// El periodo esta en curso (hoy cae dentro): el comparable se recorta
+		// por tiempo transcurrido, tambien el ultimo dia del periodo.
+		if !now.Before(w.Start) && now.Before(w.End) {
+			cutByHour = true
+			w.ToDate = true
 		}
 	case PresetToday:
 		if now.Before(w.End) && now.After(w.Start) {
@@ -446,8 +455,13 @@ func ResolveWindow(f DashboardFilter, loc *time.Location, now time.Time) (Window
 		w.setPrev(loc, ps, pe, ps, ce)
 	}
 	if w.HasPrev && cutByHour {
-		// today: ayer (o el dia comparable) hasta la misma hora transcurrida.
+		// today y this_*: el comparable dura lo MISMO que lo transcurrido del
+		// actual (ahora - Start), no el ultimo dia completo; con tope en el fin
+		// del tramo comparable por dias (meses cortos, 29-feb) y en PrevEnd.
 		end := w.ComparableStart.Add(now.Sub(w.Start))
+		if end.After(w.ComparableEnd) {
+			end = w.ComparableEnd
+		}
 		if end.After(w.PrevEnd) {
 			end = w.PrevEnd
 		}

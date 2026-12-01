@@ -40,6 +40,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- `query` (**fix: el comparable de `this_week`/`this_month`/`this_year` se recorta por tiempo transcurrido, no por dia completo; cambio de comportamiento menor, sin cambio de API**): `ResolveWindow` calculaba `ComparableEnd` como el fin del DIA comparable, de modo que el 1-dic a las 10:00 el tramo actual (1-dic hasta ahora) se comparaba contra el 1-nov COMPLETO y el delta salia sesgado a la baja todo el dia (-100% antes de la primera venta). Ahora `ComparableEnd = ComparableStart + (ahora - Start)`, con tope en `PrevEnd` y en el fin del comparable por dias (meses cortos, 29-feb), igual que ya hacia `today`. Tambien aplica el ultimo dia del periodo (`ToDate` pasa a ser true mientras hoy cae dentro de un `this_*`). Sin cambios en `last_*`, rodantes, `custom` ni `today`; `ComparableStartDate/EndDate` (columnas `date`) siguen de dia completo. Ver `docs/dashboard-filter.md`.
+
 - `httpx/metacore` (**`ServeAddonFrontend` respondia 403 en Windows**): con un `FrontendBasePath` absoluto, la ruta lleva la letra de unidad (`C:`) y el servidor de archivos de fasthttp la rechaza con 403 (su guarda contra flujos alternos de NTFS), asi que ningun `remoteEntry.js` de addon cargaba. Ahora se envia el archivo ya validado con `SendStream`; cabeceras (tipo, `nosniff`, no-cache del entry) y la guarda de traversal sin cambios. Prueba: `TestServeAddonFrontend_AbsoluteBasePath` (403 antes, 200 despues en Windows).
 
 ### Added
