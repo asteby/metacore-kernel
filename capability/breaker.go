@@ -47,6 +47,11 @@ type Breaker struct {
 	// "half open": Degraded reports false (no OnChange is sent), and a single
 	// new failure degrades it again at once.
 	Cooldown time.Duration
+	// IdleTTL bounds the memory of the breaker: a key with no failure for this
+	// long (default DefaultBreakerIdleTTL) is forgotten, streak and all, so
+	// PerOrg / PerCapability cannot grow the map without limit. A degraded key
+	// with Cooldown <= 0 (until it succeeds) is kept while it stays degraded.
+	IdleTTL time.Duration
 	// PerCapability keys the streak by (provider, capability) instead of the
 	// provider alone; PerOrg adds the organization. Set them before use.
 	PerCapability, PerOrg bool
@@ -59,14 +64,18 @@ type Breaker struct {
 	// them as a nudge to read Degraded, not as a log.
 	OnChange func(key BreakerKey, degraded bool)
 
-	mu    sync.Mutex
-	state map[BreakerKey]*breakerState
+	mu        sync.Mutex
+	state     map[BreakerKey]*breakerState
+	lastSweep time.Time
 }
 
 type breakerState struct {
 	failures int
 	last     time.Time
 }
+
+// DefaultBreakerIdleTTL is Breaker.IdleTTL when unset.
+const DefaultBreakerIdleTTL = time.Hour
 
 // NewBreaker builds a Breaker with the real clock.
 func NewBreaker(threshold int, cooldown time.Duration) *Breaker {
@@ -118,6 +127,7 @@ func (b *Breaker) Failure(k BreakerKey) bool {
 	if b.state == nil {
 		b.state = map[BreakerKey]*breakerState{}
 	}
+	b.sweepLocked()
 	s := b.state[k]
 	if s == nil {
 		s = &breakerState{}
@@ -202,4 +212,34 @@ func (b *Breaker) changed(k BreakerKey, degraded bool) {
 		defer func() { _ = recover() }()
 		b.OnChange(k, degraded)
 	}()
+}
+
+// sweepLocked drops the keys idle for longer than IdleTTL (at most once per
+// quarter of it, on the failure path: a healthy provider costs nothing).
+func (b *Breaker) sweepLocked() {
+	ttl := b.IdleTTL
+	if ttl <= 0 {
+		ttl = DefaultBreakerIdleTTL
+	}
+	now := b.now()
+	if now.Sub(b.lastSweep) < ttl/4 {
+		return
+	}
+	b.lastSweep = now
+	for k, s := range b.state {
+		if now.Sub(s.last) < ttl {
+			continue
+		}
+		if b.Cooldown <= 0 && b.Threshold > 0 && s.failures >= b.Threshold {
+			continue
+		}
+		delete(b.state, k)
+	}
+}
+
+// size is the number of tracked keys (tests).
+func (b *Breaker) size() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.state)
 }

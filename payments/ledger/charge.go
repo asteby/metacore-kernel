@@ -79,6 +79,9 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 	if err := validateCharge(req); err != nil {
 		return ChargeResult{}, err
 	}
+	if req.Caller != "" && (!blank(req.BranchID) || !blank(req.DataOwnerID)) {
+		return ChargeResult{}, failf(CodeForbidden, "branch_id and data_owner_id are set by the host, not by an addon")
+	}
 	tenant, err := l.resolveTenancy(ctx, org, req.BranchID, req.DataOwnerID)
 	if err != nil {
 		return ChargeResult{}, err
@@ -104,9 +107,6 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 		if err != nil {
 			return err
 		}
-		if err := checkDocumentCurrency(doc.Payments, req.Currency); err != nil {
-			return err
-		}
 		// The key is unique per provider: a key reused with another provider
 		// is still this attempt.
 		verdict, existing, err := payments.CheckReplay(doc.Payments, doc.Refunds, req.IdempotencyKey, req.DocumentTotal)
@@ -119,6 +119,11 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 				res.Payment = *existing
 			}
 			return nil
+		}
+		// Only a NEW payment is refused for its currency: a replay of the same key,
+		// already_paid and in_progress answer exactly as before.
+		if err := checkDocumentCurrency(doc.Payments, req.Currency); err != nil {
+			return err
 		}
 		due := payments.MustAmount(req.DocumentTotal).Sub(payments.MustAmount(doc.Paid))
 		if payments.MustAmount(req.Amount).Cmp(due) > 0 {

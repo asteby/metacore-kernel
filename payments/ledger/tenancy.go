@@ -42,20 +42,34 @@ func (l *Ledger) resolveTenancy(ctx context.Context, org uuid.UUID, branchID, ow
 	if l.cfg.Tenancy != nil {
 		t = l.cfg.Tenancy(ctx)
 	}
+	if t.Enforced && blank(t.DataOwnerID) {
+		// Tenant mode with no write owner: stamping nothing would leave the row
+		// NULL, invisible to the tenant that made it (dynamic answers
+		// ErrOwnerScopeRequired in the same situation).
+		return stamp{}, failf(CodeForbidden, "tenant scope without write owner: the payment would belong to nobody")
+	}
 	var s stamp
+	var approve bool
 	var err error
-	if s.branch, err = l.pick(ctx, org, "branch_id", branchID, t.BranchID, t.Enforced, func(c context.Context, v string) error {
-		return l.cfg.TenancyResolver(c, org, v, "")
-	}); err != nil {
+	if s.branch, approve, err = pick("branch_id", branchID, t.BranchID, t.Enforced, l.cfg.TenancyResolver != nil, approve); err != nil {
 		return s, err
 	}
-	s.owner, err = l.pick(ctx, org, "data_owner_id", ownerID, t.DataOwnerID, t.Enforced, func(c context.Context, v string) error {
-		return l.cfg.TenancyResolver(c, org, "", v)
-	})
-	return s, err
+	if s.owner, approve, err = pick("data_owner_id", ownerID, t.DataOwnerID, t.Enforced, l.cfg.TenancyResolver != nil, approve); err != nil {
+		return s, err
+	}
+	if approve {
+		// ONE question with the pair that will be stamped (an owner is only
+		// meaningful inside its branch, so the resolver sees both).
+		if err := l.cfg.TenancyResolver(ctx, org, uuidStr(s.branch), uuidStr(s.owner)); err != nil {
+			return stamp{}, failf(CodeForbidden, "explicit tenancy was not approved: %v", err)
+		}
+	}
+	return s, nil
 }
 
-func (l *Ledger) pick(ctx context.Context, org uuid.UUID, name, explicit, own string, enforced bool, approve func(context.Context, string) error) (*uuid.UUID, error) {
+// pick resolves one value: the call's own, or an explicit one that equals it,
+// or an explicit one the host's resolver has to approve (approve=true).
+func pick(name, explicit, own string, enforced, haveResolver, approve bool) (*uuid.UUID, bool, error) {
 	parse := func(v string) *uuid.UUID {
 		if id, err := uuid.Parse(strings.TrimSpace(v)); err == nil && id != uuid.Nil {
 			return &id
@@ -64,23 +78,20 @@ func (l *Ledger) pick(ctx context.Context, org uuid.UUID, name, explicit, own st
 	}
 	ownID := parse(own)
 	if blank(explicit) {
-		return ownID, nil
+		return ownID, approve, nil
 	}
 	id := parse(explicit)
 	if id == nil {
-		return nil, failf(CodeInvalidInput, "%s %q is not a uuid", name, explicit)
+		return nil, approve, failf(CodeInvalidInput, "%s %q is not a uuid", name, explicit)
 	}
 	if ownID != nil && *ownID == *id {
-		return id, nil
+		return id, approve, nil
 	}
 	if enforced {
-		return nil, failf(CodeForbidden, "%s %s is outside the call's tenant scope", name, id)
+		return nil, approve, failf(CodeForbidden, "%s %s is outside the call's tenant scope", name, id)
 	}
-	if l.cfg.TenancyResolver == nil {
-		return nil, failf(CodeForbidden, "an explicit %s needs Config.TenancyResolver to be approved", name)
+	if !haveResolver {
+		return nil, approve, failf(CodeForbidden, "an explicit %s needs Config.TenancyResolver to be approved", name)
 	}
-	if err := approve(ctx, id.String()); err != nil {
-		return nil, failf(CodeForbidden, "%s %s was not approved: %v", name, id, err)
-	}
-	return id, nil
+	return id, true, nil
 }

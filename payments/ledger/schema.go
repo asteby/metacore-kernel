@@ -260,18 +260,18 @@ var (
 )
 
 // alreadyThere reports whether the column or index a Postgres DDL statement
-// would add already exists in the current schema, reading the catalog (no
-// table lock). Other statements are never "already there".
+// would add already exists in the current schema, reading the catalog with to_regclass / pg_attribute (no table lock, and no
+// privileges on information_schema views needed). Other statements are never "already there".
 func alreadyThere(tx *gorm.DB, stmt string) (bool, error) {
 	var n int64
 	switch {
 	case addColumnRe.MatchString(stmt):
 		m := addColumnRe.FindStringSubmatch(stmt)
-		err := tx.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?`, m[1], m[2]).Scan(&n).Error
+		err := tx.Raw(`SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass(?) AND attname = ? AND attnum > 0 AND NOT attisdropped`, m[1], m[2]).Scan(&n).Error
 		return n > 0, err
 	case indexRe.MatchString(stmt):
 		m := indexRe.FindStringSubmatch(stmt)
-		err := tx.Raw(`SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?`, m[1]).Scan(&n).Error
+		err := tx.Raw(`SELECT count(*) FROM (SELECT to_regclass(?) AS r) x WHERE r IS NOT NULL`, m[1]).Scan(&n).Error
 		return n > 0, err
 	}
 	return false, nil

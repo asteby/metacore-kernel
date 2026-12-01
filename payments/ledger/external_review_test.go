@@ -46,7 +46,7 @@ func TestTenancyExplicitValuesAreNotTrusted(t *testing.T) {
 			return nil
 		}
 		got, err := rec("t2", func(r *ExternalPayment) { r.BranchID, r.DataOwnerID = b1.String(), o1.String() })
-		if err != nil || got.Payment.BranchID != b1.String() || got.Payment.DataOwnerID != o1.String() || len(asked) != 2 {
+		if err != nil || got.Payment.BranchID != b1.String() || got.Payment.DataOwnerID != o1.String() || len(asked) != 1 || asked[0][0] != b1.String() || asked[0][1] != o1.String() {
 			t.Fatalf("approved explicit: %+v %v %v", got.Payment, err, asked)
 		}
 		if _, err := rec("t3", func(r *ExternalPayment) { r.BranchID = b2.String() }); ErrorCode(err) != CodeForbidden {
@@ -123,7 +123,7 @@ func TestTenancyReachesEventsChargesAndRefunds(t *testing.T) {
 		}
 		// StartCharge (drawer cash) and refunds carry it too.
 		cc := cashCharge("kb", "100.00")
-		cc.BranchID = b1.String()
+		cc.Caller, cc.BranchID = "", b1.String()
 		res, err := h.l.StartCharge(ctx, h.org, cc)
 		if err != nil || res.Payment.BranchID != b1.String() {
 			t.Fatalf("charge: %+v %v", res.Payment, err)
@@ -495,5 +495,173 @@ func TestObserveRejectsOversizedCardFields(t *testing.T) {
 		EventID: "c1", Card: &payments.Card{AuthCode: strings.Repeat("9", 500)}}
 	if _, err := h.l.Observe(ctx, h.org, "mercadopago", "", o, payments.SourceWebhook); ErrorCode(err) != CodeInvalidInput {
 		t.Fatalf("oversized auth_code: %v", err)
+	}
+}
+
+// Tenant mode with no write owner would stamp NULL and hide the payment from
+// the tenant that made it: refused, like dynamic's ErrOwnerScopeRequired.
+func TestEnforcedTenancyWithoutOwnerIsForbidden(t *testing.T) {
+	eachDialect(t, func(t *testing.T, db *gorm.DB) {
+		h := newHarness(t, db)
+		h.l.cfg.Tenancy = func(context.Context) Tenancy { return Tenancy{BranchID: uuid.NewString(), Enforced: true} }
+		if _, err := h.l.RecordExternal(ctx, h.org, ext("nw", "paid")); ErrorCode(err) != CodeForbidden {
+			t.Fatalf("record: %v", err)
+		}
+		cc := cashCharge("nw", "100.00")
+		cc.Caller = ""
+		if _, err := h.l.StartCharge(ctx, h.org, cc); ErrorCode(err) != CodeForbidden {
+			t.Fatalf("charge: %v", err)
+		}
+		if countPayments(t, db) != 0 {
+			t.Fatal("a refused payment left a row")
+		}
+		// With an owner it works.
+		o := uuid.NewString()
+		h.l.cfg.Tenancy = func(context.Context) Tenancy { return Tenancy{DataOwnerID: o, Enforced: true} }
+		if got, err := h.l.RecordExternal(ctx, h.org, ext("nw2", "paid")); err != nil || got.Payment.DataOwnerID != o {
+			t.Fatalf("with owner: %+v %v", got.Payment, err)
+		}
+	})
+}
+
+// The guard against a guest fixing tenancy lives in the ledger, not only in
+// HostQuerier.
+func TestGuestNeverFixesTenancyInTheLedger(t *testing.T) {
+	db := sqliteDB(t)
+	h := newHarness(t, db)
+	h.l.cfg.TenancyResolver = func(context.Context, uuid.UUID, string, string) error { return nil }
+	r := ext("gt", "pending")
+	r.Caller, r.BranchID = "mercadopago", uuid.NewString()
+	if _, err := h.l.RecordExternal(ctx, h.org, r); ErrorCode(err) != CodeForbidden {
+		t.Fatalf("record: %v", err)
+	}
+	r = ext("gt2", "pending")
+	r.Caller, r.DataOwnerID = "mercadopago", uuid.NewString()
+	if _, err := h.l.RecordExternal(ctx, h.org, r); ErrorCode(err) != CodeForbidden {
+		t.Fatalf("record owner: %v", err)
+	}
+	cc := cashCharge("gt3", "100.00")
+	cc.Caller, cc.DataOwnerID = "pos", uuid.NewString()
+	if _, err := h.l.StartCharge(ctx, h.org, cc); ErrorCode(err) != CodeForbidden {
+		t.Fatalf("charge: %v", err)
+	}
+}
+
+// A payment_intent.succeeded webhook of a checkout started outside the ledger
+// is recorded in ONE step, as paid, with no false pending and no confirmed.
+func TestGuestRecordsCapturedInOneStepWithoutConfirmed(t *testing.T) {
+	eachDialect(t, func(t *testing.T, db *gorm.DB) {
+		h := newHarness(t, db)
+		r := ext("pi_1", "")
+		r.Caller, r.ProviderStatus, r.Source = "mercadopago", "succeeded", payments.SourceReconcile
+		r.DocumentTotal = "100.00"
+		got, err := h.l.RecordExternal(ctx, h.org, r)
+		if err != nil || got.Replay || got.Payment.Status != payments.StatusPaid || got.Payment.PaidAt == nil {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if len(h.confirmed()) != 0 {
+			t.Fatal("a recorded payment must not publish commerce.payments.confirmed")
+		}
+		var statuses []string
+		db.Model(&eventRow{}).Where("payment_id = ?", got.Payment.ID).Pluck("status", &statuses)
+		if len(statuses) != 1 || statuses[0] != "paid" {
+			t.Fatalf("the payment must never have been pending: %v", statuses)
+		}
+		var updates []published
+		for _, e := range h.events {
+			if e.event == capability.CommercePaymentsUpdated {
+				updates = append(updates, e)
+			}
+		}
+		if len(updates) != 1 || updates[0].payload["change"] != ChangeRecorded || updates[0].payload["status"] != "paid" || updates[0].payload["source"] != "webhook" {
+			t.Fatalf("events %+v", h.events)
+		}
+		// The provider re-read afterwards is a plain duplicate, not an orphan.
+		o := payments.Outcome{OrderRef: "SO-9", Status: payments.StatusPaid, Amount: "100.00", Currency: "MXN", ProviderRef: "pi_1", EventID: "e"}
+		if obs, err := h.l.Observe(ctx, h.org, "mercadopago", "", o, payments.SourceWebhook); err != nil || obs.Orphan || obs.Decision != payments.Ignore {
+			t.Fatalf("observe after record: %+v %v", obs, err)
+		}
+	})
+}
+
+// A replay of the same StartCharge key answers as before even if the request
+// currency differs; only a NEW payment is refused for its currency.
+func TestChargeReplayAnswersBeforeCurrencyCheck(t *testing.T) {
+	eachDialect(t, func(t *testing.T, db *gorm.DB) {
+		h := newHarness(t, db)
+		first := cashCharge("same-key", "40.00")
+		if _, err := h.l.StartCharge(ctx, h.org, first); err != nil {
+			t.Fatal(err)
+		}
+		again := first
+		again.Currency = "USD"
+		res, err := h.l.StartCharge(ctx, h.org, again)
+		if ErrorCode(err) == CodeCurrencyMismatch {
+			t.Fatalf("a replay of the key must not become currency_mismatch: %+v", res)
+		}
+		newKey := again
+		newKey.IdempotencyKey = "other-key"
+		if _, err := h.l.StartCharge(ctx, h.org, newKey); ErrorCode(err) != CodeCurrencyMismatch {
+			t.Fatalf("a new payment in another currency must be refused: %v", err)
+		}
+	})
+}
+
+// Deterministic proof that RecordExternal and StartCharge take the document
+// lock: a holder transaction owns it and has an MXN payment not yet committed;
+// the USD calls must wait for the holder, then see the MXN payment.
+func TestDocumentLockSerializesRecordAndCharge(t *testing.T) {
+	db := postgresDB(t)
+	h := newHarness(t, db)
+	const doc = "SO-L"
+	for _, name := range []string{"record", "charge"} {
+		t.Run("Postgres_"+name, func(t *testing.T) {
+			d := doc + "-" + name
+			holder := db.Begin()
+			if holder.Error != nil {
+				t.Fatal(holder.Error)
+			}
+			if err := holder.Exec("SELECT pg_advisory_xact_lock(?)", lockKey("doc:"+h.org.String()+":sales_order:"+d)).Error; err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			ref := "held-" + name
+			row := paymentRow{ID: uuid.New(), OrganizationID: h.org, DocumentType: "sales_order", DocumentID: d, OrderRef: d,
+				Channel: "online", Provider: "mercadopago", ProviderRef: &ref, IdempotencyKey: "held-" + name, Status: "paid",
+				Amount: "100.00", Currency: "MXN", AmountRefunded: "0", CreatedAt: now, UpdatedAt: now}
+			if err := holder.Create(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				if name == "record" {
+					r := ext("usd-"+name, "paid")
+					r.DocumentID, r.Currency = d, "USD"
+					_, err := h.l.RecordExternal(ctx, h.org, r)
+					done <- err
+					return
+				}
+				c := cashCharge("usd-"+name, "10.00")
+				c.DocumentID, c.Currency, c.DocumentTotal, c.Caller = d, "USD", "500.00", ""
+				_, err := h.l.StartCharge(ctx, h.org, c)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				t.Fatalf("finished without waiting for the document lock: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			if err := holder.Commit().Error; err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				if ErrorCode(err) != CodeCurrencyMismatch {
+					t.Fatalf("after the holder committed the call must see the MXN payment: %v", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the call never finished after the lock was released")
+			}
+		})
 	}
 }

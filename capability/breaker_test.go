@@ -230,3 +230,32 @@ func TestExecutorBreakerDoesNotChangeResults(t *testing.T) {
 		t.Fatal("4 provider_error results must degrade exactly the (provider, capability, org) key")
 	}
 }
+
+// PerOrg / PerCapability cannot grow the state without limit.
+func TestBreakerForgetsIdleKeys(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1_700_000_000, 0)}
+	b := NewBreaker(3, time.Minute)
+	b.PerOrg = true
+	b.Now = clk.now
+	b.IdleTTL = time.Hour
+	for i := 0; i < 500; i++ {
+		b.Failure(BreakerKey{Provider: "p", Org: uuid.New()})
+	}
+	if b.size() != 500 {
+		t.Fatalf("size %d", b.size())
+	}
+	clk.advance(2 * time.Hour)
+	b.Failure(BreakerKey{Provider: "p", Org: uuid.New()}) // triggers the sweep
+	if b.size() != 1 {
+		t.Fatalf("idle keys not forgotten: %d", b.size())
+	}
+	// A degraded key with no cooldown (until success) is kept.
+	keep := NewBreaker(1, 0)
+	keep.Now, keep.IdleTTL = clk.now, time.Hour
+	keep.Failure(key("down"))
+	clk.advance(3 * time.Hour)
+	keep.Failure(key("other"))
+	if !keep.Degraded(key("down")) {
+		t.Fatal("a provider still down was forgotten")
+	}
+}

@@ -203,14 +203,18 @@ func TestRecordExternalGuestRules(t *testing.T) {
 		if err != nil || got.Payment.Provider != "mercadopago" {
 			t.Fatalf("own: %+v %v", got, err)
 		}
-		// A guest cannot assert settled money: only open states, the rest
-		// arrives through Observe with the provider re-read.
-		for _, st := range []string{"paid", "refunded", "failed", "cancelled"} {
+		// A guest is trusted like Observe: any status, one step, source forced.
+		for _, st := range []string{"paid", "failed", "cancelled"} {
 			s := ext("g-"+st, st)
-			s.Caller = "mercadopago"
-			if _, err := h.l.RecordExternal(ctx, h.org, s); ErrorCode(err) != CodeForbidden {
+			s.Caller, s.Source = "mercadopago", payments.SourceReconcile
+			if _, err := h.l.RecordExternal(ctx, h.org, s); err != nil {
 				t.Fatalf("guest recorded %s: %v", st, err)
 			}
+		}
+		var src string
+		db.Model(&eventRow{}).Where("reason = ? AND status = ?", ReasonExternal, "paid").Order("observed_at").Limit(1).Pluck("source", &src)
+		if src != string(payments.SourceWebhook) {
+			t.Fatalf("a guest source must be forced to webhook, got %q", src)
 		}
 		for _, st := range []string{"requires_action", "authorized", "at_device"} {
 			s := ext("g-"+st, st)

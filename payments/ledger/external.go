@@ -101,10 +101,13 @@ type ExternalResult struct {
 //     quantized to the currency minor units, refunded total consistent with
 //     the status (payments.Payment.Validate).
 //   - A guest (Caller != "") must be the provider itself and provide a
-//     commerce.payments.* capability, like Observe, and may only record OPEN
-//     payments (pending, requires_action, at_device, authorized): a settled
-//     state is money the ledger counts, so it arrives through Observe, which
-//     requires the provider re-read. The host (Caller "") is trusted.
+//     commerce.payments.* capability, like Observe, and is trusted with the
+//     same weight as Observe (its source is forced to webhook / poll; it never
+//     fixes branch_id / data_owner_id). It may record any status, so a webhook
+//     of a checkout started outside the ledger (payment_intent.succeeded)
+//     enters in ONE step as paid, with no false pending in between; what it
+//     does NOT get is a commerce.payments.confirmed (see below). The host
+//     (Caller "") is trusted.
 //   - It publishes commerce.payments.updated (change "recorded") and NEVER
 //     commerce.payments.confirmed: a mirror of a payment another flow
 //     already handles must not trigger that flow confirmation twice.
@@ -124,6 +127,9 @@ func (l *Ledger) RecordExternal(ctx context.Context, org uuid.UUID, req External
 		if req.Caller != "" {
 			source = payments.SourceWebhook
 		}
+	}
+	if req.Caller != "" && source != payments.SourceWebhook && source != payments.SourcePoll {
+		source = payments.SourceWebhook
 	}
 	row, err := l.externalRow(ctx, org, req)
 	if err != nil {
@@ -224,8 +230,8 @@ func (l *Ledger) externalRow(ctx context.Context, org uuid.UUID, req ExternalPay
 	if len(errs) > 0 {
 		return paymentRow{}, failf(CodeInvalidInput, "%s", strings.Join(errs, "; "))
 	}
-	if req.Caller != "" && !status.Open() {
-		return paymentRow{}, failf(CodeForbidden, "a provider records open payments only (status %s): settled states arrive through payments.observe with the provider re-read", status)
+	if req.Caller != "" && (!blank(req.BranchID) || !blank(req.DataOwnerID)) {
+		return paymentRow{}, failf(CodeForbidden, "branch_id and data_owner_id are set by the host, not by an addon")
 	}
 	switch req.XEnvironment {
 	case "", "production", "sandbox":
