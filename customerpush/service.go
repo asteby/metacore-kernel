@@ -3,6 +3,7 @@ package customerpush
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,6 +35,10 @@ type Config struct {
 	// TransactionalPerOrderHour caps transactional pushes per subscription per
 	// order per rolling hour (default 6).
 	TransactionalPerOrderHour int
+	// TransactionalPerAccountDay caps the DISTINCT transactional notices per
+	// account per rolling 24 h across all its devices (default 20); it stops the
+	// per-order cap from being dodged by changing the order ref or the key.
+	TransactionalPerAccountDay int
 	// PromoInterval is the minimum gap between promos per subscription
 	// (default 72h). Phase 2.
 	PromoInterval time.Duration
@@ -41,6 +46,16 @@ type Config struct {
 	// Zone maps a subscription market to its time zone (nil = UTC). Phase 2.
 	QuietStart, QuietEnd int
 	Zone                 func(market string) *time.Location
+
+	// InactiveRetention (default 30 d) and NoSuccessRetention (default 90 d) drive
+	// PurgeStale: dead devices and devices that never confirm a delivery do not
+	// keep their endpoint and keys forever.
+	InactiveRetention  time.Duration
+	NoSuccessRetention time.Duration
+
+	// Logf, when set, receives one bounded line per push-service rejection
+	// (status + scrubbed reason; never the endpoint, keys or account).
+	Logf func(format string, args ...any)
 
 	// AuthFailLimit consecutive 401/403 answers AND AuthFailMinSpan since the
 	// first one deactivate a subscription (defaults 3 and 24h). BreakerRatio of
@@ -80,6 +95,15 @@ func New(cfg Config) *Service {
 	}
 	if cfg.TransactionalPerOrderHour <= 0 {
 		cfg.TransactionalPerOrderHour = 6
+	}
+	if cfg.TransactionalPerAccountDay <= 0 {
+		cfg.TransactionalPerAccountDay = 20
+	}
+	if cfg.InactiveRetention <= 0 {
+		cfg.InactiveRetention = 30 * 24 * time.Hour
+	}
+	if cfg.NoSuccessRetention <= 0 {
+		cfg.NoSuccessRetention = 90 * 24 * time.Hour
 	}
 	if cfg.PromoInterval <= 0 {
 		cfg.PromoInterval = 72 * time.Hour
@@ -156,7 +180,25 @@ func (s *Service) Subscribe(ctx context.Context, sess Session, in Input) (*Subsc
 		}
 	}
 	if existing.OrganizationID != sess.OrganizationID || existing.CustomerAccountID != sess.AccountID {
-		return nil, ErrEndpointOwned
+		// Another owner. The endpoint URL alone is a capability anyone who saw it
+		// holds; the p256dh and auth secrets are known only to the browser. Only
+		// a caller that presents BOTH (same device, e.g. a shared browser whose
+		// previous session expired without an unsubscribe) takes the row over.
+		if !sameKeys(existing, in) {
+			return nil, ErrEndpointOwned
+		}
+		fromOrg := existing.OrganizationID
+		existing.OrganizationID, existing.CustomerAccountID = sess.OrganizationID, sess.AccountID
+		existing.ConsentTransactionalAt, existing.ConsentMarketingAt = nil, nil // consent is personal: never inherited
+		existing.LastSuccessAt = nil
+		applyInput(existing, in, now)
+		existing.IsActive = true
+		existing.FailCount, existing.FirstFailureAt = 0, nil
+		if err := s.cfg.Store.Rebind(ctx, existing, fromOrg); err != nil {
+			return nil, err
+		}
+		s.prune(ctx, sess, existing.ID)
+		return existing, nil
 	}
 	applyInput(existing, in, now)
 	existing.IsActive = true
@@ -166,6 +208,26 @@ func (s *Service) Subscribe(ctx context.Context, sess Session, in Input) (*Subsc
 	}
 	s.prune(ctx, sess, existing.ID)
 	return existing, nil
+}
+
+func sameKeys(sub *Subscription, in Input) bool {
+	a := subtle.ConstantTimeCompare([]byte(sub.P256DH), []byte(in.P256DH))
+	b := subtle.ConstantTimeCompare([]byte(sub.Auth), []byte(in.Auth))
+	return a&b == 1
+}
+
+// PurgeAccount deletes every device of an account (account deleted).
+func (s *Service) PurgeAccount(ctx context.Context, org, account string) (int64, error) {
+	if org == "" || account == "" {
+		return 0, ErrUnauthenticated
+	}
+	return s.cfg.Store.DeleteByAccount(ctx, org, account)
+}
+
+// PurgeStale applies the retention (InactiveRetention / NoSuccessRetention).
+func (s *Service) PurgeStale(ctx context.Context) (int64, error) {
+	now := s.cfg.Now().UTC()
+	return s.cfg.Store.DeleteStale(ctx, now.Add(-s.cfg.InactiveRetention), now.Add(-s.cfg.NoSuccessRetention))
 }
 
 // applyInput copies the device data and merges consent: transactional is set

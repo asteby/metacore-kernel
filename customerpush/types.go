@@ -26,6 +26,10 @@ var (
 	ErrDuplicate       = errors.New("customerpush: duplicate endpoint") // Store.Insert on a unique violation
 	ErrInvalidKind     = errors.New("customerpush: unknown notification kind")
 	ErrInvalidURL      = errors.New("customerpush: url must be a relative path")
+	// ErrInvalidMessage and ErrPayloadTooLarge are PERMANENT: retrying the same
+	// message can never succeed, so a queue must not retry them.
+	ErrInvalidMessage  = errors.New("customerpush: invalid message (dedupe key, tag or order ref)")
+	ErrPayloadTooLarge = errors.New("customerpush: payload does not fit a push message")
 )
 
 // Session is the already-authenticated shopper. The host builds it from a
@@ -88,9 +92,20 @@ type Store interface {
 	Insert(ctx context.Context, s *Subscription) error
 	// Update writes s by (organization, id).
 	Update(ctx context.Context, s *Subscription) error
+	// Rebind moves the row to a new owner (organization, account) and rewrites
+	// its device data and consent. It is only called after the browser proved
+	// possession of the subscription keys. fromOrg is the previous organization.
+	Rebind(ctx context.Context, s *Subscription, fromOrg string) error
 	// Delete removes by (organization, id, account): a row of another account
 	// is untouched. Returns whether a row was deleted.
 	Delete(ctx context.Context, org, id, account string) (bool, error)
+	// DeleteByAccount removes every subscription of an account (account
+	// deleted: right to erasure). Its ledger rows go with them.
+	DeleteByAccount(ctx context.Context, org, account string) (int64, error)
+	// DeleteStale removes subscriptions that are inactive and whose last sign of
+	// life (last_success_at, else created_at) is before inactiveBefore, and any
+	// subscription whose last sign of life is before noSuccessBefore.
+	DeleteStale(ctx context.Context, inactiveBefore, noSuccessBefore time.Time) (int64, error)
 	// ActiveForAccount lists the active subscriptions of one account, oldest first.
 	ActiveForAccount(ctx context.Context, org, account string) ([]Subscription, error)
 }
@@ -102,23 +117,53 @@ type LedgerEntry struct {
 	AccountID      string
 	Kind           string
 	OrderRef       string
-	Tag            string
-	At             time.Time
+	// DedupeKey identifies the FACT being notified ("push:transactional:order-1-shipped"):
+	// one claim per (subscription, DedupeKey). It is never shown to the browser.
+	DedupeKey string
+	At        time.Time
 }
 
-// Ledger records deliveries: dedupe by (subscription, tag) and the counters of
-// the caps. Claim must be atomic (unique (subscription, tag)).
+// CapScope is what a Cap counts over.
+type CapScope string
+
+const (
+	// CapSubscription counts the claims of the entry's subscription.
+	CapSubscription CapScope = "subscription"
+	// CapAccount counts the DISTINCT dedupe keys of the entry's account across
+	// all its devices, excluding the entry's own key (so the sibling devices
+	// of one notice do not block each other).
+	CapAccount CapScope = "account"
+)
+
+// Cap limits how many claims of the entry's Kind exist since Since.
+type Cap struct {
+	Scope    CapScope
+	OrderRef string // narrows the count when non-empty
+	Since    time.Time
+	Max      int
+}
+
+// ClaimResult is the outcome of Ledger.Claim.
+type ClaimResult int
+
+const (
+	ClaimOK ClaimResult = iota
+	ClaimDuplicate
+	ClaimCapped
+)
+
+// Ledger records deliveries. Claim must be ATOMIC: the duplicate check, the
+// counting of every Cap and the insert happen as one step (a concurrent burst
+// must not slip past a cap or a dedupe).
 type Ledger interface {
-	// Claim records the entry; false (nil error) when (subscription, tag) exists.
-	Claim(ctx context.Context, e LedgerEntry) (bool, error)
+	// Claim records e unless (subscription, DedupeKey) already exists
+	// (ClaimDuplicate) or a cap is already reached (ClaimCapped).
+	Claim(ctx context.Context, e LedgerEntry, caps []Cap) (ClaimResult, error)
 	// Release forgets a claim (the send failed transiently, a retry must resend).
-	Release(ctx context.Context, subscriptionID, tag string) error
-	// CountSince counts claims of a subscription of that kind since t; orderRef
-	// narrows it when non-empty.
-	CountSince(ctx context.Context, subscriptionID, kind, orderRef string, since time.Time) (int, error)
+	Release(ctx context.Context, subscriptionID, dedupeKey string) error
 }
 
-// Sender is the transport. *push.Service satisfies it.
+// Sender is the transport. *push.Service satisfies it (SendDetailed).
 type Sender interface {
-	Send(ctx context.Context, sub *push.PushSubscription, p push.Payload) (int, error)
+	SendDetailed(ctx context.Context, sub *push.PushSubscription, p push.Payload) (push.Result, error)
 }
