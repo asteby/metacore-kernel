@@ -3531,6 +3531,10 @@
           "minimum": 10,
           "description": "Optional backup poll interval in seconds (>= 10). Applies to any kind."
         },
+        "params": {
+          "$ref": "#/$defs/WidgetParams",
+          "description": "Which parts of the dashboard's global filter (period, comparison, branches) this widget honours. Absent = the defaults of WidgetParams (the behaviour before the global filter existed)."
+        },
         "condition": {
           "$ref": "#/$defs/Condition",
           "description": "Optional server-side gate: only serve this contribution to organizations satisfying the predicate."
@@ -3639,7 +3643,33 @@
       "properties": {
         "to": {
           "type": "string",
-          "description": "Comparison window, e.g. 'previous_period'."
+          "description": "Comparison window: 'previous_period' (the window immediately before) or 'same_period_last_year' (the same dates one year earlier). Other values are accepted with a validator warning."
+        }
+      }
+    },
+    "WidgetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a dashboard widget supports of the global filter. Every field is optional; the zero value keeps the historical behaviour.",
+      "properties": {
+        "period_override": {
+          "type": "boolean",
+          "description": "Whether the global period replaces query.range. Default true. false pins the widget to its own query.range (e.g. an all-time customer count)."
+        },
+        "compare": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["previous_period", "same_period_last_year"] },
+          "description": "Comparisons the widget can show. Empty/absent = only what compare.to already declares."
+        },
+        "branch_scope": {
+          "type": "boolean",
+          "description": "Whether the global branch selection narrows the widget. Default true."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["auto", "by_row"],
+          "description": "Multi-currency behaviour of a money widget: auto (default) or by_row (one figure per currency via the model's currency_field)."
         }
       }
     },
