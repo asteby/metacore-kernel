@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "format": "webp",
+  "canonical_query": "w=<width>&fm=webp",
+  "alias_query": "width=<n>[&height=<n>] (rounded up to an allowed width)",
+  "widths": [64, 96, 128, 160, 192, 240, 320, 384, 480, 640, 768, 960, 1024, 1280, 1600]
+}
