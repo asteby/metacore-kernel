@@ -36,21 +36,9 @@ type Observation struct {
 // nothing. The outcome must already be a re-read of the provider's API
 // (commerce.payments.confirm rules), never the webhook body.
 func (l *Ledger) Observe(ctx context.Context, org uuid.UUID, caller, provider string, o payments.Outcome, source payments.Source) (Observation, error) {
-	if caller != "" {
-		if provider != "" && provider != caller {
-			return Observation{}, failf(CodeForbidden, "addon %q cannot record payments of provider %q", caller, provider)
-		}
-		provider = caller
-		if l.cfg.IsPaymentsProvider == nil {
-			return Observation{}, failf(CodeForbidden, "host cannot verify payment providers")
-		}
-		ok, err := l.cfg.IsPaymentsProvider(ctx, org, caller)
-		if err != nil {
-			return Observation{}, fail(CodeUnavailable, err)
-		}
-		if !ok {
-			return Observation{}, failf(CodeForbidden, "addon %q provides no commerce.payments.* capability", caller)
-		}
+	provider, err := l.authorizeProvider(ctx, org, caller, provider)
+	if err != nil {
+		return Observation{}, err
 	}
 	if blank(provider) {
 		return Observation{}, failf(CodeInvalidInput, "provider is required")
@@ -74,6 +62,9 @@ func validOutcome(o payments.Outcome) error {
 			errs = append(errs, "amount_refunded: "+err.Error())
 		}
 	}
+	if o.Card != nil {
+		errs = append(errs, o.Card.CheckLengths()...)
+	}
 	if !capability.ValidCurrency(o.Currency) {
 		errs = append(errs, "currency must be ISO 4217")
 	}
@@ -95,7 +86,9 @@ func (l *Ledger) observe(ctx context.Context, org uuid.UUID, provider string, o 
 	}
 	now := l.now()
 	var obs Observation
-	var publish bool
+	var publish, applied bool
+	var prevStatus payments.Status
+	var prevRefunded string
 	var anomaly *Anomaly
 	var stored paymentRow
 	err := l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -158,9 +151,10 @@ func (l *Ledger) observe(ctx context.Context, org uuid.UUID, provider string, o 
 		switch {
 		case decision.Decision == payments.Apply || corrected:
 			applyOutcome(updates, row, o, now)
-			if corrected {
-				updates["anomaly"], updates["anomaly_status"] = "", ""
-			}
+			applied, prevStatus, prevRefunded = true, p.Status, row.AmountRefunded
+			// A consistent read the lifecycle accepts closes whatever anomaly an
+			// earlier read left on the payment (a late refund, a stale total).
+			updates["anomaly"], updates["anomaly_status"] = "", ""
 			publish = o.Status != payments.StatusPending && o.Status != payments.StatusRequiresAction
 		case decision.Decision == payments.Anomaly:
 			updates["anomaly"], updates["anomaly_status"] = decision.Reason, string(o.Status)
@@ -203,6 +197,9 @@ func (l *Ledger) observe(ctx context.Context, org uuid.UUID, provider string, o 
 	if publish {
 		l.publish(ctx, org, stored, o, source)
 	}
+	if applied {
+		l.publishUpdated(ctx, org, stored, updatedChange(prevStatus, prevRefunded, stored), prevStatus, o.OccurredAt, source)
+	}
 	return obs, nil
 }
 
@@ -221,14 +218,32 @@ func applyOutcome(updates map[string]any, row paymentRow, o payments.Outcome, no
 	if o.DeviceID != "" {
 		updates["device_id"] = o.DeviceID
 	}
+	// amount_refunded only grows: max(stored, observed).
+	stored := payments.MustAmount(norm(row.AmountRefunded))
+	grow := func(observed payments.Amount) { updates["amount_refunded"] = payments.Max(stored, observed).String() }
 	switch {
 	case o.Status == payments.StatusRefunded:
-		updates["amount_refunded"] = row.Amount
+		grow(payments.MustAmount(norm(row.Amount)))
 	case o.AmountRefunded != "":
-		updates["amount_refunded"] = o.AmountRefunded
+		grow(payments.MustAmount(o.AmountRefunded))
 	case o.Kind == payments.KindRefund && o.Status == payments.StatusPartiallyRefunded:
 		// No total given: the update amount is this refund; add it.
-		updates["amount_refunded"] = payments.MustAmount(norm(row.AmountRefunded)).Add(payments.MustAmount(o.Amount)).String()
+		grow(stored.Add(payments.MustAmount(o.Amount)))
+	}
+	if d := firstNonBlank(o.StatusDetail, o.ProviderStatus); d != "" {
+		updates["status_detail"] = truncate(d, 500)
+	}
+	if o.Status.Captured() && row.PaidAt == nil {
+		paid := now
+		if t, err := time.Parse(time.RFC3339, o.PaidAt); err == nil {
+			paid = t.UTC()
+		}
+		updates["paid_at"] = paid
+	}
+	if o.Kind == payments.KindRefund || o.Kind == payments.KindDispute {
+		// A refund / dispute update carries the refunded or disputed sum, not
+		// the payment: it never rewrites fee, net, method, card or test_mode.
+		return
 	}
 	if o.Fee != "" {
 		updates["fee"] = o.Fee
@@ -250,16 +265,6 @@ func applyOutcome(updates map[string]any, row paymentRow, o payments.Outcome, no
 	}
 	if o.TestMode {
 		updates["test_mode"] = true
-	}
-	if d := firstNonBlank(o.StatusDetail, o.ProviderStatus); d != "" {
-		updates["status_detail"] = truncate(d, 500)
-	}
-	if o.Status.Captured() && row.PaidAt == nil {
-		paid := now
-		if t, err := time.Parse(time.RFC3339, o.PaidAt); err == nil {
-			paid = t.UTC()
-		}
-		updates["paid_at"] = paid
 	}
 }
 
@@ -337,9 +342,7 @@ func (l *Ledger) publish(ctx context.Context, org uuid.UUID, row paymentRow, o p
 		"document_type":   p.DocumentType,
 		"document_id":     p.DocumentID,
 	}
-	if err := l.cfg.Publish(ctx, p.Provider, capability.CommercePaymentsConfirmed, org, payload); err != nil {
-		log.Printf("payments ledger: publish %s payment=%s: %v", capability.CommercePaymentsConfirmed, p.ID, err)
-	}
+	l.safePublish(ctx, p.Provider, capability.CommercePaymentsConfirmed, org, payload)
 }
 
 // verifiedEnvironment is the provider's x_environment as the event may carry it:
@@ -376,4 +379,28 @@ func (l *Ledger) raise(ctx context.Context, a Anomaly) {
 func mustJSON(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+// authorizeProvider is the rule of every write a provider makes about its own
+// payments (Observe, RecordExternal): a host call (caller "") names the
+// provider; a guest is that provider and must provide a commerce.payments.*
+// capability in the org. It returns the provider the write is about.
+func (l *Ledger) authorizeProvider(ctx context.Context, org uuid.UUID, caller, provider string) (string, error) {
+	if caller == "" {
+		return provider, nil
+	}
+	if provider != "" && provider != caller {
+		return "", failf(CodeForbidden, "addon %q cannot record payments of provider %q", caller, provider)
+	}
+	if l.cfg.IsPaymentsProvider == nil {
+		return "", failf(CodeForbidden, "host cannot verify payment providers")
+	}
+	ok, err := l.cfg.IsPaymentsProvider(ctx, org, caller)
+	if err != nil {
+		return "", fail(CodeUnavailable, err)
+	}
+	if !ok {
+		return "", failf(CodeForbidden, "addon %q provides no commerce.payments.* capability", caller)
+	}
+	return caller, nil
 }

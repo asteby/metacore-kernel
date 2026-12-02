@@ -84,6 +84,14 @@ func ObserveOutcome(stored Payment, o Outcome) Observation {
 			case observed.Sign() < 0 || observed.Cmp(amount) > 0:
 				return Observation{Anomaly, ReasonAmountMismatch}
 			case observed.Cmp(storedRefunded) < 0:
+				if kind == KindRefund {
+					// A refund update with a total below the stored one is an
+					// older refund arriving late (refund 1 after refund 2):
+					// the refunded total only grows, so it is stale, not a
+					// reversal. A status read (kind payment) below the stored
+					// total still is one.
+					return Observation{Ignore, ReasonStale}
+				}
 				return Observation{Anomaly, ReasonRefundReversed}
 			case StatusAfterRefunds(amount, observed) != o.Status:
 				// A status that contradicts its own refunded total.

@@ -583,6 +583,10 @@ type Executor struct {
 	// diagnostic. It runs on the provider's goroutine, must not block and its
 	// panics are swallowed: it can never change the query result.
 	OnFailure func(ctx context.Context, f Failure)
+	// Breaker, when set, observes every provider result (a success restores a
+	// provider, consecutive outages degrade it). It never changes a result or
+	// skips a call: the zero value behaves exactly as before.
+	Breaker *Breaker
 }
 
 // Failure describes one failed provider call for Executor.OnFailure. It carries
@@ -673,6 +677,7 @@ func (e Executor) Run(ctx context.Context, c Contract, org uuid.UUID, market str
 			}
 			res.Results[i] = e.one(ctx, c, org, market, p, input, invoke)
 			e.reportFailure(ctx, c, org, market, res.Results[i])
+			e.Breaker.Observe(c.Key, org, res.Results[i])
 		}(i, p)
 	}
 	wg.Wait()

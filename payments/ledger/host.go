@@ -23,9 +23,12 @@ const (
 	ChargeStart   = "payments.charge.start"
 	ChargeRefresh = "payments.charge.refresh"
 	ChargeCancel  = "payments.charge.cancel"
-	DocumentGet   = "payments.document.get"
-	RefundCreate  = "payments.refund.create"
-	RefundSettle  = "payments.refund.settle"
+	// ChargeRecord mirrors into the ledger a payment started OUTSIDE it (never
+	// calls the provider; idempotent by provider_ref and idempotency_key).
+	ChargeRecord = "payments.charge.record"
+	DocumentGet  = "payments.document.get"
+	RefundCreate = "payments.refund.create"
+	RefundSettle = "payments.refund.settle"
 	// ObserveKey is for provider addons only: record what their webhook
 	// re-read about one of their payments.
 	ObserveKey = "payments.observe"
@@ -108,6 +111,28 @@ func hostContracts() []capability.Contract {
 			out(r("verdict", capability.TypeString, "new | replay | already_paid | in_progress | retry_with_new_key"), payment,
 				o("provider_output", capability.TypeObject, "session / terminal.create output (redirect_url, qr_data...)"),
 				o("indeterminate", capability.TypeBoolean, "provider timed out: the payment stays pending and is reconciled")), true),
+		q(ChargeRecord, "record a payment that was started outside the ledger (the provider's own checkout, a legacy flow): idempotent by provider_ref and idempotency_key, never calls the provider, moves no money, publishes commerce.payments.updated (not confirmed). A guest must be the provider itself",
+			in(append(append([]capability.Field{}, doc...),
+				capability.Field{Name: "channel", Type: capability.TypeString, Required: true, Enum: capability.PaymentChannels},
+				r("provider", capability.TypeString, "provider addon key (a guest: its own key)"),
+				r("provider_ref", capability.TypeString, "the provider's id of the payment; unique per organization and provider"),
+				r("amount", capability.TypeDecimal, "the payment's amount, in currency, quantized to its minor units"),
+				r("currency", capability.TypeCurrency, "the payment's own currency; nothing is converted"),
+				capability.Field{Name: "status", Type: capability.TypeString, Enum: capability.PaymentStatuses, Doc: "normalized status; or give provider_status"},
+				o("provider_status", capability.TypeString, "the provider's own status word, mapped to a normalized status (unknown words are rejected, never guessed)"),
+				o("idempotency_key", capability.TypeString, "default external:<provider_ref>"),
+				o("order_ref", capability.TypeString, "default document_id"),
+				o("session_id", capability.TypeString, ""), o("device_id", capability.TypeString, ""),
+				o("document_total", capability.TypeDecimal, "lets a captured payment settle the document hold"),
+				o("amount_refunded", capability.TypeDecimal, ""), o("fee", capability.TypeDecimal, ""), o("net_amount", capability.TypeDecimal, ""),
+				o("method", capability.TypeString, ""), o("installments", capability.TypeInteger, ""),
+				o("card", capability.TypeObject, ""), o("cash", capability.TypeObject, ""), o("seller", capability.TypeObject, ""),
+				o("test_mode", capability.TypeBoolean, ""), o("paid_at", capability.TypeString, "RFC 3339"), o("occurred_at", capability.TypeString, "RFC 3339"),
+				o("branch_id", capability.TypeString, "HOST ONLY (a guest is refused): uuid, must match the call or be approved by Config.TenancyResolver; default: the branch of the call"),
+				o("data_owner_id", capability.TypeString, "HOST ONLY (a guest is refused): same rule as branch_id; default: the write owner of the call"),
+				capability.Field{Name: "x_environment", Type: capability.TypeString, Enum: []string{"sandbox", "production"}, Doc: "environment the provider verified; sandbox forces test_mode, production with test_mode is refused"},
+				capability.Field{Name: "source", Type: capability.TypeString, Enum: capability.PaymentEventSources})...),
+			out(payment, o("replay", capability.TypeBoolean, "already in the ledger: the existing payment, nothing written")), false),
 		q(ChargeRefresh, "re-read a payment from its provider and record it (polling while it is on a device)",
 			in(r("payment_id", capability.TypeString, "")), observation, false),
 		q(ChargeCancel, "cancel an open payment at its provider and re-read it (it may still end paid)",
@@ -217,6 +242,36 @@ func (h HostQuerier) dispatch(ctx context.Context, q capability.Query) (any, err
 		return l.StartCharge(ctx, org, req)
 	case ChargeRefresh:
 		return l.Refresh(ctx, org, str(in, "payment_id"), payments.SourcePoll)
+	case ChargeRecord:
+		req := ExternalPayment{
+			DocumentType: str(in, "document_type"), DocumentID: str(in, "document_id"), OrderRef: str(in, "order_ref"),
+			Channel: payments.Channel(str(in, "channel")), Provider: str(in, "provider"), ProviderRef: str(in, "provider_ref"),
+			SessionID: str(in, "session_id"), DeviceID: str(in, "device_id"), IdempotencyKey: str(in, "idempotency_key"),
+			Status: payments.Status(str(in, "status")), ProviderStatus: str(in, "provider_status"),
+			Amount: str(in, "amount"), Currency: str(in, "currency"), DocumentTotal: str(in, "document_total"),
+			AmountRefunded: str(in, "amount_refunded"), Fee: str(in, "fee"), Net: str(in, "net_amount"), Method: str(in, "method"),
+			Installments: integer(in, "installments"), TestMode: boolean(in, "test_mode"), PaidAt: str(in, "paid_at"),
+			XEnvironment: str(in, "x_environment"), OccurredAt: str(in, "occurred_at"), BranchID: str(in, "branch_id"), DataOwnerID: str(in, "data_owner_id"),
+			Source: payments.Source(str(in, "source")), Caller: q.Caller,
+		}
+		if q.Caller != "" {
+			// A guest never names the tenancy of a payment nor takes the provider
+			// from the pinned query: it records as itself, in the call's scope.
+			if req.BranchID != "" || req.DataOwnerID != "" {
+				return nil, failf(CodeForbidden, "branch_id and data_owner_id are set by the host, not by a guest")
+			}
+		} else if req.Provider == "" {
+			req.Provider = q.Provider
+		}
+		for name, dst := range map[string]any{"card": &req.Card, "cash": &req.Cash, "seller": &req.Seller} {
+			if err := decode(in[name], dst); err != nil {
+				return nil, failf(CodeInvalidInput, "%s: %v", name, err)
+			}
+		}
+		if q.Caller != "" && req.Source != payments.SourceWebhook && req.Source != payments.SourcePoll {
+			req.Source = payments.SourceWebhook
+		}
+		return l.RecordExternal(ctx, org, req)
 	case ChargeCancel:
 		return l.Cancel(ctx, org, str(in, "payment_id"), str(in, "idempotency_key"), str(in, "reason"))
 	case DocumentGet:
@@ -239,7 +294,9 @@ func (h HostQuerier) dispatch(ctx context.Context, q capability.Query) (any, err
 			return nil, failf(CodeInvalidInput, "result: %v", err)
 		}
 		source := payments.Source(str(in, "source"))
-		if source == payments.SourceStaff && q.Caller != "" {
+		if q.Caller != "" && source != payments.SourceWebhook && source != payments.SourcePoll {
+			// A guest is a webhook or a poll, never staff or the reconciliation job
+			// (whose second read applies audited corrections) nor a hint / return.
 			source = payments.SourceWebhook
 		}
 		// q.Provider is ignored for guests: Observe forces the caller.

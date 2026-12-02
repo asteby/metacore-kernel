@@ -37,6 +37,11 @@ type ChargeRequest struct {
 	// live hold exists).
 	HoldToken string
 	Market    string
+	// BranchID / DataOwnerID stamp the payment (uuid strings, optional, host
+	// only). Empty: the call's own (Config.Tenancy), else NULL; an explicit
+	// value must match it or be approved by Config.TenancyResolver.
+	BranchID    string
+	DataOwnerID string
 	// Cash details of a drawer payment (tendered, change, rounding).
 	Cash *payments.CashTender
 	// Seller routes a marketplace payment.
@@ -74,9 +79,16 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 	if err := validateCharge(req); err != nil {
 		return ChargeResult{}, err
 	}
+	if req.Caller != "" && (!blank(req.BranchID) || !blank(req.DataOwnerID)) {
+		return ChargeResult{}, failf(CodeForbidden, "branch_id and data_owner_id are set by the host, not by an addon")
+	}
+	tenant, err := l.resolveTenancy(ctx, org, req.BranchID, req.DataOwnerID)
+	if err != nil {
+		return ChargeResult{}, err
+	}
 	var res ChargeResult
 	var created *paymentRow
-	err := l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockDocument(tx, org, req.DocumentType, req.DocumentID); err != nil {
 			return err
 		}
@@ -108,6 +120,11 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 			}
 			return nil
 		}
+		// Only a NEW payment is refused for its currency: a replay of the same key,
+		// already_paid and in_progress answer exactly as before.
+		if err := checkDocumentCurrency(doc.Payments, req.Currency); err != nil {
+			return err
+		}
 		due := payments.MustAmount(req.DocumentTotal).Sub(payments.MustAmount(doc.Paid))
 		if payments.MustAmount(req.Amount).Cmp(due) > 0 {
 			return failf(CodeExceedsDue, "amount %s exceeds the %s still due", req.Amount, due)
@@ -118,6 +135,7 @@ func (l *Ledger) StartCharge(ctx context.Context, org uuid.UUID, req ChargeReque
 			DeviceID: req.DeviceID, IdempotencyKey: req.IdempotencyKey, Status: string(payments.StatusPending),
 			Amount: req.Amount, Currency: req.Currency, DocumentTotal: strPtr(req.DocumentTotal), AmountRefunded: "0", Seller: jsonPtr(req.Seller),
 			TestMode: req.TestMode, CreatedBy: req.Caller, CreatedAt: now, UpdatedAt: now,
+			BranchID: tenant.branch, DataOwnerID: tenant.owner,
 		}
 		if req.Channel == payments.ChannelCash {
 			// Drawer cash: counted by staff, nothing to re-read.

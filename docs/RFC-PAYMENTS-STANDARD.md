@@ -407,6 +407,7 @@ Paquete `payments/ledger`. El host lo construye con `ledger.New(ctx, db, Config{
 | `payments.charge.start` | Canales | Bajo el bloqueo del documento: `CheckCharge` del hold, `CheckReplay`, y un monto ≤ lo que falta. Luego `terminal.create` o `session` fijados al proveedor, o efectivo de cajón (`paid` en el acto). Un timeout queda `pending` con `indeterminate: true`. |
 | `payments.charge.refresh` | Canales (sondeo de la UI) | Re-lee con `commerce.payments.status` y registra. |
 | `payments.charge.cancel` | Canales | `commerce.payments.cancel`; si responde `cancelling` lo registra, y **siempre** re-lee (la carrera con el comprador puede terminar en `paid`). |
+| `payments.charge.record` | Host y proveedores | Registra un pago iniciado FUERA del libro (idempotente por `provider_ref` y llave, nunca llama al proveedor, publica `commerce.payments.updated`). Ver `docs/payments-ledger-external.md`. |
 | `payments.document.get` | Canales, `returns` | Pagos, reembolsos, `net_paid`, `open` y el hold vivo (sin token). |
 | `payments.refund.create` / `payments.refund.settle` | `returns`, POS, caja | `CheckRefund` bajo bloqueo del pago. Al método original se llama `commerce.payments.refund`; monedero y efectivo quedan `pending` hasta que el canal los liquida. `credit_note_id` cierra la NC. |
 | `payments.observe` | Solo proveedores | Registra un estado re-leído por el webhook del proveedor. |

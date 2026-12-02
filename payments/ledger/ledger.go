@@ -74,6 +74,14 @@ const (
 var moneyMismatch = map[string]bool{
 	payments.ReasonAmountMismatch: true, payments.ReasonCurrencyMismatch: true,
 	payments.ReasonProviderRefMismatch: true, payments.ReasonInvalidOutcome: true,
+	// A refund the provider reports as undone (refunded -> paid, a smaller
+	// refunded total) is never applied by a second read: statuses past paid
+	// are monotonic, a human decides.
+	payments.ReasonRefundReversed: true,
+	// A captured payment the provider now calls failed / cancelled / expired
+	// would reopen the document debt and invite a second charge: a human
+	// decides, a second read never applies it.
+	payments.ReasonCaptureReversed: true,
 }
 
 // AnomalyEvent is the host event published (as "kernel") for every anomaly,
@@ -115,6 +123,23 @@ type Config struct {
 	// DefaultRefundRepostWindow for providers not in RefundRepostWindow;
 	// 0 = DefaultRefundRepostWindow (12 h).
 	DefaultRefundRepostWindow time.Duration
+	// StatusAliases refines, per provider (addon key), how RecordExternal maps
+	// the provider's own status words (lower-case keys) onto the normalized
+	// statuses; payments.NormalizeProviderStatus has the default table.
+	StatusAliases map[string]map[string]payments.Status
+	// Tenancy tells the ledger the branch and data owner of the call (see
+	// Tenancy; dyntenancy.Tenancy adapts the kernel dynamic context). nil = the
+	// ledger stamps nothing by itself.
+	Tenancy func(ctx context.Context) Tenancy
+	// WithBranch puts a branch on the context so the event dispatcher stamps
+	// branch_id on commerce.payments.updated (dyntenancy.WithBranch). nil =
+	// the event carries whatever branch the context already had.
+	WithBranch func(ctx context.Context, branchID string) context.Context
+	// TenancyResolver approves an EXPLICIT branch_id or data_owner_id (one of
+	// the two is non-empty) given by the host in a Go request. nil = explicit
+	// values are refused unless they equal the call's own. Never consulted in
+	// tenant mode (Tenancy.Enforced) and never for guests.
+	TenancyResolver func(ctx context.Context, org uuid.UUID, branchID, ownerID string) error
 	// SkipMigrate skips Migrate in New.
 	SkipMigrate bool
 }
@@ -160,6 +185,9 @@ const (
 	CodeForbidden         = "forbidden"
 	CodeProvider          = "provider_error"
 	CodeUnavailable       = "unavailable"
+	// CodeCurrencyMismatch: the payment is in another currency than the ones
+	// already recorded for the document (a document is paid in one currency).
+	CodeCurrencyMismatch = "currency_mismatch"
 )
 
 // Error is a ledger failure with a stable code.

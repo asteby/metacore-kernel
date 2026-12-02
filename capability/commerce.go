@@ -97,6 +97,24 @@ const (
 // before acting on it.
 const CommercePaymentsConfirmed = "commerce.payments.confirmed"
 
+// CommercePaymentsUpdated is the canonical "this payment changed" event of the
+// payments ledger (contract version 1). It is published by the ledger under
+// the provider's key for EVERY applied change of a payment (any status, open
+// ones included, refund totals, a payment recorded from outside the ledger)
+// and carries the canonical payment id, not the provider's output: it is a
+// signal, the subscriber re-reads the ledger. commerce.payments.confirmed
+// keeps its meaning (a provider re-read verified a settled update) and is not
+// replaced. Only providers of a commerce.payments.* capability may emit it
+// (reserved domain); the host stamps the emitter and the payment's branch_id.
+const CommercePaymentsUpdated = "commerce.payments.updated"
+
+// PaymentUpdateChanges are the values of the `change` field of
+// commerce.payments.updated: recorded (a payment entered the ledger from
+// outside it), status_changed, refund_changed (amount_refunded grew, same
+// status) and details_changed (method, fees, device, ... with the same status
+// and refunded total).
+var PaymentUpdateChanges = []string{"recorded", "status_changed", "refund_changed", "details_changed"}
+
 // CommercePaymentsRefundCreated is the normalized refund event every payment
 // provider emits when a refund it issued is created or changes status
 // (webhook, poll or staff action): {provider, refund_id, status, amount,
@@ -586,6 +604,28 @@ func commerceEvents() []EventContract {
 				opt("payment_id", TypeString, "canonical payment id in the payments ledger, when recorded"),
 				opt("document_type", TypeString, "paid document kind in OPS (sales_order, checkout, invoice, ...)"),
 				opt("document_id", TypeString, "paid document id in OPS"),
+			),
+		},
+		{
+			Name: CommercePaymentsUpdated, EmittedBy: "commerce.payments", Version: 1,
+			Doc: "the payments ledger applied a change to a canonical payment (any status, refund total, or a payment recorded from outside the ledger); a signal: re-read the payment by payment_id",
+			Payload: schema(
+				req("provider", TypeString, "addon key of the provider the payment belongs to (informative: subscribers trust the host-stamped emitter)"),
+				req("payment_id", TypeString, "canonical payment id in the payments ledger"),
+				req("document_type", TypeString, "paid document kind in OPS (sales_order, checkout, invoice, ...)"),
+				req("document_id", TypeString, "paid document id in OPS"),
+				enum(req("status", TypeString, "normalized status after the change"), PaymentStatuses),
+				enum(req("change", TypeString, "what changed"), PaymentUpdateChanges),
+				req("amount", TypeDecimal, "amount of the payment as a decimal string, in currency"),
+				req("currency", TypeCurrency, "ISO 4217 currency of this payment (per row, never converted)"),
+				opt("organization_id", TypeString, "org the payment belongs to (informative: the bus carries the org)"),
+				enum(opt("previous_status", TypeString, "status before the change, present when it moved"), PaymentStatuses),
+				opt("amount_refunded", TypeDecimal, "refunded total so far, in currency; absent = nothing refunded"),
+				opt("provider_ref", TypeString, "provider id of the payment"),
+				opt("order_ref", TypeString, "reference sent to the provider"),
+				opt("data_owner_id", TypeString, "data owner (uuid) the payment is stamped with, when the host has data-owner tenancy"),
+				enum(opt("source", TypeString, "how the update was observed"), PaymentEventSources),
+				opt("occurred_at", TypeString, "RFC 3339 time of the change"),
 			),
 		},
 		{

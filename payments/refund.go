@@ -90,7 +90,10 @@ type Refund struct {
 	CashSessionID string `json:"cash_session_id,omitempty"`
 	// NeedsReview: still pending where the ledger can no longer ask the
 	// provider safely; a human settles it (the amount stays reserved).
-	NeedsReview bool       `json:"needs_review,omitempty"`
+	NeedsReview bool `json:"needs_review,omitempty"`
+	// BranchID / DataOwnerID are inherited from the refunded payment.
+	BranchID    string     `json:"branch_id,omitempty"`
+	DataOwnerID string     `json:"data_owner_id,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	SettledAt   *time.Time `json:"settled_at,omitempty"`
 }
