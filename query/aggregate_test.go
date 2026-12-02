@@ -371,12 +371,166 @@ func TestAggregateRejectsNullWhereValue(t *testing.T) {
 	}
 }
 
-// TestAggregateRejectsMultiOperatorObject: `{"total": {"gt": 1, "lt": 9}}` sólo
-// aplicaba uno de los dos —el primero que saliera del mapa, sin orden
-// garantizado— y el otro se perdía en silencio.
-func TestAggregateRejectsMultiOperatorObject(t *testing.T) {
-	if err := ValidateWhereMap(map[string]any{"total": map[string]any{"gt": 1.0, "lt": 9.0}}); err == nil {
-		t.Fatal("dos operadores en un objeto aplicaban uno solo y perdían el otro: tiene que fallar")
+// TestAggregateAppliesMultiOperatorObject verifies that a multi-operator filter
+// object like `{"total": {"gt": 1, "lt": 9}}` or `{"preorder_release_at": {"gte": "$now", "lte": "$now+7d"}}`
+// validates and applies EVERY operator in deterministic order.
+func TestAggregateAppliesMultiOperatorObject(t *testing.T) {
+	if err := ValidateWhereMap(map[string]any{"total": map[string]any{"gt": 1.0, "lt": 9.0}}); err != nil {
+		t.Fatalf("multi-operator object should validate: %v", err)
+	}
+	if err := ValidateWhereMap(map[string]any{"total": map[string]any{}}); err == nil {
+		t.Fatal("empty operator object must fail")
+	}
+
+	db := openAggDB(t)
+	// org A quantities are 10, 5, 20, 3 → strictly between 4 and 15 leaves 10 and 5 (count=2).
+	res, err := Aggregate(context.Background(), db, AggregateSpec{
+		Table:     "agg_rows",
+		OrgID:     orgA,
+		Aggregate: "count",
+		Where: map[string]any{
+			"quantity": map[string]any{"gt": 4.0, "lt": 15.0},
+		},
+	})
+	if err != nil {
+		t.Fatalf("aggregate: %v", err)
+	}
+	if res.Scalar == nil || *res.Scalar != 2 {
+		t.Fatalf("count = %+v, want 2", res)
+	}
+}
+
+func TestAggregate_NowTokensPastAndFuture(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	type preorderRow struct {
+		ID                uint      `gorm:"primaryKey"`
+		OrganizationID    string    `gorm:"column:organization_id"`
+		DeletedAt         *string   `gorm:"column:deleted_at"`
+		Status            string    `gorm:"column:status"`
+		PreorderReleaseAt time.Time `gorm:"column:preorder_release_at"`
+		ReleaseDate       string    `gorm:"column:release_date"`
+	}
+	if err := db.Table("preorder_rows").AutoMigrate(&preorderRow{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	seed := []preorderRow{
+		// Past (overdue preorder): 2 days ago
+		{OrganizationID: orgA, Status: "preorder", PreorderReleaseAt: now.Add(-48 * time.Hour), ReleaseDate: "2026-11-30"},
+		// Past: 10 minutes ago
+		{OrganizationID: orgA, Status: "preorder", PreorderReleaseAt: now.Add(-10 * time.Minute), ReleaseDate: "2026-12-02"},
+		// Future within 7 days: +3 days
+		{OrganizationID: orgA, Status: "preorder", PreorderReleaseAt: now.Add(3 * 24 * time.Hour), ReleaseDate: "2026-12-05"},
+		// Future exact boundary: +7 days
+		{OrganizationID: orgA, Status: "preorder", PreorderReleaseAt: now.Add(7 * 24 * time.Hour), ReleaseDate: "2026-12-09"},
+		// Future beyond 7 days: +14 days
+		{OrganizationID: orgA, Status: "preorder", PreorderReleaseAt: now.Add(14 * 24 * time.Hour), ReleaseDate: "2026-12-16"},
+	}
+	if err := db.Table("preorder_rows").Create(&seed).Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	// "Preventas vencidas": preorder_release_at < $now → 2 rows.
+	overdue, err := Aggregate(context.Background(), db, AggregateSpec{
+		Table:     "preorder_rows",
+		OrgID:     orgA,
+		Aggregate: "count",
+		Now:       now,
+		Where: map[string]any{
+			"preorder_release_at": map[string]any{"lt": "$now"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("overdue aggregate: %v", err)
+	}
+	if overdue.Scalar == nil || *overdue.Scalar != 2 {
+		t.Fatalf("overdue = %+v, want 2", overdue)
+	}
+
+	// "Llegadas en próximos 7 días": $now <= preorder_release_at <= $now+7d → 2 rows (+3d and +7d).
+	upcoming, err := Aggregate(context.Background(), db, AggregateSpec{
+		Table:     "preorder_rows",
+		OrgID:     orgA,
+		Aggregate: "count",
+		Now:       now,
+		Where: map[string]any{
+			"preorder_release_at": map[string]any{"gte": "$now", "lte": "$now+7d"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("upcoming aggregate: %v", err)
+	}
+	if upcoming.Scalar == nil || *upcoming.Scalar != 2 {
+		t.Fatalf("upcoming = %+v, want 2", upcoming)
+	}
+
+	// Past offset: preorder_release_at >= $now-15m AND <= $now → 1 row (-10m).
+	recent, err := Aggregate(context.Background(), db, AggregateSpec{
+		Table:     "preorder_rows",
+		OrgID:     orgA,
+		Aggregate: "count",
+		Now:       now,
+		Where: map[string]any{
+			"preorder_release_at": map[string]any{"gte": "$now-15m", "lte": "$now"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("recent aggregate: %v", err)
+	}
+	if recent.Scalar == nil || *recent.Scalar != 1 {
+		t.Fatalf("recent = %+v, want 1", recent)
+	}
+
+	// Civil date column comparison with ISO strings.
+	isoRange, err := Aggregate(context.Background(), db, AggregateSpec{
+		Table:     "preorder_rows",
+		OrgID:     orgA,
+		Aggregate: "count",
+		Now:       now,
+		Where: map[string]any{
+			"release_date": map[string]any{"gte": "2026-12-02", "lte": "2026-12-09"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("iso range aggregate: %v", err)
+	}
+	if isoRange.Scalar == nil || *isoRange.Scalar != 3 {
+		t.Fatalf("isoRange = %+v, want 3", isoRange)
+	}
+}
+
+func TestValidateWhereMap_NowTokenValidation(t *testing.T) {
+	valid := []map[string]any{
+		{"preorder_release_at": map[string]any{"lt": "$now"}},
+		{"preorder_release_at": map[string]any{"gte": "$now", "lte": "$now+7d"}},
+		{"last_seen_at": map[string]any{"gte": "$now-15m"}},
+		{"preorder_release_at": map[string]any{"lte": "$now+400d"}},
+		{"preorder_release_at": map[string]any{"gte": "$now-400d"}},
+	}
+	for _, w := range valid {
+		if err := ValidateWhereMap(w); err != nil {
+			t.Errorf("ValidateWhereMap(%v) unexpected error: %v", w, err)
+		}
+	}
+
+	invalid := []map[string]any{
+		{"preorder_release_at": "$now"},
+		{"preorder_release_at": map[string]any{"eq": "$now"}},
+		{"preorder_release_at": map[string]any{"lte": "$now+401d"}},
+		{"preorder_release_at": map[string]any{"gte": "$now-401d"}},
+		{"preorder_release_at": map[string]any{"lte": "$now+0d"}},
+		{"preorder_release_at": map[string]any{"lte": "$now+1w"}},
+		{"preorder_release_at": map[string]any{"lte": "$now+"}},
+	}
+	for _, w := range invalid {
+		if err := ValidateWhereMap(w); err == nil {
+			t.Errorf("ValidateWhereMap(%v) expected error, got nil", w)
+		}
 	}
 }
 

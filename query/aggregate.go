@@ -231,10 +231,14 @@ func aggExpr(fn, field string) string {
 // org-scope + soft-delete filters and the spec's Where clauses applied. It does
 // NOT apply date bounds (callers add those where they belong).
 func baseQuery(db *gorm.DB, spec AggregateSpec) *gorm.DB {
+	now := spec.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 	q := db.Table(spec.Table).
 		Where("organization_id = ?", spec.OrgID).
 		Where("deleted_at IS NULL")
-	return applyWhereMap(q, spec.Where)
+	return applyWhereMap(q, spec.Where, now, spec.DateOnly)
 }
 
 // LOS OPERADORES DE NULIDAD SON `null` / `not_null`, Y OPERAN SOBRE LA COLUMNA.
@@ -280,10 +284,16 @@ var supportedWhereOps = map[string]bool{
 // error obliga a mirar, el número tranquiliza. De ahí que esto falle fuerte y
 // temprano, con el nombre del operador y de la columna en el mensaje.
 func ValidateWhereMap(where map[string]any) error {
-	for col, v := range where {
+	cols := make([]string, 0, len(where))
+	for col := range where {
+		cols = append(cols, col)
+	}
+	sort.Strings(cols)
+	for _, col := range cols {
 		if !isSafeIdent(col) {
 			return fmt.Errorf("query.Aggregate: invalid where column %q", col)
 		}
+		v := where[col]
 		switch t := v.(type) {
 		case nil:
 			// `{"col": null}` LEE como "donde la columna es NULL" y hacía lo
@@ -297,13 +307,33 @@ func ValidateWhereMap(where map[string]any) error {
 			// seguiría significando otra cosa en el resto del kernel, donde un
 			// valor vacío es "sin filtro". El mensaje nombra la forma correcta.
 			return fmt.Errorf("query.Aggregate: where %q: a null value does not express a comparison with NULL; use {%q: {\"null\": true}}", col, col)
-		case map[string]any:
-			if len(t) != 1 {
-				return fmt.Errorf("query.Aggregate: where %q: se esperaba un solo {operador: valor}, llegaron %d", col, len(t))
+		case string:
+			if strings.HasPrefix(t, "$now") {
+				return fmt.Errorf("query.Aggregate: where %q: %q only works with an operator (gt|gte|lt|lte)", col, t)
 			}
+		case map[string]any:
+			if len(t) == 0 {
+				return fmt.Errorf("query.Aggregate: where %q: se esperaba al menos un {operador: valor}", col)
+			}
+			ops := make([]string, 0, len(t))
 			for op := range t {
-				if !supportedWhereOps[strings.ToLower(op)] {
+				ops = append(ops, op)
+			}
+			sort.Strings(ops)
+			for _, op := range ops {
+				lowerOp := strings.ToLower(op)
+				if !supportedWhereOps[lowerOp] {
 					return fmt.Errorf("query.Aggregate: where %q: operador %q no soportado", col, op)
+				}
+				if s, isStr := t[op].(string); isStr && strings.HasPrefix(s, "$now") {
+					switch lowerOp {
+					case "gt", "gte", "lt", "lte":
+					default:
+						return fmt.Errorf("query.Aggregate: where %q.%s: %q is only allowed with gt|gte|lt|lte", col, op, s)
+					}
+					if _, ok := ParseNowToken(s); !ok {
+						return fmt.Errorf("query.Aggregate: where %q.%s: %q must be $now or $now±<n>(m|h|d) with at most %dd", col, op, s, MaxFilterDays)
+					}
 				}
 			}
 		}
@@ -313,9 +343,11 @@ func ValidateWhereMap(where map[string]any) error {
 
 // applyWhereMap layers the spec's Where map onto q, reusing applyOneFilter so
 // the operator semantics match the list builder exactly. A bare scalar value
-// means equality; a {op: value} object selects the operator. El Where ya pasó
-// por validateWhereMap, así que acá no hay operadores desconocidos que tolerar.
-func applyWhereMap(q *gorm.DB, where map[string]any) *gorm.DB {
+// means equality; a {op: value, ...} object applies every operator in sorted
+// order (supporting range bounds like {"gte": "$now", "lte": "$now+7d"}). El
+// Where ya pasó por ValidateWhereMap, así que acá no hay operadores desconocidos
+// que tolerar.
+func applyWhereMap(q *gorm.DB, where map[string]any, now time.Time, dateOnly bool) *gorm.DB {
 	if len(where) == 0 {
 		return q
 	}
@@ -338,44 +370,89 @@ func applyWhereMap(q *gorm.DB, where map[string]any) *gorm.DB {
 			q = q.Where(fmt.Sprintf("%s = ?", col), b)
 			continue
 		}
-		q = applyOneFilter(q, col, whereFilter(v))
+		if m, ok := v.(map[string]any); ok {
+			ops := make([]string, 0, len(m))
+			for op := range m {
+				ops = append(ops, op)
+			}
+			sort.Strings(ops)
+			for _, op := range ops {
+				q = applyOneFilter(q, col, whereOpFilter(op, m[op], now, dateOnly))
+			}
+			continue
+		}
+		q = applyOneFilter(q, col, Filter{Op: OpEq, Value: toFilterString(v)})
 	}
 	return q
 }
 
-// whereFilter turns one Where value into a query.Filter. A map (the
-// {op: value} form) selects the operator; anything else is treated as an
-// equality value. Operator/value typing matches applyOneFilter's expectations:
-// eq/neq/contains carry strings; gt/gte/lt/lte carry float64.
+// whereFilter turns one Where value into a query.Filter. Kept for single-op
+// callers and tests; applyWhereMap dispatches multi-op maps via whereOpFilter.
 func whereFilter(v any) Filter {
 	if m, ok := v.(map[string]any); ok && len(m) == 1 {
 		for op, val := range m {
-			switch strings.ToLower(op) {
-			case "eq":
-				return Filter{Op: OpEq, Value: toFilterString(val)}
-			case "neq":
-				return Filter{Op: OpNeq, Value: toFilterString(val)}
-			case "contains":
-				return Filter{Op: OpIlike, Value: toFilterString(val)}
-			case "gt":
-				return Filter{Op: OpGt, Value: toFloat(val)}
-			case "gte":
-				return Filter{Op: OpNumGte, Value: toFloat(val)}
-			case "lt":
-				return Filter{Op: OpLt, Value: toFloat(val)}
-			case "lte":
-				return Filter{Op: OpNumLte, Value: toFloat(val)}
-			case "null":
-				return Filter{Op: OpNull}
-			case "not_null":
-				return Filter{Op: OpNotNull}
-			}
+			return whereOpFilter(op, val, time.Now(), false)
 		}
 	}
-	// Bare scalar → equality. Booleans and numbers stringify so the eq clause
-	// binds a comparable value (Postgres coerces '1'/'true' against the column
-	// type; for booleans we emit the literal Postgres understands).
 	return Filter{Op: OpEq, Value: toFilterString(v)}
+}
+
+// whereOpFilter translates one {op: val} pair from AggregateSpec.Where into a
+// query.Filter. For gt/gte/lt/lte it supports numbers (float64), ISO dates
+// (YYYY-MM-DD), RFC3339 timestamps, time.Time values, and relative $now tokens
+// ($now, $now-<n>(m|h|d), $now+<n>(m|h|d)) resolved against now.
+func whereOpFilter(op string, val any, now time.Time, dateOnly bool) Filter {
+	switch strings.ToLower(op) {
+	case "eq":
+		return Filter{Op: OpEq, Value: toFilterString(val)}
+	case "neq":
+		return Filter{Op: OpNeq, Value: toFilterString(val)}
+	case "contains":
+		return Filter{Op: OpIlike, Value: toFilterString(val)}
+	case "gt":
+		return whereCmpFilter(OpGt, OpGt, val, now, dateOnly)
+	case "gte":
+		return whereCmpFilter(OpNumGte, OpGte, val, now, dateOnly)
+	case "lt":
+		return whereCmpFilter(OpLt, OpLt, val, now, dateOnly)
+	case "lte":
+		return whereCmpFilter(OpNumLte, OpLte, val, now, dateOnly)
+	case "null":
+		return Filter{Op: OpNull}
+	case "not_null":
+		return Filter{Op: OpNotNull}
+	default:
+		return Filter{Op: OpEq, Value: toFilterString(val)}
+	}
+}
+
+func whereCmpFilter(numOp, cmpOp FilterOp, val any, now time.Time, dateOnly bool) Filter {
+	switch t := val.(type) {
+	case float64:
+		return Filter{Op: numOp, Value: t}
+	case int:
+		return Filter{Op: numOp, Value: float64(t)}
+	case int64:
+		return Filter{Op: numOp, Value: float64(t)}
+	case time.Time:
+		if dateOnly {
+			return Filter{Op: cmpOp, Value: t.UTC().Format(dateRangeLayout)}
+		}
+		return Filter{Op: cmpOp, Value: t.UTC()}
+	case string:
+		if n, ok := parseFloat(t); ok {
+			return Filter{Op: numOp, Value: n}
+		}
+		if parsed, ok := parseComparisonDate(t, now); ok {
+			if dateOnly {
+				if ts, isTime := parsed.(time.Time); isTime {
+					return Filter{Op: cmpOp, Value: ts.UTC().Format(dateRangeLayout)}
+				}
+			}
+			return Filter{Op: cmpOp, Value: parsed}
+		}
+	}
+	return Filter{Op: numOp, Value: toFloat(val)}
 }
 
 // toFilterString renders a Where scalar as the string applyOneFilter's eq/neq

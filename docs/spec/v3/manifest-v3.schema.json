@@ -3569,7 +3569,7 @@
         },
         "where": {
           "type": "object",
-          "description": "Filter map. Equality by default, or {op: value} where op is eq|neq|gt|gte|lt|lte|contains. With gt|gte|lt|lte over a date/timestamp column the value may be '$now' or '$now-<n>(m|h|d)' (at most 400d), resolved by the database clock.",
+          "description": "Filter map. Equality by default, or {op: value} where op is eq|neq|gt|gte|lt|lte|contains. With gt|gte|lt|lte over a date/timestamp column the value may be '$now', '$now-<n>(m|h|d)', or '$now+<n>(m|h|d)' (at most 400d), resolved by the clock.",
           "additionalProperties": true
         },
         "group_by": {

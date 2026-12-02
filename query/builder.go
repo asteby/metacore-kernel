@@ -610,17 +610,37 @@ func applyOneFilterMode(db *gorm.DB, col string, f Filter, uuidCol bool) *gorm.D
 		expr, arg := bindInList(db, col, vals, false, uuidCol)
 		return db.Where(expr, arg)
 	case OpGte:
-		v, ok := f.Value.(string)
-		if !ok || v == "" {
-			return db
+		switch v := f.Value.(type) {
+		case string:
+			if v == "" {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s >= ?", col), v)
+		case time.Time:
+			if v.IsZero() {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s >= ?", col), v)
+		case float64:
+			return db.Where(fmt.Sprintf("%s >= ?", col), v)
 		}
-		return db.Where(fmt.Sprintf("%s >= ?", col), v)
+		return db
 	case OpLte:
-		v, ok := f.Value.(string)
-		if !ok || v == "" {
-			return db
+		switch v := f.Value.(type) {
+		case string:
+			if v == "" {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s <= ?", col), v)
+		case time.Time:
+			if v.IsZero() {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s <= ?", col), v)
+		case float64:
+			return db.Where(fmt.Sprintf("%s <= ?", col), v)
 		}
-		return db.Where(fmt.Sprintf("%s <= ?", col), v)
+		return db
 	case OpRange:
 		rng, ok := f.Value.([2]string)
 		if !ok {
@@ -660,17 +680,37 @@ func applyOneFilterMode(db *gorm.DB, col string, f Filter, uuidCol bool) *gorm.D
 			"%"+escapeLike(v)+"%",
 		)
 	case OpGt:
-		n, ok := f.Value.(float64)
-		if !ok {
-			return db
+		switch v := f.Value.(type) {
+		case float64:
+			return db.Where(fmt.Sprintf("%s > ?", col), v)
+		case time.Time:
+			if v.IsZero() {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s > ?", col), v)
+		case string:
+			if v == "" {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s > ?", col), v)
 		}
-		return db.Where(fmt.Sprintf("%s > ?", col), n)
+		return db
 	case OpLt:
-		n, ok := f.Value.(float64)
-		if !ok {
-			return db
+		switch v := f.Value.(type) {
+		case float64:
+			return db.Where(fmt.Sprintf("%s < ?", col), v)
+		case time.Time:
+			if v.IsZero() {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s < ?", col), v)
+		case string:
+			if v == "" {
+				return db
+			}
+			return db.Where(fmt.Sprintf("%s < ?", col), v)
 		}
-		return db.Where(fmt.Sprintf("%s < ?", col), n)
+		return db
 	case OpNumGte:
 		n, ok := f.Value.(float64)
 		if !ok {

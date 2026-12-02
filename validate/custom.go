@@ -23,7 +23,10 @@ var (
 		"model_year": builtinModelYear,
 		// Dotted alias: manifest validation only accepts "<ns>.<symbol>"
 		// custom slugs, so addons declare this one.
-		"year.model": builtinModelYear,
+		"year.model":    builtinModelYear,
+		"date.iso":      builtinDateISO,
+		"date.future":   builtinDateFuture,
+		"date.not_past": builtinDateNotPast,
 	}
 )
 

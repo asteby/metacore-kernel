@@ -2566,8 +2566,8 @@ type WidgetQuery struct {
 	// eq|neq|gt|gte|lt|lte|contains — the same operators the list builder uses.
 	// Values are raw JSON so booleans/numbers/strings round-trip faithfully.
 	// With gt|gte|lt|lte over a timestamp/date column the value may be the token
-	// "$now" or "$now-<dur>" (<dur> = \d+(m|h|d), at most 400d), substituted by
-	// the database clock at query time.
+	// "$now", "$now-<dur>", or "$now+<dur>" (<dur> = \d+(m|h|d), at most 400d),
+	// substituted by the clock at query time.
 	Where map[string]json.RawMessage `json:"where,omitempty"`
 	// GroupBy buckets the result by a column (bar/line/area/pie/donut/list).
 	GroupBy string `json:"group_by,omitempty"`

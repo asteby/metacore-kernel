@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/asteby/metacore-kernel/dates"
 	"github.com/asteby/metacore-kernel/importer"
 	"github.com/asteby/metacore-kernel/modelbase"
-	"github.com/asteby/metacore-kernel/relsummary"
 	"github.com/asteby/metacore-kernel/query"
+	"github.com/asteby/metacore-kernel/relsummary"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -431,8 +433,8 @@ func formatExportCell(col exportCol, row map[string]any) string {
 		}
 	}
 
-	if col.Type == "date" || col.Type == "datetime" || col.CellStyle == "date" {
-		if s := formatExportDate(raw); s != "" {
+	if col.Type == "date" || col.Type == "datetime" || col.Type == "timestamp" || col.Type == "timestamptz" || col.CellStyle == "date" {
+		if s, handled := formatExportDate(raw); handled {
 			return s
 		}
 	}
@@ -477,24 +479,56 @@ func formatExportBool(v any, options map[string]string) string {
 	return strconv.FormatBool(truthy)
 }
 
-func formatExportDate(v any) string {
+func formatExportDate(v any) (string, bool) {
 	switch t := v.(type) {
 	case nil:
-		return ""
+		return "", true
+	case time.Time:
+		if t.IsZero() {
+			return "", true
+		}
+		return t.Format(dates.DateLayout), true
+	case *time.Time:
+		if t == nil || t.IsZero() {
+			return "", true
+		}
+		return t.Format(dates.DateLayout), true
+	case dates.Date:
+		if t.IsZero() {
+			return "", true
+		}
+		return t.Format(dates.DateLayout), true
+	case *dates.Date:
+		if t == nil || t.IsZero() {
+			return "", true
+		}
+		return t.Format(dates.DateLayout), true
+	case dates.Time:
+		if t.IsZero() {
+			return "", true
+		}
+		return t.UTC().Format(dates.DateLayout), true
+	case *dates.Time:
+		if t == nil || t.IsZero() {
+			return "", true
+		}
+		return t.UTC().Format(dates.DateLayout), true
+	case []byte:
+		return formatExportDate(string(t))
 	case string:
 		s := strings.TrimSpace(t)
 		if s == "" {
-			return ""
+			return "", true
 		}
 		// Keep YYYY-MM-DD when present; trim time for date-looking values.
 		if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
 			if len(s) == 10 || strings.Contains(s, "T") || strings.Contains(s, " ") {
-				return s[:10]
+				return s[:10], true
 			}
 		}
-		return s
+		return s, true
 	default:
-		return ""
+		return "", false
 	}
 }
 
