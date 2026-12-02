@@ -488,9 +488,9 @@ func TestStdlibAndPureKernelPackagesOnly(t *testing.T) {
 func TestOutputBudgetIsCumulative(t *testing.T) {
 	rows := make([]map[string]any, 100)
 	for i := range rows {
-		rows[i] = map[string]any{"v": strings.Repeat("x", 100)}
+		rows[i] = map[string]any{"v": strings.Repeat("x", 100000)}
 	}
-	ctx := Context{LineItems: rows, Record: map[string]any{"a": strings.Repeat("a", 1000)}}
+	ctx := Context{LineItems: rows, Record: map[string]any{"a": strings.Repeat("a", 100000)}}
 	lim := Limits{MaxOutputBytes: 200000}
 
 	// N sibling blocks, each small on its own.
@@ -498,7 +498,7 @@ func TestOutputBudgetIsCumulative(t *testing.T) {
 	// N bare {{line_items}} tokens.
 	bare := strings.Repeat("{{line_items}}", 500)
 	// N copies of a large value in the global pass.
-	tokens := strings.Repeat("{{record.a}}", 5000)
+	tokens := strings.Repeat("{{record.a}}", 20000)
 	// N url / fmt tokens.
 	urls := strings.Repeat("{{url record.a}}", 1)
 	_ = urls
@@ -511,8 +511,8 @@ func TestOutputBudgetIsCumulative(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		// It must cut near the cap, not after building the whole expansion
-		// (blocks: 500*100*100 = 5 MB; tokens: 5 MB; bare: far more).
-		if grown > 40<<20 {
+		// (uncut: blocks 500*100*100 KB = 5 GB; tokens 20000*100 KB = 2 GB; bare: far more).
+		if grown > 150<<20 {
 			t.Errorf("%s: allocated %d MB before failing", name, grown>>20)
 		}
 	}
