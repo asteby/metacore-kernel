@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- Resumen pedido↔factura. Estándar ops: @print-theme letter -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · RFC {{org.branding.tax_id}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Resumen del pedido</h1>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <table class="kv">
+    <tr><td class="k">Pedido</td><td>{{record.order_number}}</td></tr>
+    <tr><td class="k">Fecha pedido</td><td>{{record.order_date}}</td></tr>
+    <tr><td class="k">Estado pedido</td><td>{{record.order_state}}</td></tr>
+    <tr><td class="k">Cliente</td><td>{{record.customer}}</td></tr>
+    <tr><td class="k">RFC receptor</td><td>{{record.receptor_rfc}}</td></tr>
+    <tr><td class="k">Factura</td><td>{{record.number}}</td></tr>
+    <tr><td class="k">UUID fiscal</td><td>{{record.fiscal_uuid}}</td></tr>
+  </table>
+
+  <div class="amount-hero">
+    <span class="lbl">Total del pedido</span>
+    <span class="val">{{record.order_total}} {{record.currency_code}}</span>
+  </div>
+
+  <h2 class="sec">Productos</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>Producto</th>
+        <th class="center" style="width:18mm">Cantidad</th>
+        <th class="right" style="width:28mm">Precio</th>
+        <th class="right" style="width:28mm">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td>{{item.description}}</td>
+        <td class="center">{{item.quantity}}</td>
+        <td class="right">{{item.unit_price}}</td>
+        <td class="right">{{item.subtotal}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <div class="money">
+    <div class="row"><span>Subtotal</span><span>{{record.order_sub_total}}</span></div>
+    <div class="row"><span>IVA</span><span>{{record.order_tax_amount}}</span></div>
+    <div class="row"><span>Total factura</span><span>{{record.total}}</span></div>
+    <div class="row grand"><span>Saldo factura</span><span>{{record.amount_due}}</span></div>
+  </div>
+
+  <h2 class="sec">Pagos</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th style="width:36mm">Fecha</th>
+        <th>Método</th>
+        <th>Referencia</th>
+        <th class="right" style="width:28mm">Monto</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#payments}}
+      <tr>
+        <td>{{item.date}}</td>
+        <td>{{item.method}}</td>
+        <td>{{item.reference}}</td>
+        <td class="right">{{item.amount}}</td>
+      </tr>
+      {{/payments}}
+    </tbody>
+  </table>
+
+  <div class="fiscal-row">
+    <div class="meta">
+      <div><b>Folio fiscal (UUID)</b></div>
+      <div class="uuid">{{record.fiscal_uuid}}</div>
+      <div style="margin-top:6px"><b>Verificación SAT</b></div>
+      <div>{{record.sat_qr_url}}</div>
+    </div>
+    <img src="{{record.qr_img}}" alt="QR SAT" />
+  </div>
+
+  <div class="foot">{{org.branding.name}} · {{now}} · Organización → Plantillas</div>
+</body>
+</html>

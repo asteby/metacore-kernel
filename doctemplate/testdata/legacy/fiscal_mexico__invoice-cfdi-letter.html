@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- CFDI ingreso (carta). Estándar ops: @print-theme letter. -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="eyebrow"><span class="badge">{{record.document_subtitle}}</span></div>
+
+  <div class="head-fiscal">
+    <div>
+      <h1 class="doc-title-text">{{record.document_title}}</h1>
+      <p class="doc-sub">{{org.branding.legal_name}}</p>
+      <div class="meta-grid">
+        <div>Folio fiscal: <b>{{record.fiscal_uuid}}</b></div>
+        <div>Tipo: <b>{{record.tipo_comprobante}}</b></div>
+        <div>Certificado SAT: <b>{{record.certificate_number}}</b></div>
+        <div>Serie | Folio: <b>{{record.fiscal_serie}} | {{record.fiscal_folio}}</b></div>
+        <div>Certificación: <b>{{record.stamped_at}}</b></div>
+        <div>Emisión: <b>{{record.invoice_date}}</b></div>
+        {{#record.show_metodo}}
+        <div>Método de pago: <b>{{record.metodo_pago}}</b></div>
+        <div>Forma de pago: <b>{{record.forma_pago}}</b></div>
+        {{/record.show_metodo}}
+      </div>
+    </div>
+    <div class="logo"><img src="{{org.branding.logo_url}}" alt="" /></div>
+  </div>
+
+  <div class="parties">
+    <div class="party">
+      <div class="lbl">Emisor</div>
+      <p>Nombre: <b>{{org.branding.legal_name}}</b></p>
+      <p>RFC: <b>{{org.branding.tax_id}}</b></p>
+      <p>Domicilio: <b>{{org.branding.address}}</b></p>
+      <p>Tel: <b>{{org.branding.phone}}</b></p>
+    </div>
+    <div class="party">
+      <div class="lbl">Receptor</div>
+      <p>Nombre: <b>{{record.customer}}</b></p>
+      <p>RFC: <b>{{record.receptor_rfc}}</b></p>
+      <p>Uso CFDI: <b>{{record.uso_cfdi}}</b></p>
+      <p>Régimen: <b>{{record.receptor_regimen}}</b></p>
+      <p>C.P. fiscal: <b>{{record.receptor_cp}}</b></p>
+    </div>
+  </div>
+
+  {{#record.show_related_cfdi}}
+  <div class="callout"><b>CFDI relacionado:</b> {{record.cfdi_relacionado}}</div>
+  {{/record.show_related_cfdi}}
+
+  {{#record.show_conceptos}}
+  <h2 class="sec">Conceptos</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th class="center col-qty">Cant.</th>
+        <th class="center col-qty">Unidad</th>
+        <th style="width:22mm">Clave Prod/Serv</th>
+        <th>Descripción</th>
+        <th class="right" style="width:24mm">P. unitario</th>
+        <th class="right" style="width:24mm">Importe</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="center">{{item.quantity}}</td>
+        <td class="center">{{item.unit}}</td>
+        <td>{{item.clave_prod_serv}}</td>
+        <td><div class="sku">SKU: {{item.sku}}</div>{{item.description}}</td>
+        <td class="right">{{item.unit_price}}</td>
+        <td class="right">{{item.subtotal}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+  {{/record.show_conceptos}}
+
+  {{#record.show_totals}}
+  <div class="totals-wrap">
+    <div class="totals">
+      <div class="row"><span>Subtotal</span><span>{{record.sub_total}}</span></div>
+      <div class="row"><span>IVA</span><span>{{record.tax_amount}}</span></div>
+      <div class="row grand"><span>Total</span><span>{{record.total}} {{record.currency_code}}</span></div>
+    </div>
+  </div>
+  {{/record.show_totals}}
+
+  {{#record.show_words}}
+  <div class="words"><span class="lbl">Importe con letra:</span> {{record.amount_in_words}}</div>
+  {{/record.show_words}}
+
+  {{#record.show_order}}
+  <div class="callout">
+    <b>Pedido vinculado:</b>
+    {{record.order_number}} · Estado {{record.order_state}} · Total {{record.order_total}} {{record.currency_code}}
+  </div>
+  {{/record.show_order}}
+
+  <div class="fiscal">
+    <div class="left">
+      <h3>Cadena original del complemento de certificación digital del SAT</h3>
+      <p>{{record.cadena_original}}</p>
+      <h3>Sello digital del CFDI</h3>
+      <p>{{record.sello_cfd}}</p>
+      <h3>Sello digital del SAT</h3>
+      <p>{{record.sello_sat}}</p>
+      <h3>No. de serie del certificado del SAT</h3>
+      <p>{{record.certificate_number}}</p>
+    </div>
+    <div class="qr">
+      <img src="{{record.qr_img}}" alt="QR SAT" />
+      <div style="font-size:7.5px;color:var(--muted);margin-top:4px;word-break:break-all">{{record.sat_qr_url}}</div>
+    </div>
+  </div>
+
+  <div class="foot">{{org.branding.name}} · Representación impresa CFDI · {{now}} · Organización → Plantillas</div>
+</body>
+</html>

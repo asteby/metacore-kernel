@@ -1,0 +1,35 @@
+{
+  "schema": "asteby-doc/v2",
+  "paper": "A4",
+  "title": {"es": "Cotizacion", "en": "Quote"},
+  "theme": {"accent": "#1d4ed8", "font": "serif"},
+  "locales": ["es", "en"],
+  "blocks": [
+    {"type": "header", "show": ["name", "legal_name", "tax_id", "address", "phone", "email"], "title": {"es": "Cotizacion", "en": "Quote"}},
+    {"type": "fields", "columns": 2, "items": [
+      {"label": {"es": "Folio", "en": "Number"}, "path": "record.number"},
+      {"label": {"es": "Fecha", "en": "Date"}, "path": "record.issued_at", "format": "date"},
+      {"label": {"es": "Cliente", "en": "Customer"}, "path": "record.customer.name"},
+      {"label": {"es": "Vigencia", "en": "Valid until"}, "path": "record.valid_until", "format": "datetime"},
+      {"label": {"es": "Anticipo", "en": "Deposit"}, "path": "record.deposit", "format": "money"}
+    ]},
+    {"type": "spacer"},
+    {"type": "lines", "source": "line_items", "caption": {"es": "Conceptos", "en": "Items"}, "columns": [
+      {"label": {"es": "Descripcion", "en": "Description"}, "path": "description"},
+      {"label": {"es": "Cant.", "en": "Qty"}, "path": "quantity"},
+      {"label": {"es": "Precio", "en": "Price"}, "path": "unit_price", "format": "money"},
+      {"label": {"es": "Importe", "en": "Amount"}, "path": "subtotal", "format": "money"}
+    ]},
+    {"type": "totals", "rows": [
+      {"label": {"t": "subtotal"}, "path": "record.sub_total", "format": "money"},
+      {"label": {"es": "IVA", "en": "Tax"}, "path": "record.tax_amount", "format": "money"},
+      {"label": {"es": "Total", "en": "Total"}, "path": "record.total", "format": "money", "emphasis": true}
+    ]},
+    {"type": "text", "style": "small", "text": {"es": "Precios en pesos mexicanos.\nVigente 30 dias.", "en": "Prices as listed.\nValid for 30 days."}},
+    {"type": "text", "text": {"es": "Clausula para Mexico.", "en": "Mexico clause."}, "when": {"market": ["mx"]}},
+    {"type": "text", "text": {"es": "Clausula para Estados Unidos.", "en": "US clause."}, "when": {"market": ["us"], "currency": ["usd"]}},
+    {"type": "text", "text": "English-only note", "when": {"locale": ["en"]}},
+    {"type": "qr", "path": "record.public_url", "caption": {"es": "Ver en linea", "en": "View online"}},
+    {"type": "legal_footer", "text": {"es": "Documento sin validez fiscal.", "en": "Not a tax document."}}
+  ]
+}

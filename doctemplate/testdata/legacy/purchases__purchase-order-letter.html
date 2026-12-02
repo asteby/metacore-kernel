@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- Orden de compra. Estándar ops: @print-theme letter + .head-commercial -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · RFC {{org.branding.tax_id}}</div>
+        <div class="sub">{{org.branding.address}} · {{org.branding.phone}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Orden de compra</h1>
+      <div class="folio">Folio {{record.number}}</div>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div><b>Proveedor:</b> {{record.supplier_id}}</div>
+    <div><b>Fecha:</b> {{record.order_date}}</div>
+    <div><b>Entrega esperada:</b> {{record.expected_date}}</div>
+    <div><b>Estado:</b> <span class="badge badge-soft">{{record.state}}</span></div>
+    <div><b>Moneda:</b> {{record.currency_code}}</div>
+  </div>
+
+  <table class="grid zebra">
+    <thead>
+      <tr>
+        <th class="col-qty">Cant</th>
+        <th>Descripción</th>
+        <th class="num">P. Unitario</th>
+        <th class="num">Importe</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="col-qty num">{{item.qty}}</td>
+        <td>{{item.description}}</td>
+        <td class="num">{{item.unit_price}}</td>
+        <td class="num">{{item.sub_total}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <table class="totes">
+    <tr><td>Subtotal</td><td class="num">{{record.sub_total}}</td></tr>
+    <tr><td>Impuestos</td><td class="num">{{record.tax_amount}}</td></tr>
+    <tr class="grand"><td>TOTAL</td><td class="num">{{record.total}}</td></tr>
+  </table>
+
+  <div class="notes"><b>Notas:</b> {{record.notes}}</div>
+  <div class="sign"><div>Solicitó</div><div>Autorizó</div></div>
+  <div class="foot">{{org.branding.name}} · Generado {{now}} · Organización → Plantillas</div>
+</body>
+</html>

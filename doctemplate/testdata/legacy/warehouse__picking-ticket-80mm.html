@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- Ticket de surtido 80mm: barcode del folio de almacén para buscar la
+     orden y surtir llantas; líneas con producto + origen. -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <div class="center doc-title">SURTIDO / PICKING</div>
+  <div class="center status">{{record.status}}</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Folio almacén:</span> {{record.number}}<br />
+    <span class="bold">Venta:</span> {{record.sales_order_number}}<br />
+    <span class="bold">Cliente:</span> {{record.customer_name}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <thead>
+      <tr>
+        <th>Producto / llanta</th>
+        <th class="col-qty">Cant</th>
+        <th>Origen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="item-name">{{item.product_name}} {{item.variant_name}}</td>
+        <td class="col-qty">{{item.quantity}}</td>
+        <td>{{item.warehouse}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <div class="center hint">Escanea el código para abrir esta orden de surtido</div>
+
+  <hr class="hr" />
+  <div class="center foot">
+    <div>Ir a buscar mercancía en el almacén de origen.</div>
+    <div class="muted">Impreso: {{now}}</div>
+  </div>
+</body>
+</html>

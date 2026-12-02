@@ -292,7 +292,7 @@ type Manifest struct {
 type DocumentDef struct {
 	Key      string `json:"key"`
 	Model    string `json:"model"`
-	Template string `json:"template"`
+	Template string `json:"template,omitempty"`
 	Paper    string `json:"paper"`
 	Filename string `json:"filename,omitempty"`
 	Label    string `json:"label,omitempty"`
@@ -310,6 +310,17 @@ type DocumentDef struct {
 	// Kind is the document's semantic kind (documents.enrich doc_kind).
 	// Projected verbatim from v3.DocumentDef.Kind.
 	Kind string `json:"kind,omitempty"`
+	// Blocks is the bundle-relative path to an asteby-doc/v2 document, the
+	// alternative to Template (exactly one is set). Projected verbatim from
+	// v3.DocumentDef.Blocks.
+	Blocks string `json:"blocks,omitempty"`
+	// Context, Channel, Variables, Locales and Storefront are projected
+	// verbatim from the v3.DocumentDef fields of the same name.
+	Context    string                `json:"context,omitempty"`
+	Channel    string                `json:"channel,omitempty"`
+	Variables  []v3.DocumentVariable `json:"variables,omitempty"`
+	Locales    []string              `json:"locales,omitempty"`
+	Storefront bool                  `json:"storefront,omitempty"`
 }
 
 // ConnectorDef is the host/runtime projection of a v3 Connector: a third-party

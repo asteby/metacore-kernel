@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!--
+  Recibo de abono 80mm (CXC-1): un recibo por cada renglón del libro de abonos
+  del apartado (SalesLayawayPayment). El libro es inmutable: el recibo sale del
+  renglón, nunca del saldo acumulado del apartado.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+    <div class="muted">{{org.branding.tax_id}}</div>
+    <div class="muted">{{org.branding.phone}}</div>
+  </div>
+
+  <hr class="hr" />
+  <div class="center doc-title">RECIBO DE ABONO</div>
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Apartado:</span> {{record.layaway_id}}<br />
+    <span class="bold">Fecha:</span> {{record.payment_date}}<br />
+    <span class="bold">Método:</span> {{record.method}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <tr class="grand">
+      <td>ABONO</td>
+      <td class="right">{{record.amount}} {{record.currency_code}}</td>
+    </tr>
+  </table>
+
+  <hr class="hr" />
+
+  <div class="center foot">
+    <div class="bold">¡Gracias por su abono!</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+</body>
+</html>

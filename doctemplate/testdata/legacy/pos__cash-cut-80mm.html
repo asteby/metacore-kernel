@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!--
+  Corte de caja (Z-report) térmico 80mm — plantilla declarativa hidratada por el
+  motor de documentos de ops (services/document_render.go): {{record.<col>}} de
+  la POSSession, {{org.branding.<field>}} del branding de la organización,
+  {{now}}. {{record.user}} (cajero) y {{record.cash_register}} imprimen el NOMBRE
+  (relaciones resueltas por resolveRefRelations → {value,label}). País/negocio-
+  agnóstico. paper=ticket80 → 80mm ancho, alto automático.
+
+  Al cerrar, el POS guarda en la sesión el texto térmico del corte (por método y
+  moneda, con la misma fórmula de la pantalla de cierre) en `cash_cut_ticket`;
+  si existe, este documento imprime ESE texto tal cual. El texto se arma a 42
+  columnas: el tema ticket deja 72 mm útiles (272 px) y un monoespaciado mide
+  0,6 em por carácter, así que 11 px (277 px) partía el último carácter de cada
+  línea. A 10,4 px caben 42 columnas (262 px) sin envolver; `white-space:pre`
+  evita que una línea ancha se parta en dos (tests/cash-cut-template.test.ts). Las sesiones cerradas
+  antes (columna vacía) caen al formato básico de abajo, con los escalares.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+{{#record.cash_cut_ticket}}
+  <pre style="margin:0;font-family:Courier New,Roboto Mono,monospace;font-size:10.4px;line-height:1.3;white-space:pre;overflow:hidden">{{record.cash_cut_ticket}}</pre>
+{{/record.cash_cut_ticket}}
+{{^record.cash_cut_ticket}}
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+    <div class="muted">{{org.branding.address}}</div>
+    <div class="muted">{{org.branding.phone}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <hr class="hr" />
+
+  <div class="center doc-title">CORTE DE CAJA</div>
+  <div class="center status">{{record.status}}</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Caja:</span> {{record.cash_register}}<br />
+    <span class="bold">Sesión:</span> {{record.name}}<br />
+    <span class="bold">Cajero:</span> {{record.user}}<br />
+    <span class="bold">Apertura:</span> {{record.opened_at}}<br />
+    <span class="bold">Cierre:</span> {{record.closed_at}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <tr><td>Saldo inicial</td><td class="right">{{record.opening_balance}}</td></tr>
+    <tr><td>Ventas del turno</td><td class="right">{{record.total_sales}}</td></tr>
+    <tr><td>Transacciones</td><td class="right">{{record.total_transactions}}</td></tr>
+    <tr><td>Esperado en caja</td><td class="right">{{record.expected_balance}}</td></tr>
+    <tr class="grand"><td>Cierre (contado)</td><td class="right">{{record.closing_balance}}</td></tr>
+  </table>
+
+
+  <div class="center foot">
+    <div>{{record.notes}}</div>
+    <div class="muted">Impreso: {{now}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+{{/record.cash_cut_ticket}}
+</body>
+</html>

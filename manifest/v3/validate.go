@@ -507,11 +507,7 @@ func validateDocuments(m *Manifest, colsByModel map[string]map[string]struct{}) 
 		} else if _, ok := known[d.Model]; !ok {
 			errs = append(errs, fmt.Sprintf("%s.model %q is not a model of this addon (nor a model it extends)", where, d.Model))
 		}
-		if d.Template == "" {
-			errs = append(errs, fmt.Sprintf("%s.template is required", where))
-		} else if !strings.HasSuffix(d.Template, ".html") {
-			errs = append(errs, fmt.Sprintf("%s.template %q must be a bundle-relative .html path", where, d.Template))
-		}
+		errs = append(errs, d.FileProblems(where)...)
 		if d.Paper == "" {
 			errs = append(errs, fmt.Sprintf("%s.paper is required", where))
 		} else if _, ok := docPapers[d.Paper]; !ok {
@@ -534,6 +530,98 @@ func validateDocuments(m *Manifest, colsByModel map[string]map[string]struct{}) 
 // documentKindRe mirrors the DocumentDef.kind pattern of the JSON schema
 // (dual validation).
 var documentKindRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// documentContextRe mirrors the DocumentDef.context pattern of the JSON schema
+// (dual validation).
+var documentContextRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// documentLocaleRe mirrors the DocumentDef.locales[] pattern of the JSON schema.
+var documentLocaleRe = regexp.MustCompile(`^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$`)
+
+// documentVarTypes is the DocumentDef.variables[].type enum, shared with the
+// JSON schema.
+var documentVarTypes = map[string]struct{}{
+	DocumentVarMoney: {}, DocumentVarDate: {}, DocumentVarText: {}, DocumentVarImage: {}, DocumentVarList: {},
+}
+
+// FileProblems checks how a document is defined: exactly one of template
+// (.html) or blocks (.tpl.json) is set, and the additive fields (context,
+// channel, variables, locales) are well formed. A document that sets none of
+// the additive fields is validated exactly as before: the stricter
+// bundle-path hygiene applies to blocks always, and to template only when the
+// document also uses one of the new fields, so existing manifests keep
+// validating. It is exported so the legacy manifest.Manifest validator shares
+// the rules instead of copying them. where prefixes every message.
+func (d DocumentDef) FileProblems(where string) []string {
+	var errs []string
+	switch {
+	case d.Template != "" && d.Blocks != "":
+		errs = append(errs, fmt.Sprintf("%s.template and %s.blocks are mutually exclusive: set one", where, where))
+	case d.Template == "" && d.Blocks == "":
+		errs = append(errs, fmt.Sprintf("%s.template is required (or set blocks)", where))
+	case d.Template != "" && !strings.HasSuffix(d.Template, ".html"):
+		errs = append(errs, fmt.Sprintf("%s.template %q must be a bundle-relative .html path", where, d.Template))
+	}
+	usesNew := d.Blocks != "" || d.Context != "" || d.Channel != "" || len(d.Variables) > 0 || len(d.Locales) > 0 || d.Storefront
+	if d.Blocks != "" {
+		if !strings.HasSuffix(d.Blocks, DocumentBlocksSuffix) {
+			errs = append(errs, fmt.Sprintf("%s.blocks %q must be a bundle-relative %s path", where, d.Blocks, DocumentBlocksSuffix))
+		}
+		errs = append(errs, documentPathProblems(where+".blocks", d.Blocks)...)
+	}
+	if usesNew && d.Template != "" {
+		errs = append(errs, documentPathProblems(where+".template", d.Template)...)
+	}
+	if d.Context != "" && !documentContextRe.MatchString(d.Context) {
+		errs = append(errs, fmt.Sprintf("%s.context %q must be snake_case (^[a-z][a-z0-9_]*$)", where, d.Context))
+	}
+	if d.Channel != "" && d.Channel != DocumentChannelPrint && d.Channel != DocumentChannelEmail {
+		errs = append(errs, fmt.Sprintf("%s.channel %q is not one of print|email", where, d.Channel))
+	}
+	seenVar := make(map[string]struct{}, len(d.Variables))
+	for vi, v := range d.Variables {
+		vw := fmt.Sprintf("%s.variables[%d]", where, vi)
+		switch {
+		case v.Name == "":
+			errs = append(errs, vw+".name is required")
+		case !documentContextRe.MatchString(v.Name):
+			errs = append(errs, fmt.Sprintf("%s.name %q must be snake_case (^[a-z][a-z0-9_]*$)", vw, v.Name))
+		default:
+			if _, dup := seenVar[v.Name]; dup {
+				errs = append(errs, fmt.Sprintf("%s.name %q is duplicated within the document", vw, v.Name))
+			}
+			seenVar[v.Name] = struct{}{}
+		}
+		if _, ok := documentVarTypes[v.Type]; !ok {
+			errs = append(errs, fmt.Sprintf("%s.type %q is not one of money|date|text|image|list", vw, v.Type))
+		}
+	}
+	seenLoc := make(map[string]struct{}, len(d.Locales))
+	for li, l := range d.Locales {
+		if !documentLocaleRe.MatchString(l) {
+			errs = append(errs, fmt.Sprintf("%s.locales[%d] %q is not a language tag", where, li, l))
+			continue
+		}
+		k := strings.ToLower(strings.ReplaceAll(l, "_", "-"))
+		if _, dup := seenLoc[k]; dup {
+			errs = append(errs, fmt.Sprintf("%s.locales[%d] %q is duplicated", where, li, l))
+		}
+		seenLoc[k] = struct{}{}
+	}
+	return errs
+}
+
+// documentPathProblems enforces that a document file path stays inside the
+// package: relative, clean, no "..", no backslashes, no scheme.
+func documentPathProblems(where, p string) []string {
+	switch {
+	case strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.Contains(p, ":"):
+		return []string{fmt.Sprintf("%s %q must be a relative path inside the package", where, p)}
+	case path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") || strings.Contains(p, "/../"):
+		return []string{fmt.Sprintf("%s %q must be a clean relative path without \"..\"", where, p)}
+	}
+	return nil
+}
 
 // publicRouteKinds is the rendering enum for public routes, shared with the
 // JSON schema (dual validation).
