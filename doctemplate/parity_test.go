@@ -72,14 +72,19 @@ func TestParityLegacyTemplatesMatchOpsGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	edge, err := filepath.Glob(filepath.Join("testdata", "legacy_edge", "*.html"))
+	if err != nil || len(edge) < 3 {
+		t.Fatalf("the synthetic edge templates are missing: %v", err)
+	}
 	if len(files) != 21 {
 		t.Fatalf("expected the 21 addon templates, found %d", len(files))
 	}
 	if len(pc.Variants) < 2 {
 		t.Fatal("need the full and sparse contexts")
 	}
+	files = append(files, edge...)
 	for _, f := range files {
-		src := string(readFile(t, "legacy", filepath.Base(f)))
+		src := string(readFile(t, filepath.Base(filepath.Dir(f)), filepath.Base(f)))
 		for _, v := range pc.Variants {
 			name := strings.TrimSuffix(filepath.Base(f), ".html") + "." + v.Name
 			t.Run(name, func(t *testing.T) {

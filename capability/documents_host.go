@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -76,12 +77,17 @@ const (
 	// for this record (requires_state or condition not met, or the channel is
 	// not the document's).
 	ErrCodeDocumentNotAvailable = "document_not_available"
+	// ErrCodeAmbiguousDocument: addon_key was omitted and more than one enabled
+	// addon of the organization declares a document with that key.
+	ErrCodeAmbiguousDocument = "ambiguous_document"
 	// ErrCodeRenderFailed: the render itself failed (bad template, conversion).
 	ErrCodeRenderFailed = "render_failed"
 )
 
 var (
-	documentKeyPattern = `^[a-z][a-z0-9_]*$`
+	documentKeyPattern   = `^[a-z][a-z0-9_]*$`
+	documentAddonPattern = `^[a-z][a-z0-9_]{1,63}$`
+	documentModelPattern = `^[A-Za-z][A-Za-z0-9_.]{0,63}$`
 	// record ids are uuids or short numeric/text keys; never a path or a query.
 	documentRecordIDPattern = `^[A-Za-z0-9_-]{1,64}$`
 	documentMarketPattern   = `^[a-z][a-z0-9_-]{0,31}$`
@@ -91,6 +97,66 @@ var (
 
 // hostDocumentKeys are the contracts the host answers itself.
 var hostDocumentKeys = map[string]bool{DocumentsRender: true, DocumentsTemplateGet: true}
+
+// hostForbiddenInputKeys are inputs a guest must never be able to steer: who
+// the call is for is decided by the host from the invocation, not by the
+// guest. The input schema is open (extra fields pass through), so the host
+// helper ServeHostDocument refuses them explicitly.
+var hostForbiddenInputKeys = []string{"organization_id", "org_id", "tenant_id", "branch_id", "data_owner_id", "user_id", "buyer_id", "customer_id"}
+
+// ServeHostDocument is the guard rail around a host implementation of a host
+// document contract. The host answers these contracts itself, WITHOUT passing
+// through the Executor, so nothing validates for it: this helper does what the
+// Executor does for providers. It refuses an input that fails CheckInput or
+// that names an organization/branch/owner/user, calls serve with the decoded
+// input, and refuses an answer larger than MaxOutputBytes or that fails
+// ValidateOutput/CheckOutput (a bug of the host must not reach the guest as a
+// valid answer). Errors come back as *CodedError (invalid_input,
+// invalid_output).
+//
+// What serve itself MUST do, and no helper can do for it (a guest holding
+// `capability:query documents.render` would otherwise read any record of any
+// model):
+//
+//   - resolve the document among the addons enabled for the invocation's
+//     organization (addon_key, or ambiguous_document) and check that
+//     DocumentDef.model equals the input model;
+//   - check the guest's own read permission on that model and the record's
+//     branch / data-owner scope, exactly as GET /api/data/:model/:id does;
+//   - honor DocumentDef.requires_state and condition (document_not_available);
+//   - when the call is on behalf of a storefront buyer, prove the record is
+//     that buyer's (the guest names a record_id, never trust it alone);
+//   - never take the organization from the input.
+func ServeHostDocument(key string, input map[string]any, now time.Time, serve func(in map[string]any) ([]byte, error)) ([]byte, error) {
+	c, ok := Contracts[key]
+	if !ok || !hostDocumentKeys[key] {
+		return nil, NewCodedError(ErrCodeInvalidInput, "not a host document contract: "+key)
+	}
+	for _, k := range hostForbiddenInputKeys {
+		if _, present := input[k]; present {
+			return nil, NewCodedError(ErrCodeInvalidInput, k+" is decided by the host, not by the caller")
+		}
+	}
+	if errs := c.CheckInput(input); len(errs) > 0 {
+		return nil, NewCodedError(ErrCodeInvalidInput, strings.Join(errs, "; "))
+	}
+	out, err := serve(input)
+	if err != nil {
+		return nil, err
+	}
+	if c.MaxOutputBytes > 0 && len(out) > c.MaxOutputBytes {
+		return nil, NewCodedError("invalid_output", fmt.Sprintf("answer has %d bytes, the limit is %d", len(out), c.MaxOutputBytes))
+	}
+	if errs := c.ValidateOutput(out); len(errs) > 0 {
+		return nil, NewCodedError("invalid_output", strings.Join(errs, "; "))
+	}
+	if c.CheckOutput != nil {
+		if errs := c.CheckOutput(out, now); len(errs) > 0 {
+			return nil, NewCodedError("invalid_output", strings.Join(errs, "; "))
+		}
+	}
+	return out, nil
+}
 
 // IsHostDocumentContract reports whether key is a document contract the host
 // implements (as opposed to documents.enrich, which a provider implements).
@@ -116,8 +182,9 @@ func hostDocumentContracts() []Contract {
 			Key: DocumentsRender, Kind: KindQuery, Cardinality: One, Timeout: DocumentsRenderTimeout,
 			Doc: "render one document of a record (DocumentDef.key) to PDF or HTML for a market and language, in the organization of the call",
 			Input: schema(
+				patField("addon_key", TypeString, false, documentAddonPattern, "addon that declares the document (DocumentDef.key is unique only per addon); omitted = the host resolves among the organization's enabled addons and answers ambiguous_document when several match"),
 				patField("document_key", TypeString, true, documentKeyPattern, "DocumentDef.key of the document to render"),
-				req("model", TypeString, "model key of the record (must be the document's model)"),
+				patField("model", TypeString, true, documentModelPattern, "model key of the record (must be the document's model)"),
 				patField("record_id", TypeString, true, documentRecordIDPattern, "id of the record to render"),
 				patField("market", TypeString, false, documentMarketPattern, "market code the document is for (default: the record's market or the organization's)"),
 				patField("locale", TypeString, false, documentLocalePattern, "BCP 47 language of the document (default: the market's)"),
@@ -129,12 +196,13 @@ func hostDocumentContracts() []Contract {
 			),
 			MaxOutputBytes: DocumentsRenderMaxOutputBytes,
 			CheckOutput:    checkDocumentsRenderOutput,
-			Errors:         []string{ErrCodeInvalidInput, ErrCodeNotFound, ErrCodeDocumentNotAvailable, ErrCodeRenderFailed},
+			Errors:         []string{ErrCodeInvalidInput, ErrCodeNotFound, ErrCodeDocumentNotAvailable, ErrCodeAmbiguousDocument, ErrCodeRenderFailed},
 		},
 		{
 			Key: DocumentsTemplateGet, Kind: KindQuery, Cardinality: One, Timeout: DocumentsTemplateGetTimeout,
 			Doc: "read the template an organization uses for a document on a channel (its own correction, else the addon's default)",
 			Input: schema(
+				patField("addon_key", TypeString, false, documentAddonPattern, "addon that declares the document; omitted = resolved among the organization's enabled addons (ambiguous_document if several)"),
 				patField("document_key", TypeString, true, documentKeyPattern, "DocumentDef.key of the document"),
 				Field{Name: "channel", Type: TypeString, Enum: []string{"print", "email"}, Doc: "delivery channel (default: the document's own)"},
 				patField("locale", TypeString, false, documentLocalePattern, "BCP 47 language; only informs which texts a blocks document resolves"),
@@ -152,7 +220,7 @@ func hostDocumentContracts() []Contract {
 				opt("variables", TypeArray, "DocumentDef.variables of the document"),
 			}},
 			MaxOutputBytes: DocumentsTemplateMaxOutputBytes,
-			Errors:         []string{ErrCodeInvalidInput, ErrCodeNotFound, ErrCodeDocumentNotAvailable},
+			Errors:         []string{ErrCodeInvalidInput, ErrCodeNotFound, ErrCodeDocumentNotAvailable, ErrCodeAmbiguousDocument},
 		},
 	}
 }

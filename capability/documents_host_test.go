@@ -3,6 +3,7 @@ package capability
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -173,3 +174,53 @@ func TestHostDocumentErrorCodes(t *testing.T) {
 	}
 }
 
+func TestServeHostDocumentGuardsTheHost(t *testing.T) {
+	now := time.Now()
+	in := func() map[string]any {
+		return map[string]any{"document_key": "quote", "model": "Quote", "record_id": "42", "addon_key": "quotes"}
+	}
+	good := renderOut(DocumentContentHTML, "q.html", []byte("<p>x</p>"))
+	served := 0
+	serve := func(map[string]any) ([]byte, error) { served++; return good, nil }
+
+	if out, err := ServeHostDocument(DocumentsRender, in(), now, serve); err != nil || string(out) != string(good) {
+		t.Fatalf("valid call: %v", err)
+	}
+	// The organization (and who the call is for) is never the guest's to name.
+	for _, k := range []string{"organization_id", "org_id", "tenant_id", "branch_id", "data_owner_id", "user_id", "buyer_id"} {
+		before := served
+		m := in()
+		m[k] = "someone-else"
+		if _, err := ServeHostDocument(DocumentsRender, m, now, serve); err == nil || served != before {
+			t.Errorf("%s reached the host implementation (err=%v)", k, err)
+		}
+	}
+	// Input is validated before the host runs: bad model key, bad addon key.
+	for name, mut := range map[string]func(map[string]any){
+		"model with path": func(m map[string]any) { m["model"] = "../Quote" },
+		"bad addon":       func(m map[string]any) { m["addon_key"] = "Quotes/../x" },
+		"no record":       func(m map[string]any) { delete(m, "record_id") },
+	} {
+		before := served
+		m := in()
+		mut(m)
+		if _, err := ServeHostDocument(DocumentsRender, m, now, serve); err == nil || served != before {
+			t.Errorf("%s: not refused before serving", name)
+		}
+	}
+	// The host's own bugs do not reach the guest as valid answers.
+	for name, bad := range map[string][]byte{
+		"path filename": renderOut(DocumentContentHTML, "../x", []byte("x")),
+		"not json":      []byte("nope"),
+		"oversized":     renderOut(DocumentContentHTML, "q.html", make([]byte, DocumentsRenderMaxOutputBytes)),
+	} {
+		_, err := ServeHostDocument(DocumentsRender, in(), now, func(map[string]any) ([]byte, error) { return bad, nil })
+		var ce *CodedError
+		if !errors.As(err, &ce) || ce.Code != "invalid_output" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := ServeHostDocument(DocumentsEnrich, in(), now, serve); err == nil {
+		t.Error("a provider-implemented contract must not be served by the host helper")
+	}
+}

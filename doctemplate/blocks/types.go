@@ -406,12 +406,17 @@ func (i I18n) Resolve(lang, fallback string) (text string, ok bool) {
 	if len(i.Langs) > 0 {
 		norm := make(map[string]string, len(i.Langs))
 		keys := make([]string, 0, len(i.Langs))
-		for k, v := range i.Langs {
+		raw := make([]string, 0, len(i.Langs))
+		for k := range i.Langs {
+			raw = append(raw, k)
+		}
+		sort.Strings(raw) // two tags of one language ("es", "es-MX"): the first in this order wins, always
+		for _, k := range raw {
 			nk := translations.Language(k)
 			if _, dup := norm[nk]; !dup {
 				keys = append(keys, nk)
+				norm[nk] = i.Langs[k]
 			}
-			norm[nk] = v
 		}
 		sort.Strings(keys)
 		for _, want := range []string{translations.Language(lang), translations.Language(fallback)} {

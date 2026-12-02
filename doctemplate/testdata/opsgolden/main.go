@@ -56,6 +56,9 @@ func main() {
 
 	files, err := filepath.Glob(filepath.Join(dir, "legacy", "*.html"))
 	must(err)
+	edge, err := filepath.Glob(filepath.Join(dir, "legacy_edge", "*.html"))
+	must(err)
+	files = append(files, edge...)
 	out := filepath.Join(dir, "golden")
 	must(os.MkdirAll(out, 0o755))
 	for _, f := range files {

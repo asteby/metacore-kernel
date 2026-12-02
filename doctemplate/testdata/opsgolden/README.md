@@ -12,6 +12,8 @@ takes from the rest of Ops' package:
 | `printThemeMarker` | the one-line regexp copied from `print_theme.go:16` |
 | `QRCodeDataURI` | a deterministic stand-in; the real one needs `skip2/go-qrcode`, and the kernel engine takes the encoder as a host-injected port (`Options.QR`), so the parity test passes the same stand-in |
 
+`../legacy_edge/` holds 3 synthetic templates for the quirks the real ones do not hit (bare `{{line_items}}`, stray `item.*`, mismatched block names, flags inside blocks, comments with tokens).
+
 `main.go` runs Ops' `HydrateTemplate`, `FilenameFor` and `valueToString` over
 `../legacy/*.html` (the 21 templates of `asteby-hq/addons` `packages/*/templates`
 at `ef05ae3c`), `../context.json` and `../values.json`, and writes `../golden/`.

@@ -41,6 +41,7 @@ type renderer struct {
 	tr         map[string]map[string]string
 	expansions int
 	produced   int
+	qrCache    map[string]string
 }
 
 // Hydrate substitutes the document tokens of tmpl against ctx and returns the
@@ -81,12 +82,13 @@ func Hydrate(tmpl string, ctx Context, opts Options) (string, error) {
 		}
 		var b strings.Builder
 		for _, item := range rows {
-			b.WriteString(r.renderItemRow(inner, item))
-			if r.err != nil {
+			// The literal text of every iteration is output too: charge it to the
+			// budget shared by the whole render before building the row.
+			if !r.charge(len(inner)) {
 				return ""
 			}
-			if b.Len() > r.lim.MaxOutputBytes {
-				r.err = newErr(CodeOutputTooLarge, "block %q exceeds %d bytes", m[1], r.lim.MaxOutputBytes)
+			b.WriteString(r.renderItemRow(inner, item))
+			if r.err != nil {
 				return ""
 			}
 		}
@@ -130,13 +132,24 @@ func Hydrate(tmpl string, ctx Context, opts Options) (string, error) {
 		if len(m) < 2 {
 			return ""
 		}
-		return r.resolveToken(m[1], nil)
+		res := r.resolveToken(m[1], nil)
+		if !r.charge(len(res)) {
+			return ""
+		}
+		return res
 	})
 	if r.err != nil {
 		return "", r.err
 	}
 	out = urlToken.ReplaceAllStringFunc(out, func(tok string) string {
-		return r.resolveURL(urlToken.FindStringSubmatch(tok)[1], nil)
+		if r.err != nil {
+			return ""
+		}
+		res := r.resolveURL(urlToken.FindStringSubmatch(tok)[1], nil)
+		if !r.charge(len(res)) {
+			return ""
+		}
+		return res
 	})
 	if r.err != nil {
 		return "", r.err
@@ -249,9 +262,7 @@ func (r *renderer) expandPartials(text string, depth int, stack []string) string
 			return ""
 		}
 		out := r.expandPartials(stripComments(body), depth+1, append(stack[:len(stack):len(stack)], name))
-		r.produced += len(out)
-		if r.produced > r.lim.MaxOutputBytes {
-			r.err = newErr(CodeOutputTooLarge, "partials exceed %d bytes", r.lim.MaxOutputBytes)
+		if !r.charge(len(out)) {
 			return ""
 		}
 		return out
@@ -288,10 +299,18 @@ func (r *renderer) renderItemRow(inner string, item map[string]any) string {
 		}
 		key := m[1]
 		if strings.HasPrefix(key, "item.") {
-			return escape(r.itemValue(item, strings.TrimPrefix(key, "item.")))
+			res := escape(r.itemValue(item, strings.TrimPrefix(key, "item.")))
+			if !r.charge(len(res)) {
+				return ""
+			}
+			return res
 		}
 		if strings.HasPrefix(key, "fmt.") && strings.Contains(key, ".item.") {
-			return r.resolveToken(key, item)
+			res := r.resolveToken(key, item)
+			if !r.charge(len(res)) {
+				return ""
+			}
+			return res
 		}
 		return tok // defer record.*/org.*/now to the global pass
 	})
@@ -361,7 +380,7 @@ func (r *renderer) resolveToken(key string, item map[string]any) string {
 		if r.opts.QR == nil {
 			return ""
 		}
-		return escapeString(r.opts.QR(valueToString(r.ctx.Record[strings.TrimPrefix(key, "qr.record.")])))
+		return r.qr(valueToString(r.ctx.Record[strings.TrimPrefix(key, "qr.record.")]))
 	case strings.HasPrefix(key, "record."):
 		v, _ := getPath(r.ctx.Record, strings.TrimPrefix(key, "record."), r.opts.NestedPaths)
 		return escape(v)
@@ -387,6 +406,41 @@ func (r *renderer) resolveToken(key string, item map[string]any) string {
 		// Unknown namespace / stray item.* outside a block -> "".
 		return ""
 	}
+}
+
+// charge adds n bytes to the output budget SHARED by the whole render (blocks,
+// rows, tokens, partials) and fails the render the moment it is exceeded, so a
+// template that multiplies a value cannot build hundreds of megabytes before
+// the final size check.
+func (r *renderer) charge(n int) bool {
+	if r.err != nil {
+		return false
+	}
+	r.produced += n
+	if r.produced > r.lim.MaxOutputBytes {
+		r.err = newErr(CodeOutputTooLarge, "render exceeds %d bytes", r.lim.MaxOutputBytes)
+		return false
+	}
+	return true
+}
+
+// qr encodes payload with the host encoder at most once per distinct payload
+// per render (the cache), and at most MaxQRCodes distinct payloads: a PNG
+// encoding is far more expensive than any other token.
+func (r *renderer) qr(payload string) string {
+	if res, ok := r.qrCache[payload]; ok {
+		return res
+	}
+	if len(r.qrCache) >= r.lim.MaxQRCodes {
+		r.err = newErr(CodeLimitExceeded, "more than %d distinct QR codes", r.lim.MaxQRCodes)
+		return ""
+	}
+	res := escapeString(r.opts.QR(payload))
+	if r.qrCache == nil {
+		r.qrCache = map[string]string{}
+	}
+	r.qrCache[payload] = res
+	return res
 }
 
 // translate finds key in the active language, then in the default one.
@@ -428,8 +482,15 @@ func (r *renderer) lookup(path string, item map[string]any) (any, bool) {
 // autoLineItems renders the bare {{line_items}} token: one <tr> per row, one
 // <td> per value, columns sorted for determinism.
 func (r *renderer) autoLineItems(items []map[string]any) string {
+	if len(items) > r.lim.MaxRowsPerBlock {
+		r.err = newErr(CodeLimitExceeded, "line_items has %d rows, limit %d", len(items), r.lim.MaxRowsPerBlock)
+		return ""
+	}
 	var b strings.Builder
 	for _, item := range items {
+		if r.err != nil {
+			return ""
+		}
 		keys := make([]string, 0, len(item))
 		for k := range item {
 			keys = append(keys, k)
@@ -601,8 +662,17 @@ func (r *renderer) urlAllowed(s string) bool {
 		}
 		return false
 	}
-	// Relative path: no scheme, and not protocol-relative.
-	return !strings.HasPrefix(s, "//")
+	// Relative path: no scheme, not protocol-relative, and never climbing out
+	// of the base the host resolves it against ("../../etc/passwd").
+	if strings.HasPrefix(s, "//") {
+		return false
+	}
+	for _, seg := range strings.FieldsFunc(s, func(c rune) bool { return c == '/' || c == '?' || c == '#' }) {
+		if seg == ".." || seg == "." {
+			return false
+		}
+	}
+	return true
 }
 
 // timeOf converts a document date value to a time and whether it is a bare

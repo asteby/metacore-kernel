@@ -306,3 +306,34 @@ func TestAuthorTextCannotFormTokens(t *testing.T) {
 		t.Fatalf("author text became template syntax: %s", out)
 	}
 }
+
+func TestMultilineTextInAttributesAndTitleStaysOneLine(t *testing.T) {
+	d := &Doc{Schema: SchemaVersion, Paper: PaperA4, Title: I18n{Text: "Line one\nline two"}, Blocks: []Block{
+		&QRBlock{Path: "record.u", Caption: I18n{Text: "scan\nme"}},
+		&TextBlock{Text: I18n{Text: "a\nb"}},
+	}}
+	c, err := Compile(d, Selector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.Template, "<title>Line one line two</title>") || !strings.Contains(c.Template, `alt="scan me"`) {
+		t.Fatalf("attribute/title text kept line breaks:\n%s", c.Template)
+	}
+	if !strings.Contains(c.Template, "a<br>b") || strings.Contains(c.Template, `alt="scan<br>`) {
+		t.Fatal("body text must keep <br>, attributes must not")
+	}
+}
+
+func TestI18nResolveIsDeterministicWithSameLanguageTags(t *testing.T) {
+	v := I18n{Langs: map[string]string{"es-MX": "mx", "es": "plain", "es-ES": "es", "en": "en"}}
+	for i := 0; i < 50; i++ {
+		if got, _ := v.Resolve("es", ""); got != "plain" {
+			t.Fatalf("run %d: %q", i, got)
+		}
+	}
+	// Documents that repeat a language are refused by validation too.
+	raw := []byte(`{"schema":"asteby-doc/v2","paper":"A4","blocks":[{"type":"text","text":{"es":"a","es-MX":"b"}}]}`)
+	if len(Validate(raw)) == 0 {
+		t.Fatal("two tags of one language must be refused")
+	}
+}

@@ -2,6 +2,7 @@ package doctemplate
 
 import (
 	"errors"
+	"github.com/asteby/metacore-kernel/money"
 	"go/parser"
 	"go/token"
 	"os"
@@ -478,5 +479,151 @@ func TestStdlibAndPureKernelPackagesOnly(t *testing.T) {
 				t.Errorf("%s imports %s: only the standard library and pure kernel packages are allowed", name, p)
 			}
 		}
+	}
+}
+
+// The output budget is shared by the whole render and cuts as soon as it is
+// exceeded, so a template that repeats a cheap construct thousands of times
+// cannot build hundreds of megabytes before failing.
+func TestOutputBudgetIsCumulative(t *testing.T) {
+	rows := make([]map[string]any, 100)
+	for i := range rows {
+		rows[i] = map[string]any{"v": strings.Repeat("x", 100)}
+	}
+	ctx := Context{LineItems: rows, Record: map[string]any{"a": strings.Repeat("a", 1000)}}
+	lim := Limits{MaxOutputBytes: 200000}
+
+	// N sibling blocks, each small on its own.
+	blocks := strings.Repeat("{{#line_items}}{{item.v}}{{/line_items}}", 500)
+	// N bare {{line_items}} tokens.
+	bare := strings.Repeat("{{line_items}}", 500)
+	// N copies of a large value in the global pass.
+	tokens := strings.Repeat("{{record.a}}", 5000)
+	// N url / fmt tokens.
+	urls := strings.Repeat("{{url record.a}}", 1)
+	_ = urls
+	for name, tmpl := range map[string]string{"blocks": blocks, "bare": bare, "tokens": tokens} {
+		var m runtimeMem
+		m.start()
+		_, err := Hydrate(tmpl, ctx, Options{Limits: lim})
+		grown := m.grown()
+		if !errors.Is(err, ErrOutputTooLarge) {
+			t.Errorf("%s: %v", name, err)
+		}
+		// It must cut near the cap, not after building the whole expansion
+		// (blocks: 500*100*100 = 5 MB; tokens: 5 MB; bare: far more).
+		if grown > 40<<20 {
+			t.Errorf("%s: allocated %d MB before failing", name, grown>>20)
+		}
+	}
+	// A single row repeating one value many times is caught inside the row.
+	big := []map[string]any{{"v": strings.Repeat("v", 50000)}}
+	_, err := Hydrate("{{#line_items}}"+strings.Repeat("{{item.v}}", 400)+"{{/line_items}}", Context{LineItems: big}, Options{Limits: lim})
+	if !errors.Is(err, ErrOutputTooLarge) {
+		t.Errorf("one row: %v", err)
+	}
+	// {{line_items}} honors the row bound too.
+	_, err = Hydrate("{{line_items}}", Context{LineItems: make([]map[string]any, 11)}, Options{Limits: Limits{MaxRowsPerBlock: 10}})
+	if !errors.Is(err, ErrLimitExceeded) {
+		t.Errorf("bare rows: %v", err)
+	}
+	// A legitimate long statement is fine with the defaults, and a negative
+	// limit turns the bound off.
+	long := make([]map[string]any, 50000)
+	for i := range long {
+		long[i] = map[string]any{"n": i}
+	}
+	if _, err := Hydrate("{{#line_items}}{{item.n}}{{/line_items}}", Context{LineItems: long}, Options{}); err != nil {
+		t.Errorf("50 000 rows with defaults: %v", err)
+	}
+	if _, err := Hydrate("{{#line_items}}x{{/line_items}}", Context{LineItems: make([]map[string]any, DefaultMaxRowsPerBlock+1)}, Options{Limits: Limits{MaxRowsPerBlock: -1}}); err != nil {
+		t.Errorf("unlimited rows: %v", err)
+	}
+}
+
+type runtimeMem struct{ before uint64 }
+
+func (m *runtimeMem) start()        { m.before = totalAlloc() }
+func (m *runtimeMem) grown() uint64 { return totalAlloc() - m.before }
+
+func TestQRIsCachedAndBounded(t *testing.T) {
+	calls := 0
+	enc := func(p string) string { calls++; return "data:image/png;base64,AA" }
+	ctx := Context{Record: map[string]any{"u": "https://x.test"}}
+	out := mustHydrate(t, strings.Repeat("{{qr.record.u}}", 30000), ctx, Options{QR: enc})
+	if calls != 1 || !strings.HasPrefix(out, "data:image/png") {
+		t.Fatalf("30 000 identical tokens made %d encodings", calls)
+	}
+	// Distinct payloads are bounded.
+	rec := map[string]any{}
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		k := "f" + strconv.Itoa(i)
+		rec[k] = "payload-" + k
+		b.WriteString("{{qr.record." + k + "}}")
+	}
+	calls = 0
+	if _, err := Hydrate(b.String(), Context{Record: rec}, Options{QR: enc}); !errors.Is(err, ErrLimitExceeded) || calls != DefaultMaxQRCodes {
+		t.Fatalf("distinct QR bound: err=%v calls=%d", err, calls)
+	}
+	if _, err := Hydrate(b.String(), Context{Record: rec}, Options{QR: enc, Limits: Limits{MaxQRCodes: 40}}); err != nil {
+		t.Fatalf("raised bound: %v", err)
+	}
+}
+
+func TestMoneyEdgeCases(t *testing.T) {
+	cases := []struct {
+		cur, loc string
+		v        any
+		want     string
+	}{
+		{"USD", "en-US", -1234.56, "-$1,234.56"},
+		{"USD", "en-US", "-1234.56", "-$1,234.56"},
+		{"USD", "en-US", -0.001, "$0.00"}, // rounds to zero: never "-$0.00"
+		{"MXN", "es-MX", -0.004, "$0.00"},
+		{"EUR", "es-ES", -1234.5, "-1.234,50 €"},
+		{"CLF", "es-CL", 1.23456, "1,2346 CLF"}, // four minor units
+		{"MGA", "fr-FR", 1234.5, ""},            // checked against the ISO table below
+		{"KWD", "en", 1.2345, "KWD 1.235"},
+	}
+	for _, c := range cases {
+		got := mustHydrate(t, "{{fmt.money.record.v}}", Context{Locale: c.loc, CurrencyCode: c.cur, Record: map[string]any{"v": c.v}}, Options{})
+		want := c.want
+		if c.cur == "MGA" {
+			if spec, _ := money.ISO("MGA"); spec.MinorUnits != 2 || !strings.HasSuffix(got, ",50 MGA") {
+				t.Errorf("MGA %q does not follow its ISO minor units (%d)", got, spec.MinorUnits)
+			}
+			continue
+		}
+		if got != want {
+			t.Errorf("%s %s %v: got %q want %q", c.cur, c.loc, c.v, got, want)
+		}
+	}
+}
+
+func TestDaylightSavingTime(t *testing.T) {
+	rec := map[string]any{"jul": "2026-07-04T15:00:00Z", "jan": "2026-01-04T15:00:00Z", "edge": "2026-03-08T06:59:59Z"}
+	ctx := Context{Locale: "en-US", TimeZone: "America/New_York", Record: rec}
+	cases := map[string]string{
+		"{{fmt.datetime.record.jul}}":  "July 4, 2026, 11:00 AM EDT",
+		"{{fmt.datetime.record.jan}}":  "January 4, 2026, 10:00 AM EST",
+		"{{fmt.datetime.record.edge}}": "March 8, 2026, 1:59 AM EST", // the second before the spring-forward gap
+	}
+	for tmpl, want := range cases {
+		if got := mustHydrate(t, tmpl, ctx, Options{}); got != want {
+			t.Errorf("%s: got %q want %q", tmpl, got, want)
+		}
+	}
+}
+
+func TestURLNeverClimbsOutOfTheBase(t *testing.T) {
+	ctx := Context{Brand: map[string]any{"a": "../../etc/passwd", "b": "img/../../x.png", "c": "./x.png", "d": "img/logo.png", "e": "a/b/../c"}}
+	for _, k := range []string{"a", "b", "c", "e"} {
+		if got := mustHydrate(t, "[{{url brand."+k+"}}]", ctx, Options{}); got != "[]" {
+			t.Errorf("%s: %q", k, got)
+		}
+	}
+	if got := mustHydrate(t, "{{url brand.d}}", ctx, Options{}); got != "img/logo.png" {
+		t.Errorf("d: %q", got)
 	}
 }

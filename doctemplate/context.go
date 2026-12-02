@@ -1,6 +1,7 @@
 package doctemplate
 
 import (
+	"math"
 	"regexp"
 	"time"
 )
@@ -72,7 +73,11 @@ func (p Partials) Validate() error {
 	return nil
 }
 
-// Limits bound the work one Hydrate may do. A zero field takes its default.
+// Limits bound the work one Hydrate may do. A zero field takes its default; a
+// NEGATIVE field turns that bound off (a host that trusts its templates, for
+// example for very long statements). The output budget is shared by the whole
+// render: blocks, rows, tokens and partials all count against MaxOutputBytes
+// as they are produced.
 type Limits struct {
 	MaxTemplateBytes     int `json:"max_template_bytes,omitempty"`     // template and each partial (default 512 KiB)
 	MaxOutputBytes       int `json:"max_output_bytes,omitempty"`       // result (default 8 MiB)
@@ -80,6 +85,7 @@ type Limits struct {
 	MaxPartialExpansions int `json:"max_partial_expansions,omitempty"` // total {{> x}} expansions (default 256)
 	MaxRowsPerBlock      int `json:"max_rows_per_block,omitempty"`     // rows of one {{#name}} block (default 10000)
 	MaxSectionDepth      int `json:"max_section_depth,omitempty"`      // nesting of sections over variables (default 32)
+	MaxQRCodes           int `json:"max_qr_codes,omitempty"`           // distinct {{qr.record.x}} payloads encoded (default 32)
 }
 
 // Default limits.
@@ -88,30 +94,31 @@ const (
 	DefaultMaxOutputBytes       = 8 << 20
 	DefaultMaxPartialDepth      = 8
 	DefaultMaxPartialExpansions = 256
-	DefaultMaxRowsPerBlock      = 10000
+	DefaultMaxRowsPerBlock      = 100000
+	DefaultMaxQRCodes           = 32
 	DefaultMaxSectionDepth      = 32
 )
 
 func (l Limits) withDefaults() Limits {
-	if l.MaxTemplateBytes <= 0 {
-		l.MaxTemplateBytes = DefaultMaxTemplateBytes
-	}
-	if l.MaxOutputBytes <= 0 {
-		l.MaxOutputBytes = DefaultMaxOutputBytes
-	}
-	if l.MaxPartialDepth <= 0 {
-		l.MaxPartialDepth = DefaultMaxPartialDepth
-	}
-	if l.MaxPartialExpansions <= 0 {
-		l.MaxPartialExpansions = DefaultMaxPartialExpansions
-	}
-	if l.MaxRowsPerBlock <= 0 {
-		l.MaxRowsPerBlock = DefaultMaxRowsPerBlock
-	}
-	if l.MaxSectionDepth <= 0 {
-		l.MaxSectionDepth = DefaultMaxSectionDepth
-	}
+	l.MaxTemplateBytes = limit(l.MaxTemplateBytes, DefaultMaxTemplateBytes)
+	l.MaxOutputBytes = limit(l.MaxOutputBytes, DefaultMaxOutputBytes)
+	l.MaxPartialDepth = limit(l.MaxPartialDepth, DefaultMaxPartialDepth)
+	l.MaxPartialExpansions = limit(l.MaxPartialExpansions, DefaultMaxPartialExpansions)
+	l.MaxRowsPerBlock = limit(l.MaxRowsPerBlock, DefaultMaxRowsPerBlock)
+	l.MaxSectionDepth = limit(l.MaxSectionDepth, DefaultMaxSectionDepth)
+	l.MaxQRCodes = limit(l.MaxQRCodes, DefaultMaxQRCodes)
 	return l
+}
+
+// limit: 0 takes the default, a negative value turns that bound off.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
 }
 
 // Options is the host policy of one Hydrate. The zero value is the legacy,

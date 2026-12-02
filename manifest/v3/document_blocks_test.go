@@ -146,3 +146,25 @@ func TestDocumentsBlocks_GoValidatorMatchesSchema(t *testing.T) {
 		}
 	}
 }
+
+// An empty "blocks" next to a template means "not set", on the JSON schema
+// layer and on the Go layer alike.
+func TestDocumentsBlocks_EmptyStringMeansAbsent(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra map[string]interface{}
+		bad   bool
+	}{
+		"template + blocks empty": {map[string]interface{}{"template": "a.html", "blocks": ""}, false},
+		"blocks + template empty": {map[string]interface{}{"template": "", "blocks": "a.tpl.json"}, false},
+		"both empty":              {map[string]interface{}{"template": "", "blocks": ""}, true},
+		"both set":                {map[string]interface{}{"template": "a.html", "blocks": "a.tpl.json"}, true},
+	} {
+		err := Validate(mustJSON(t, withDocuments(docEntry(tc.extra))))
+		var d DocumentDef
+		_ = json.Unmarshal(mustJSON(t, docEntry(tc.extra)[0]), &d)
+		goBad := len(d.FileProblems("d")) > 0
+		if (err != nil) != tc.bad || goBad != tc.bad {
+			t.Errorf("%s: schema+go err=%v, go bad=%v, want bad=%v", name, err, goBad, tc.bad)
+		}
+	}
+}

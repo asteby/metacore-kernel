@@ -91,7 +91,7 @@ func Compile(d *Doc, sel Selector) (Compiled, error) {
 		body.WriteString(c.block(b))
 	}
 	title := "Document"
-	if t, ok := c.text(d.Title); ok {
+	if t, ok := c.line(d.Title); ok {
 		title = t
 	}
 
@@ -142,6 +142,12 @@ func esc(s string) string {
 	return strings.ReplaceAll(html.EscapeString(s), "{", "&#123;")
 }
 
+// escLine is esc for a value that goes in an attribute or the <title>: line
+// breaks collapse to a space (a <br> there would be literal text).
+func escLine(s string) string {
+	return esc(strings.Join(strings.Fields(s), " "))
+}
+
 // escText is esc for multi-line text: line breaks become <br>.
 func escText(s string) string {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
@@ -150,7 +156,12 @@ func escText(s string) string {
 
 // text resolves an I18n to a template fragment: an escaped literal, or the
 // {{t.<key>}} token of a reference. ok is false for an empty value.
-func (c *compiler) text(v I18n) (string, bool) {
+func (c *compiler) text(v I18n) (string, bool) { return c.resolve(v, escText) }
+
+// line is text for an attribute or the <title>: a single line.
+func (c *compiler) line(v I18n) (string, bool) { return c.resolve(v, escLine) }
+
+func (c *compiler) resolve(v I18n, esc func(string) string) (string, bool) {
 	if v.Ref != "" {
 		return "{{t." + v.Ref + "}}", true
 	}
@@ -158,7 +169,7 @@ func (c *compiler) text(v I18n) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return escText(s), true
+	return esc(s), true
 }
 
 // matches evaluates a block condition against the selector.
@@ -370,7 +381,7 @@ func (c *compiler) totals(t *TotalsBlock) string {
 
 func (c *compiler) qr(q *QRBlock) string {
 	alt := "QR"
-	if t, ok := c.text(q.Caption); ok {
+	if t, ok := c.line(q.Caption); ok {
 		alt = t
 	}
 	field := strings.TrimPrefix(q.Path, "record.")

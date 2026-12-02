@@ -8,8 +8,13 @@
 // # Compatibility
 //
 // Hydrate with a zero Options and a Context that only fills Record, Branding,
-// LineItems, Blocks and Now is BYTE FOR BYTE the HydrateTemplate the Ops
-// backend ships today (backend/services/document_render.go): the same
+// LineItems, Blocks and Now gives the SAME BYTES as the HydrateTemplate the Ops
+// backend ships today (backend/services/document_render.go), with exactly two
+// deliberate exceptions listed in docs/doctemplate.md: a value that contains
+// "{{" or starts/ends with "{" is neutralized (a security fix; it renders
+// identically), and the default limits (512 KiB template, 100 000 rows per
+// block, 8 MiB output, 32 QR codes) are new, and can be raised or turned off
+// with Limits. Everything else is the same: the same
 // namespaces (record.*, org.branding.*, item.*, qr.record.*, now,
 // line_items), repeatable blocks, record flag sections, HTML-comment
 // stripping that preserves the @print-theme markers, escaping of every value

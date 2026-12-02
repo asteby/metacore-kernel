@@ -2973,11 +2973,11 @@
       "oneOf": [
         {
           "required": ["template"],
-          "not": { "required": ["blocks"] }
+          "properties": { "template": { "minLength": 1 }, "blocks": { "maxLength": 0 } }
         },
         {
           "required": ["blocks"],
-          "not": { "required": ["template"] }
+          "properties": { "blocks": { "minLength": 1 }, "template": { "maxLength": 0 } }
         }
       ],
       "properties": {
@@ -2993,7 +2993,7 @@
         "template": {
           "type": "string",
           "description": "Bundle-relative path to the HTML template, e.g. 'templates/remision.html'.",
-          "pattern": "\\.html$"
+          "pattern": "^$|\\.html$"
         },
         "paper": {
           "type": "string",
@@ -3035,7 +3035,7 @@
         "blocks": {
           "type": "string",
           "description": "Bundle-relative path to an asteby-doc/v2 document made of blocks (e.g. 'templates/quote.tpl.json'). Alternative to 'template': exactly one of the two.",
-          "pattern": "\\.tpl\\.json$"
+          "pattern": "^$|\\.tpl\\.json$"
         },
         "context": {
           "type": "string",
