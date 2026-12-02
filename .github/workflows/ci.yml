@@ -23,6 +23,10 @@ jobs:
         run: scripts/check-kernel-neutrality.sh origin/main
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
+      # libwebp transpiled to Go is instrumented instruction by instruction under -race (minutes
+      # per encode), so the WebP-encoding tests skip themselves there and run here without it.
+      - name: mediavariant (WebP encoder, no race detector)
+        run: go test -count=1 ./mediavariant/
       - uses: codecov/codecov-action@v7
         with:
           files: coverage.out
