@@ -2349,8 +2349,9 @@ type DocumentDef struct {
 	// the document renders a record of. Required.
 	Model string `json:"model"`
 	// Template is the bundle-relative path to the HTML template, e.g.
-	// "templates/remision.html". Required, must end in .html.
-	Template string `json:"template"`
+	// "templates/remision.html". Must end in .html. Required unless Blocks
+	// is set; the two are mutually exclusive.
+	Template string `json:"template,omitempty"`
 	// Paper is the page geometry: A4|letter|ticket80. ticket80 is an 80mm-wide
 	// receipt roll for POS. Required.
 	Paper string `json:"paper"`
@@ -2381,7 +2382,75 @@ type DocumentDef struct {
 	// guessing from the key or model name. Empty = no enrichment is asked
 	// for. Additive: manifests without it behave as before.
 	Kind string `json:"kind,omitempty"`
+
+	// Blocks is the bundle-relative path to an asteby-doc/v2 document made of
+	// blocks (doctemplate/blocks), e.g. "templates/quote.tpl.json". It is the
+	// alternative to Template: exactly one of the two is set. The host
+	// compiles it to HTML for the market, language and currency of each
+	// render, so one file serves every market. Must end in .tpl.json.
+	Blocks string `json:"blocks,omitempty"`
+	// Context is where the document is used: order_receipt, quote,
+	// invoice_pdf, packing_slip, email_order_confirmed... (snake_case; the
+	// DocumentContext* constants name the well known ones, any other
+	// snake_case value is accepted so addons can declare their own). The host
+	// uses it to offer the document where that context happens and to let an
+	// organization pick which document serves it.
+	Context string `json:"context,omitempty"`
+	// Channel is how the document is delivered: "print" (paper/PDF, the
+	// default when empty) or "email" (the body of a message).
+	Channel string `json:"channel,omitempty"`
+	// Variables declares the typed values the document expects from the host
+	// beyond the record, so an editor can offer them and a render can check
+	// them. Names are unique within the document.
+	Variables []DocumentVariable `json:"variables,omitempty"`
+	// Locales are the languages (BCP 47 tags) the document has texts for.
+	// Empty = the document does not declare them.
+	Locales []string `json:"locales,omitempty"`
+	// Storefront marks the document as available to the public storefront
+	// (the buyer's own receipt or quote), besides the back office.
+	Storefront bool `json:"storefront,omitempty"`
 }
+
+// DocumentVariable is one typed value a document expects
+// (DocumentDef.variables[]).
+type DocumentVariable struct {
+	// Name is the variable's identifier (snake_case), unique within the
+	// document.
+	Name string `json:"name"`
+	// Type is one of the DocumentVar* values: money, date, text, image, list.
+	Type string `json:"type"`
+	// Label is the human/i18n name shown in the template editor (literal text
+	// or an i18n key).
+	Label string `json:"label,omitempty"`
+}
+
+// Well known DocumentDef.context values. The set is open: any snake_case
+// value is valid.
+const (
+	DocumentContextOrderReceipt        = "order_receipt"
+	DocumentContextQuote               = "quote"
+	DocumentContextInvoicePDF          = "invoice_pdf"
+	DocumentContextPackingSlip         = "packing_slip"
+	DocumentContextEmailOrderConfirmed = "email_order_confirmed"
+)
+
+// DocumentDef.channel values.
+const (
+	DocumentChannelPrint = "print"
+	DocumentChannelEmail = "email"
+)
+
+// DocumentDef.variables[].type values.
+const (
+	DocumentVarMoney = "money"
+	DocumentVarDate  = "date"
+	DocumentVarText  = "text"
+	DocumentVarImage = "image"
+	DocumentVarList  = "list"
+)
+
+// DocumentBlocksSuffix is the required ending of DocumentDef.blocks.
+const DocumentBlocksSuffix = ".tpl.json"
 
 // DashboardWidget is one tile an addon contributes to the host's modular
 // dashboard (manifest.contributions.dashboard[]). The host renders the union

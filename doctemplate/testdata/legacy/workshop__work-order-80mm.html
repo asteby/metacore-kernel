@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- Orden de taller 80mm. Barcode del id/folio para escanear en recepción. -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+    <div class="muted">{{org.branding.phone}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <div class="center doc-title">ORDEN DE TALLER</div>
+  <div class="center status">{{record.status}}</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Cliente:</span> {{record.customer}}<br />
+    <span class="bold">Vehículo:</span> {{record.vehicle}}<br />
+    <span class="bold">Apertura:</span> {{record.opened_at}}<br />
+    <span class="bold">Cierre:</span> {{record.closed_at}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <thead>
+      <tr>
+        <th>Servicio / parte</th>
+        <th class="col-qty">Cant</th>
+        <th class="col-st">Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td>{{item.description}}</td>
+        <td class="col-qty">{{item.quantity}}</td>
+        <td class="col-st">{{item.line_status}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <div class="center hint">Escanea el código para abrir esta orden</div>
+
+  <hr class="hr" />
+  <div class="center foot">
+    <div>{{record.notes}}</div>
+    <div class="muted">Impreso: {{now}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+</body>
+</html>
