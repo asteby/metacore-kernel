@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -50,13 +51,26 @@ func (c *countEnc) Encode(img *image.NRGBA, a bool) ([]byte, string, error) {
 // countSrc counts Open calls.
 type countSrc struct {
 	Source
-	opens atomic.Int32
+	opens  atomic.Int32
+	closes atomic.Int32
 }
 
 func (c *countSrc) Open(rel string) (io.ReadSeekCloser, int64, time.Time, error) {
 	c.opens.Add(1)
-	return c.Source.Open(rel)
+	rc, size, mt, err := c.Source.Open(rel)
+	if err != nil {
+		c.opens.Add(-1) // only successful opens must be closed
+		return nil, 0, time.Time{}, err
+	}
+	return closeCounter{rc, &c.closes}, size, mt, nil
 }
+
+type closeCounter struct {
+	io.ReadSeekCloser
+	n *atomic.Int32
+}
+
+func (c closeCounter) Close() error { c.n.Add(1); return c.ReadSeekCloser.Close() }
 
 type env struct {
 	t     *testing.T
@@ -150,8 +164,11 @@ func TestHandlerMissHitAndHeaders(t *testing.T) {
 	if !strings.HasPrefix(etag, `"`) || strings.HasPrefix(etag, "W/") {
 		t.Fatalf("ETag must be strong: %q", etag)
 	}
-	if hdr(w, "Last-Modified") == "" {
-		t.Fatal("Last-Modified missing")
+	if hdr(w, "Last-Modified") != "" {
+		t.Fatal("variants must not carry Last-Modified (the strong ETag is the validator)")
+	}
+	if hdr(w, "Content-Security-Policy") != "sandbox; default-src 'none'" {
+		t.Fatalf("CSP %q", hdr(w, "Content-Security-Policy"))
 	}
 	if w.Body.Len() == 0 || w.Body.Len() >= len(orig)/6 {
 		t.Fatalf("variant %d B vs original %d B", w.Body.Len(), len(orig))
@@ -222,21 +239,6 @@ func TestHandlerCacheControlByName(t *testing.T) {
 	}
 }
 
-func TestHandlerWebPEncoderEndToEnd(t *testing.T) {
-	if raceEnabled {
-		t.Skip("WebP encoding is impractically slow under the race detector")
-	}
-	e := newEnv(t, func(c *Config) { c.Encoder = WebPEncoder{} })
-	e.write("p/"+sha64+".png", pngBytes(t, alphaPNG(1200, 1200)))
-	w := e.get("/storage/p/" + sha64 + ".png?w=240&fm=webp")
-	if w.Code != 200 || hdr(w, "Content-Type") != "image/webp" {
-		t.Fatalf("%d %q", w.Code, hdr(w, "Content-Type"))
-	}
-	if !bytes.HasPrefix(w.Body.Bytes(), []byte("RIFF")) || string(w.Body.Bytes()[8:12]) != "WEBP" {
-		t.Fatal("not a WebP file")
-	}
-}
-
 func TestHandlerSmallImageReusesOriginal(t *testing.T) {
 	e := newEnv(t, nil)
 	orig := jpegBytes(t, photo(300, 200), 90)
@@ -259,19 +261,13 @@ func TestHandlerSmallImageReusesOriginal(t *testing.T) {
 
 func TestHandlerFallbackToOriginalNoStore(t *testing.T) {
 	e := newEnv(t, nil)
-	gif := animatedGIF()
 	cases := map[string][]byte{
-		"a/anim.gif":                gif,
-		"a/logo.svg":                []byte(svgDoc),
-		"a/doc.pdf":                 []byte("%PDF-1.7 hello"),
-		"a/clip.mp4":                []byte("\x00\x00\x00\x18ftypmp42"),
 		"a/broken.jpg":              jpegBytes(t, photo(800, 800), 90)[:3000],
 		"a/" + sha64 + ".png":       pngBytes(t, photo(900, 900))[:2000],
 		"a/disguised.png":           []byte("this is not a png at all"),
 		"a/bomb.png":                pngHeader(100000, 100000),
 		"a/bomb.jpg":                jpegHeader(60000, 60000),
 		"a/animated-but-named.webp": []byte("RIFF\x10\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x12\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
-		"a/noext":                   []byte("x"),
 	}
 	for rel, data := range cases {
 		e.write(rel, data)
@@ -325,7 +321,7 @@ func TestHandlerBadParamsAre400NoStore(t *testing.T) {
 	e.write("a/"+sha64+".jpg", jpegBytes(t, photo(900, 900), 90))
 	for _, q := range []string{
 		"w=0&fm=webp", "w=-1&fm=webp", "w=99999&fm=webp", "w=480abc&fm=webp", "w=480&w=96&fm=webp",
-		"w=480&fm=svg", "w=480", "fm=webp", "w=480&fm=webp&x=1", "w=100&fm=webp", "width=abc",
+		"w=480&fm=svg", "w=480", "fm=webp", "w=480&fm=webp&x=1", "w=100&fm=webp",
 		"w=480&fm=webp&pad=" + strings.Repeat("A", 8192),
 	} {
 		w := e.get("/storage/a/" + sha64 + ".jpg?" + q)
@@ -381,6 +377,10 @@ func TestHandlerPathSecurity(t *testing.T) {
 		"/storage/a/../private/secret.png",
 		"/storage/%70rivate/secret.png",
 		"/storage/.hidden.png",
+		"/storage/private./secret.png",
+		"/storage/PRIVAT~1/secret.png",
+		"/storage/private%20/secret.png",
+		"/storage/a./ok.jpg",
 		"/storage/a/.env.png",
 		"/storage/C:/Windows/win.ini.png",
 		"/storage/a/ok.jpg::$DATA",
@@ -418,12 +418,16 @@ func TestHandlerSymlinkEscapeRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "s.png"), secret, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(e.pub, "link")); err != nil {
-		t.Skipf("cannot create symlinks here: %v", err)
+	symlink := func(old, nw string) {
+		if err := os.Symlink(old, nw); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("cannot create symlinks here: %v", err)
+			}
+			t.Fatalf("symlink: %v", err) // on Linux and macOS this guard must run
+		}
 	}
-	if err := os.Symlink(filepath.Join(outside, "s.png"), filepath.Join(e.pub, "file.png")); err != nil {
-		t.Skipf("cannot create symlinks here: %v", err)
-	}
+	symlink(outside, filepath.Join(e.pub, "link"))
+	symlink(filepath.Join(outside, "s.png"), filepath.Join(e.pub, "file.png"))
 	for _, p := range []string{"/storage/link/s.png", "/storage/file.png"} {
 		for _, q := range []string{"", "?w=96&fm=webp"} {
 			w := e.get(p + q)
@@ -629,10 +633,10 @@ func TestHandlerMetrics(t *testing.T) {
 	var m *Metrics
 	e := newEnv(t, func(c *Config) { m = NewMetrics(reg, c.Cache); c.Metrics = m })
 	e.write("a/"+sha64+".jpg", jpegBytes(t, photo(900, 900), 90))
-	e.write("a/x.gif", animatedGIF())
+	e.write("a/x.png", []byte("not a png"))
 	e.get("/storage/a/" + sha64 + ".jpg?w=240&fm=webp")
 	e.get("/storage/a/" + sha64 + ".jpg?w=240&fm=webp")
-	e.get("/storage/a/x.gif?w=240&fm=webp")
+	e.get("/storage/a/x.png?w=240&fm=webp")
 	e.get("/storage/a/" + sha64 + ".jpg?w=1")
 	mf, err := reg.Gather()
 	if err != nil {
@@ -667,9 +671,6 @@ func TestOptionsFromEnv(t *testing.T) {
 	o = OptionsFromEnv(get)
 	if !o.Enabled || o.CacheMB != 256 || o.Concurrency != 4 || o.Queue != 32 || o.Encoder != "std" {
 		t.Fatalf("env %+v", o)
-	}
-	if _, ok := o.NewEncoder().(StdEncoder); !ok {
-		t.Fatal("encoder")
 	}
 }
 

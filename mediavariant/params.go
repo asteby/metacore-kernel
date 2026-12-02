@@ -77,9 +77,10 @@ func RoundUpWidth(w int) int {
 // ParseQuery inspects a raw query string (no leading '?').
 //
 //   - active=false, err=nil: not a variant request (no w/fm/width) — the host serves the original unchanged.
-//   - canonical form: exactly `w=<allowed>&fm=webp`, nothing else, nothing repeated.
+//   - canonical form: exactly `w=<allowed>&fm=webp`, nothing else, nothing repeated; STRICT (400 otherwise).
 //   - transitional alias: `width=<n>` optionally with `height=<n>` (ignored): n is rounded UP to the
-//     allowed width and the format is WebP. Anything else beside it is an error.
+//     allowed width and the format is WebP. LENIENT: any unknown, repeated or invalid parameter in this
+//     form (`&v=2`, `&quality=`, `width=0`) makes it a non-variant request (original, as today).
 //
 // Unknown parameters alone (cache busters such as `?v=3`) are not variant requests.
 func ParseQuery(raw string) (p Params, active bool, err error) {
@@ -116,6 +117,28 @@ func ParseQuery(raw string) (p Params, active bool, err error) {
 	if !hasW && !hasFm && !hasWidth {
 		return Params{}, false, nil
 	}
+	if !hasW && !hasFm {
+		// Transitional alias form. Callers in the wild add other parameters to
+		// it (`&v=2`, `&quality=`, `&fit=`) and today they get the original, so
+		// anything unexpected or invalid is NOT a variant request: the host
+		// serves the original exactly as before. Only the canonical form is strict.
+		for k, c := range count {
+			if c > 1 || (k != "width" && k != "height") {
+				return Params{}, false, nil
+			}
+		}
+		w, ok := atoi(vals["width"])
+		if !ok {
+			return Params{}, false, nil
+		}
+		if h, has := vals["height"]; has {
+			if _, ok := atoi(h); !ok {
+				return Params{}, false, nil
+			}
+		}
+		return Params{Width: RoundUpWidth(w), Format: FormatWebP, Alias: true}, true, nil
+	}
+	// Canonical form: exactly w + fm, strictly validated.
 	if len(raw) > MaxQueryLen {
 		return Params{}, true, ErrQueryTooLong
 	}
@@ -124,45 +147,26 @@ func ParseQuery(raw string) (p Params, active bool, err error) {
 			return Params{}, true, ErrRepeatedParam
 		}
 	}
-	if hasW || hasFm {
-		// Canonical: exactly w + fm.
-		if hasWidth || len(count) != 2 || !hasW || !hasFm {
-			if len(count) == 1 {
-				return Params{}, true, ErrMissingParam
-			}
-			return Params{}, true, ErrExtraParam
+	if hasWidth || len(count) != 2 || !hasW || !hasFm {
+		if len(count) == 1 {
+			return Params{}, true, ErrMissingParam
 		}
-		if vals["fm"] != FormatWebP {
-			return Params{}, true, ErrBadFormat
-		}
-		w, ok := atoi(vals["w"])
-		if !ok {
-			return Params{}, true, ErrBadWidth
-		}
-		if !IsAllowedWidth(w) {
-			return Params{}, true, ErrWidthNotListed
-		}
-		return Params{Width: w, Format: FormatWebP}, true, nil
+		return Params{}, true, ErrExtraParam
 	}
-	// Alias: width (+ optional height).
-	for k := range count {
-		if k != "width" && k != "height" {
-			return Params{}, true, ErrExtraParam
-		}
+	if vals["fm"] != FormatWebP {
+		return Params{}, true, ErrBadFormat
 	}
-	w, ok := atoi(vals["width"])
-	if !ok || w < 1 {
+	w, ok := atoi(vals["w"])
+	if !ok {
 		return Params{}, true, ErrBadWidth
 	}
-	if h, has := vals["height"]; has {
-		if _, ok := atoi(h); !ok {
-			return Params{}, true, ErrBadWidth
-		}
+	if !IsAllowedWidth(w) {
+		return Params{}, true, ErrWidthNotListed
 	}
-	return Params{Width: RoundUpWidth(w), Format: FormatWebP, Alias: true}, true, nil
+	return Params{Width: w, Format: FormatWebP}, true, nil
 }
 
-func isVariantKey(k string) bool { return k == "w" || k == "fm" || k == "width" }
+func isVariantKey(k string) bool { return k == "w" || k == "fm" }
 
 // atoi parses a plain decimal of 1..6 digits (no sign, no spaces, no suffix).
 func atoi(s string) (int, bool) {

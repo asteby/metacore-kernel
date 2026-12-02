@@ -8,8 +8,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
-
-	"golang.org/x/image/webp"
 )
 
 func decodeOut(t *testing.T, r *Result) image.Image {
@@ -19,8 +17,6 @@ func decodeOut(t *testing.T, r *Result) image.Image {
 		err error
 	)
 	switch r.ContentType {
-	case "image/webp":
-		img, err = webp.Decode(bytes.NewReader(r.Data))
 	case "image/jpeg":
 		img, err = jpeg.Decode(bytes.NewReader(r.Data))
 	case "image/png":
@@ -34,13 +30,10 @@ func decodeOut(t *testing.T, r *Result) image.Image {
 	return img
 }
 
-var encoders = []Encoder{WebPEncoder{}, StdEncoder{}}
+var encoders = []Encoder{StdEncoder{}}
 
 func eachEncoder(t *testing.T, f func(t *testing.T, e Encoder)) {
 	for _, e := range encoders {
-		if _, isWebP := e.(WebPEncoder); isWebP && raceEnabled {
-			continue
-		}
 		t.Run(e.Name(), func(t *testing.T) { f(t, e) })
 	}
 }
@@ -238,24 +231,6 @@ func TestTransform16BitPNG(t *testing.T) {
 			t.Fatalf("size %v", b)
 		}
 	})
-}
-
-func TestTransformWebPInput(t *testing.T) {
-	if raceEnabled {
-		t.Skip("WebP encoding is impractically slow under the race detector")
-	}
-	// A real lossy WebP produced by our own encoder, scaled again.
-	first, err := Transform(jpegBytes(t, photo(1000, 800), 92), 800, WebPEncoder{}, Limits{})
-	if err != nil || first.Orig {
-		t.Fatal(first, err)
-	}
-	res, err := Transform(first.Data, 320, WebPEncoder{}, Limits{})
-	if err != nil || res.Orig {
-		t.Fatal(res, err)
-	}
-	if b := decodeOut(t, res).Bounds(); b.Dx() != 320 {
-		t.Fatalf("size %v", b)
-	}
 }
 
 func TestTransformPassthroughFormats(t *testing.T) {

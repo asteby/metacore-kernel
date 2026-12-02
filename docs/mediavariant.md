@@ -18,7 +18,8 @@ kernel: puro Go, sin cgo, sin depender de Ops.
 |---|---|
 | sin `w`, `fm` ni `width` (p. ej. `?v=3`) | el paquete NO interviene: el host sirve el original como hoy |
 | `?w=<ancho>&fm=webp` | forma canonica; `<ancho>` debe estar en `Widths` |
-| `?width=<n>` (+ `height=<n>` ignorado) | alias transitorio: `n` se redondea HACIA ARRIBA al ancho permitido (tope 1600); formato WebP; `Cache-Control` corto aun para nombres por contenido |
+| `?width=<n>` (+ `height=<n>` ignorado) | alias transitorio: `n` se redondea HACIA ARRIBA al ancho permitido (tope 1600); formato WebP; `Cache-Control` corto aun para nombres por contenido. **Permisivo**: cualquier parametro extra o invalido en esta forma (`&v=2`, `&quality=`, `&fit=`, `width=0`, `width=abc`, repetidos) la vuelve una peticion SIN variante y el host sirve el original como hoy (Gods ya emite `?width=480&height=480`). Solo la forma canonica es estricta |
+| extension que no es jpg/jpeg/png/webp (`.svg`, `.xml`, `.html`, `.gif`, `.pdf`, video, sin extension) con cualquier query de variante | NO es nuestra: va a `Next` como si no llevara query, de modo que las protecciones del host para contenido activo (CSP sandbox, `Content-Disposition: attachment`) siguen aplicando. Si no hay `Next`, el handler sirve el archivo con `nosniff` y `Content-Security-Policy: sandbox; default-src 'none'` |
 | cualquier otra cosa con `w`/`fm`/`width` | 400 `no-store` (ancho fuera de lista, parametros repetidos o extra, `fm` distinto de `webp`, `w` sin `fm`, `w=480abc`, `w=0`, `w=-1`, query de mas de 512 bytes) |
 
 `Widths` = 64, 96, 128, 160, 192, 240, 320, 384, 480, 640, 768, 960, 1024,
@@ -38,6 +39,8 @@ original, bajo la politica de cache de la variante («entrada orig»).
   `public, max-age=86400, stale-while-revalidate=604800`.
 - `ETag` fuerte (derivado de la clave de cache), `Last-Modified` (mtime del
   original), `Accept-Ranges`, Range/304/HEAD via `http.ServeContent`.
+- `Content-Security-Policy: sandbox; default-src 'none'` y `nosniff` en TODA respuesta que el handler sirve por si mismo.
+- Las variantes NO llevan `Last-Modified` (el ETag fuerte basta). Si algun dia hay AVIF habra que anadir `Vary: Accept` y negociar por `Accept`; hoy la URL decide el formato y no hay `Vary`.
 - `Content-Type` real de los bytes (con `StdEncoder` puede ser `image/jpeg` o
   `image/png` aunque la URL diga `fm=webp`).
 - `X-Content-Type-Options: nosniff`, `Access-Control-Allow-Origin: *`,
@@ -59,7 +62,7 @@ h := mediavariant.Handler(mediavariant.Config{
     Source:  src,
     Prefix:  "/storage",
     Next:    existingStaticHandler,       // sirve lo que no lleva parametros de variante
-    Encoder: opts.NewEncoder(),
+    Encoder: enc, // mediavariant.StdEncoder{} o, opt-in, el de mediavariant/webpenc (ver abajo)
     Cache:   cache,
     Limiter: opts.Limiter(),
     Metrics: mediavariant.NewMetrics(reg.Prometheus, cache),
@@ -76,7 +79,7 @@ Variables de entorno sugeridas (el kernel no lee el entorno por su cuenta):
 | `MEDIA_VARIANT_CONCURRENCY` | 2 | conversiones en paralelo |
 | `MEDIA_VARIANT_QUEUE` | 32 | peticiones esperando turno |
 | `MEDIA_VARIANT_MIN_FREE_MB` | 512 | no escribir cache con menos disco libre |
-| `MEDIA_VARIANT_ENCODER` | `webp` | `std` = plan B JPEG/PNG sin WASM |
+| `MEDIA_VARIANT_ENCODER` | `webp` | `std` = JPEG/PNG de stdlib; `webp` solo lo interpreta `webpenc.ForOptions` (falla si el binding cargo una libwebp del sistema) |
 
 ## Seguridad
 
@@ -86,7 +89,7 @@ Variables de entorno sugeridas (el kernel no lee el entorno por su cuenta):
 - La resolucion es `os.OpenRoot` (Go 1.24+): un `..` o un symlink que salga de
   la raiz lo rechaza el sistema, no solo una comparacion de cadenas.
 - Nunca lee de la red (no hay URLs remotas: sin SSRF).
-- Limites ANTES de decodificar: 25 MB y 24 MP (`DecodeConfig` lee solo la
+- Limites ANTES de decodificar: 25 MB y 16 MP (`DecodeConfig` lee solo la
   cabecera); una bomba 100000x100000 cuesta unos bytes. Un decodificador que
   entre en panico se convierte en `ErrCorrupt` (se sirve el original).
 - El cache vive en `<raiz>/cache/variants`, fuera de lo que el host sirve.
@@ -202,8 +205,10 @@ Conclusiones que fijan el encoder por omision:
    que el PNG de stdlib y 10-14x lo del WebP con perdida. Anadirlo no aporta
    nada sobre `png.Encoder`, asi que NO se agrego como dependencia. El plan B
    `StdEncoder` queda en stdlib puro: JPEG q80 para opacos, PNG para alfa.
-4. Default: `WebPEncoder`. Plan B: `MEDIA_VARIANT_ENCODER=std`, para hosts que
-   no quieran el binding o necesiten latencia minima a costa de bytes.
+4. Default del nucleo: `StdEncoder` (sin dependencias, sin efectos globales). El
+   WebP con perdida es OPT-IN en el subpaquete `mediavariant/webpenc` (ver abajo):
+   lo elige el host con `webpenc.ForOptions(opts)` cuando quiere los 1.5-3x menos
+   bytes y acepta la compilacion con `-tags nodynamic`.
 
 ## Lo que NO cubre esta fase
 
@@ -230,3 +235,115 @@ tabla anterior como orden de magnitud). Bytes de la variante:
 | | 1024 | 29 508 | 104 211 (PNG) |
 
 En todos los casos WebP lossy pesa entre 1.4x y 3.6x menos que el plan B.
+
+## Revision de #739: cambios y decisiones
+
+### `mediavariant/webpenc` (opt-in) y efectos globales de gen2brain
+
+Importar `github.com/gen2brain/webp` tiene efectos de proceso: un `init()` que
+intenta `dlopen` de una libwebp del sistema por purego (en Windows
+`LoadLibrary("libwebp.dll")`: siembra de DLL), un `image.RegisterFormat("webp")`
+global que puede ganarle a `x/image/webp` en el resto del host, y purego vuelve
+dinamico un binario `CGO_ENABLED=0`. Por eso `WebPEncoder` salio del nucleo:
+
+- El nucleo (`mediavariant`) solo trae `StdEncoder` y `x/image`: no arrastra
+  gen2brain ni purego.
+- `mediavariant/webpenc` exporta `Encoder`, `Dynamic()`, `ErrDynamic` y
+  `ForOptions(opts)`. **Los hosts que lo importen DEBEN compilar con
+  `-tags nodynamic`** (Ops incluido): desactiva el `dlopen`/`LoadLibrary`.
+  `ForOptions` falla con `ErrDynamic` si el binding cargo una libwebp del sistema
+  de todos modos. El paso de CI que prueba `webpenc` ya usa `-tags nodynamic`.
+- La copia transpilada es libwebp **v1.6.0** (`lib/Makefile` de gen2brain/webp
+  v0.6.4), es decir posterior a 1.3.2 (CVE-2023-4863, desbordamiento en el
+  decodificador de WebP sin perdida). Ademas el kernel solo CODIFICA con ella:
+  decodificar WebP usa `golang.org/x/image/webp` (Go puro). Si se baja a otra
+  version del binding, revisar `LIBWEBP_VERSION` otra vez.
+
+### Contenido activo y `Next`
+
+Una extension que no es jpg/jpeg/png/webp NUNCA la sirve el handler con
+parametros de variante: va a `Next` como si no llevara query. Antes el original
+se servia desde el handler con `Content-Type` por extension y `Access-Control-Allow-Origin: *`,
+lo que habria saltado la proteccion de Ops para SVG/XML (CSP sandbox +
+`Content-Disposition: attachment`) = XSS almacenado. Toda respuesta que el
+handler sirve por si mismo lleva `nosniff` y `Content-Security-Policy: sandbox; default-src 'none'`.
+
+### Memoria por conversion
+
+El tope por omision bajo a **16 MP** (antes 24). El pico por conversion es
+mucho mayor que `w*h*4`: un JPEG progresivo 4:4:4 grande ronda los 290 MB, un
+CMYK ~480 MB, un PNG de 16 bits ~192 MB, y la instancia WASM suma ~100 MiB por
+1024x1024 con alfa. Un JPEG de 25 KB con cabecera de 24 MP lo fuerza, asi que el
+RSS con concurrencia 2 puede llegar a 1.5-2 GB. Recomendaciones para el host:
+
+- `MEDIA_VARIANT_CONCURRENCY` <= nucleos / 2 (2 por omision).
+- Fijar `GOMEMLIMIT` (p. ej. 75 % del tope del servicio) para que el GC no deje crecer el heap.
+- Si hay `MemoryMax` en systemd, dimensionarlo con el peor caso por conversion x concurrencia.
+- Pendiente (fase 2): semaforo ponderado por `w*h*bytes/px` en lugar de un tope fijo de pixeles.
+
+### Cache en disco
+
+- `fsync` del archivo temporal ANTES del `rename`: tras un corte de luz queda
+  completo o ausente, nunca un archivo de 0 bytes servido como `immutable` un ano.
+- Al reconstruir el indice se descartan (y borran) archivos de 0 bytes o cuyo
+  encabezado no coincide con la extension (webp/jpg/png).
+- Los marcadores `.orig` cuentan 4 KiB nominales (`origNominal`): tienen inodo,
+  entrada de directorio y memoria de indice; ya no crecen sin tope.
+- `Get` hace `Chtimes` fuera del candado. `PurgePath` borra por hash, asi que
+  funciona aunque falte `path.txt`. En Windows, un archivo viejo que no se deja
+  borrar queda fuera del indice (se limpia en el siguiente arranque o purga).
+
+### Alias permisivo
+
+Solo la forma canonica `w=&fm=` es estricta (400). La forma alias `width=`
+con cualquier parametro desconocido o invalido (`&v=2`, `&quality=`, `&fit=`,
+`width=0`, `width=abc`, repetidos, query larga) NO es una peticion de variante:
+se sirve el original como hoy.
+
+### Caja `w`x`w` y `fit=width`
+
+La variante cabe en un cuadro de `w`x`w` (como en protekauto): una foto de
+600x1800 con `w=480` sale de 160x480 (ancho 160, no 480). Este es el contrato y
+no cambia. Si hace falta «ancho exacto» se anadira un parametro NUEVO
+(`fit=width`) sin tocar el canonico, y su Vary/clave de cache.
+
+### Color
+
+Se descarta el perfil ICC y el escalado trabaja sobre valores sRGB sin
+linealizar. Para no desaturar fotos Display P3 / Adobe RGB, si hay un perfil
+embebido (JPEG APP2 `ICC_PROFILE`, PNG `iCCP`) que no dice «sRGB», la variante
+ES el original. WebP no se inspecciona.
+
+### Rutas
+
+- `private/` se rechaza por nombre (404) y ademas `DirSource` (segunda capa)
+  niega cualquier symlink interno cuyo destino pase por un directorio `private`.
+- Se rechazan nombres que Windows normaliza: segmentos que terminan en `.` o
+  espacio (`private.`) y alias 8.3 (`PRIVAT~1`).
+
+## Fase 2 (plan, NO incluido en este PR)
+
+1. **nginx** (`ops.asteby.com.conf`): `location /storage/` con `proxy_pass` al
+   backend SOLO cuando `$args` tenga `w=`, `fm=` o `width=`; el resto sigue como
+   hoy. Conservar el bloque que trata svg/xml (CSP sandbox + attachment) y poner
+   las variantes DESPUES de el, para que ninguna extension de contenido activo
+   llegue al handler (que de todos modos la delega a `Next`).
+2. **Ops** (`appserver/server.go`): montar el handler DESPUES del middleware de
+   proteccion de svg/xml (lineas 264-278) con `Next = static.New(...)`, adaptado
+   con `adaptor.HTTPHandler`; compilar con `-tags nodynamic`; `GOMEMLIMIT` y
+   `MEDIA_VARIANT_CONCURRENCY` segun la seccion de memoria.
+3. **Cloudflare**: Cache Rule «respetar el origen» para `/storage/*?w=` y
+   **purgar** las URLs alias (`?width=&height=`) que ya esten cacheadas con
+   `max-age` de 1 ano, porque el handler ya no las trata como inmutables.
+4. **SDK storefront-react**: usar la forma canonica `w=&fm=webp` con la lista de
+   `widths.json`; quitar el alias cuando no queden clientes.
+5. Semaforo ponderado por memoria (ver arriba) y AVIF.
+
+## Pruebas anadidas tras la revision
+
+`FuzzParseQuery`, `FuzzHandlerPath` (nunca devuelve bytes de fuera de la raiz ni
+de `private/`), conteo de `Close` en la fuente, comparacion de goroutines tras
+carga con limiter/singleflight, cache con archivos de 0 bytes o corruptos al
+reiniciar, perfiles ICC, symlink interno hacia `private/`, SVG/XML/HTML a `Next`.
+No cubierto: ENOSPC real en `WriteFile` (solo el guarda de disco libre) y la
+medicion de memoria con JPEG progresivo/CMYK de 24 MP (el tope ahora es 16 MP).

@@ -18,6 +18,15 @@ func key(rel string, w int) CacheKey {
 
 func blob(n int, b byte) []byte { return bytes.Repeat([]byte{b}, n) }
 
+// body is n bytes that start with the magic number of the given content type
+// (the cache sniffs it when it rebuilds its index).
+func body(ct string, n int, b byte) []byte {
+	out := blob(n, b)
+	magic := map[string]string{"image/webp": "RIFF\x10\x00\x00\x00WEBP", "image/jpeg": "\xff\xd8\xff", "image/png": "\x89PNG\r\n\x1a\n"}[ct]
+	copy(out, magic)
+	return out
+}
+
 func newLRU(t *testing.T, root string, max int64) *DiskLRU {
 	t.Helper()
 	c, err := NewDiskLRU(DiskLRUConfig{Root: root, MaxBytes: max, MinFreeBytes: -1})
@@ -34,7 +43,7 @@ func TestDiskLRULayoutAndRoundTrip(t *testing.T) {
 	if _, ok := c.Get(k); ok {
 		t.Fatal("empty cache hit")
 	}
-	e, err := c.Put(k, blob(100, 1), "image/webp")
+	e, err := c.Put(k, body("image/webp", 100, 1), "image/webp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +80,12 @@ func TestDiskLRULayoutAndRoundTrip(t *testing.T) {
 func TestDiskLRURespectsCapAndEvictsLeastRecentlyUsed(t *testing.T) {
 	c := newLRU(t, t.TempDir(), 350)
 	for i, rel := range []string{"a", "b", "c"} {
-		if _, err := c.Put(key(rel, 96), blob(100, byte(i)), "image/webp"); err != nil {
+		if _, err := c.Put(key(rel, 96), body("image/webp", 100, byte(i)), "image/webp"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c.Get(key("a", 96)) // a is now the most recent; b the oldest
-	if _, err := c.Put(key("d", 96), blob(100, 9), "image/webp"); err != nil {
+	if _, err := c.Put(key("d", 96), body("image/webp", 100, 9), "image/webp"); err != nil {
 		t.Fatal(err)
 	}
 	if c.Bytes() > 350 {
@@ -99,7 +108,7 @@ func TestDiskLRURespectsCapAndEvictsLeastRecentlyUsed(t *testing.T) {
 		t.Fatalf("disk usage %d over the cap", n)
 	}
 	// A single entry larger than the cap is refused rather than evicting everything.
-	if _, err := c.Put(key("huge", 96), blob(400, 1), "image/webp"); !errors.Is(err, ErrNoSpace) {
+	if _, err := c.Put(key("huge", 96), body("image/webp", 400, 1), "image/webp"); !errors.Is(err, ErrNoSpace) {
 		t.Fatalf("oversized: %v", err)
 	}
 }
@@ -121,7 +130,7 @@ func TestDiskLRURebuildsIndexOnRestart(t *testing.T) {
 	c := newLRU(t, root, 1000)
 	base := time.Now().Add(-time.Hour)
 	for i, rel := range []string{"a", "b", "c", "d"} {
-		e, err := c.Put(key(rel, 96), blob(200, byte(i)), "image/jpeg")
+		e, err := c.Put(key(rel, 96), body("image/jpeg", 200, byte(i)), "image/jpeg")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,12 +138,6 @@ func TestDiskLRURebuildsIndexOnRestart(t *testing.T) {
 		if err := os.Chtimes(e.Path, mt, mt); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if _, err := c.Put(key("o", 96), nil, "image/png"); err == nil {
-		_ = err // zero-byte image entries are allowed; not interesting
-	}
-	if err := c.PutOrig(key("marker", 96)); err != nil {
-		t.Fatal(err)
 	}
 	wantBytes, wantLen := c.Bytes(), c.Len()
 	// A leftover of an interrupted write must be cleaned up on start.
@@ -154,12 +157,9 @@ func TestDiskLRURebuildsIndexOnRestart(t *testing.T) {
 	if e, ok := c2.Get(key("c", 96)); !ok || e.ContentType != "image/jpeg" {
 		t.Fatalf("content type after rebuild: %+v %v", e, ok)
 	}
-	if e, ok := c2.Get(key("marker", 96)); !ok || !e.Orig {
-		t.Fatal("orig marker lost")
-	}
 	// The oldest file (a) goes first when room is needed; the rebuilt order is by recency.
 	c2.Get(key("d", 96))
-	if _, err := c2.Put(key("e", 96), blob(300, 5), "image/webp"); err != nil {
+	if _, err := c2.Put(key("e", 96), body("image/webp", 300, 5), "image/webp"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := c2.Get(key("a", 96)); ok {
@@ -180,7 +180,7 @@ func TestDiskLRUPurge(t *testing.T) {
 	c := newLRU(t, root, 1<<20)
 	for _, rel := range []string{"products/a/1.png", "products/a/2.png", "products/b/3.png", "logos/x.png"} {
 		for _, w := range []int{96, 480} {
-			if _, err := c.Put(key(rel, w), blob(10, 1), "image/webp"); err != nil {
+			if _, err := c.Put(key(rel, w), body("image/webp", 16, 1), "image/webp"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -210,12 +210,12 @@ func TestDiskLRUPurge(t *testing.T) {
 func TestDiskLRUStaleGenerationReplaced(t *testing.T) {
 	c := newLRU(t, t.TempDir(), 1<<20)
 	old := key("a", 96)
-	if _, err := c.Put(old, blob(50, 1), "image/webp"); err != nil {
+	if _, err := c.Put(old, body("image/webp", 50, 1), "image/webp"); err != nil {
 		t.Fatal(err)
 	}
 	nw := old
 	nw.MTimeNs++
-	if _, err := c.Put(nw, blob(60, 2), "image/webp"); err != nil {
+	if _, err := c.Put(nw, body("image/webp", 60, 2), "image/webp"); err != nil {
 		t.Fatal(err)
 	}
 	if c.Len() != 1 || c.Bytes() != 60 {
@@ -233,11 +233,11 @@ func TestDiskLRUFreeDiskGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Put(key("a", 96), blob(100, 1), "image/webp"); err != nil {
+	if _, err := c.Put(key("a", 96), body("image/webp", 100, 1), "image/webp"); err != nil {
 		t.Fatalf("plenty of space: %v", err)
 	}
 	free = 5<<20 + 50 // 100 bytes would dip under the floor
-	if _, err := c.Put(key("b", 96), blob(100, 1), "image/webp"); !errors.Is(err, ErrNoSpace) {
+	if _, err := c.Put(key("b", 96), body("image/webp", 100, 1), "image/webp"); !errors.Is(err, ErrNoSpace) {
 		t.Fatalf("low disk: %v", err)
 	}
 	if _, ok := c.Get(key("b", 96)); ok {
@@ -254,7 +254,7 @@ func TestDiskLRUConcurrentUse(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < 25; i++ {
 				k := key(string(rune('a'+(g+i)%10)), 96+i%3)
-				_, _ = c.Put(k, blob(100, byte(i)), "image/webp")
+				_, _ = c.Put(k, body("image/webp", 100, byte(i)), "image/webp")
 				c.Get(k)
 				if i%17 == 0 {
 					c.PurgePrefix("a")

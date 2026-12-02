@@ -13,7 +13,7 @@ const (
 	EnvConcurrency = "MEDIA_VARIANT_CONCURRENCY" // parallel conversions (default 2)
 	EnvQueue       = "MEDIA_VARIANT_QUEUE"       // requests waiting for a slot (default 32)
 	EnvMinFreeMB   = "MEDIA_VARIANT_MIN_FREE_MB" // stop writing below this free disk (default 512)
-	EnvEncoder     = "MEDIA_VARIANT_ENCODER"     // webp (default) | std
+	EnvEncoder     = "MEDIA_VARIANT_ENCODER"     // webp (needs mediavariant/webpenc) | std; interpreted by webpenc.ForOptions
 )
 
 // Options is the host-facing summary of the environment.
@@ -53,14 +53,6 @@ func encoderName(getenv func(string) string) string {
 
 // Limiter returns the conversion gate for these options.
 func (o Options) Limiter() *Limiter { return NewLimiter(o.Concurrency, o.Queue, DefaultQueueWait) }
-
-// NewEncoder returns the configured encoder.
-func (o Options) NewEncoder() Encoder {
-	if o.Encoder == "std" {
-		return StdEncoder{}
-	}
-	return WebPEncoder{}
-}
 
 // NewCache opens the disk cache under root.
 func (o Options) NewCache(root string) (*DiskLRU, error) {

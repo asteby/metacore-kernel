@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -203,6 +204,10 @@ func (c *DiskLRU) rebuild() {
 				if err != nil {
 					continue
 				}
+				if !strings.HasSuffix(n, "."+origExt) && (info.Size() == 0 || !headerMatches(filepath.Join(full, n), n)) {
+					_ = os.Remove(filepath.Join(full, n)) // torn write or garbage: never serve it
+					continue
+				}
 				di.files[n] = struct{}{}
 				all = append(all, found{lruItem{name: s.Name() + "/" + h + "/" + n, dir: h, size: sizeOf(n, info.Size()), touch: info.ModTime()}, info.ModTime()})
 			}
@@ -221,11 +226,56 @@ func (c *DiskLRU) rebuild() {
 	}
 }
 
+// origNominal is the accounted size of an `orig` marker (an empty file): it still
+// costs an inode, a directory entry and index memory, so a catalog of many
+// images cannot grow the cache without bound.
+const origNominal = 4096
+
 func sizeOf(name string, onDisk int64) int64 {
 	if strings.HasSuffix(name, "."+origExt) {
-		return 0
+		return origNominal
 	}
 	return onDisk
+}
+
+// writeSynced writes data and fsyncs it BEFORE the rename publishes it: after a
+// power cut a variant is either complete or absent, never an empty or partial
+// file served as immutable for a year.
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// headerMatches sniffs the first bytes of a cache file against its extension.
+func headerMatches(path, name string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var h [12]byte
+	n, _ := io.ReadFull(f, h[:])
+	b := h[:n]
+	switch name[strings.LastIndexByte(name, '.')+1:] {
+	case "webp":
+		return len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP"
+	case "jpg":
+		return len(b) >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF
+	case "png":
+		return len(b) >= 8 && b[0] == 0x89 && string(b[1:4]) == "PNG" && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A
+	}
+	return false
 }
 
 // validFileName: <w>-<24 hex>.<ext>
@@ -258,6 +308,15 @@ func (c *DiskLRU) itemName(h, file string) string { return h[:2] + "/" + h + "/"
 
 // Get looks a variant up and marks it recently used.
 func (c *DiskLRU) Get(k CacheKey) (CacheEntry, bool) {
+	e, ok, touch := c.get(k)
+	if touch != "" { // persist recency across restarts, outside the lock
+		now := time.Now()
+		_ = os.Chtimes(touch, now, now)
+	}
+	return e, ok
+}
+
+func (c *DiskLRU) get(k CacheKey) (CacheEntry, bool, string) {
 	h := pathHash(k.Rel)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -270,17 +329,17 @@ func (c *DiskLRU) Get(k CacheKey) (CacheEntry, bool) {
 		it := el.Value.(*lruItem)
 		c.ll.MoveToFront(el)
 		full := filepath.Join(c.dir, h[:2], h, fn)
-		if time.Since(it.touch) > touchEvery { // persist recency across restarts, cheaply
-			now := time.Now()
-			it.touch = now
-			_ = os.Chtimes(full, now, now)
+		touch := ""
+		if time.Since(it.touch) > touchEvery {
+			it.touch = time.Now()
+			touch = full
 		}
 		if ext == origExt {
-			return CacheEntry{Orig: true}, true
+			return CacheEntry{Orig: true}, true, touch
 		}
-		return CacheEntry{Path: full, Size: it.size, ContentType: typeOfExt[ext]}, true
+		return CacheEntry{Path: full, Size: it.size, ContentType: typeOfExt[ext]}, true, touch
 	}
-	return CacheEntry{}, false
+	return CacheEntry{}, false, ""
 }
 
 // Check reports whether file is still there; a vanished file is dropped from the index.
@@ -355,7 +414,7 @@ func (c *DiskLRU) write(k CacheKey, ext string, data []byte) (string, error) {
 	var rnd [6]byte
 	_, _ = rand.Read(rnd[:])
 	tmp := full + ".tmp" + hex.EncodeToString(rnd[:])
-	if err := os.WriteFile(tmp, data, 0o640); err != nil {
+	if err := writeSynced(tmp, data); err != nil {
 		_ = os.Remove(tmp)
 		return "", err
 	}
@@ -430,21 +489,23 @@ func (c *DiskLRU) removeElLocked(el *list.Element, deleteFile bool) {
 
 // PurgePath removes every variant of one original (e.g. after replacing the file).
 func (c *DiskLRU) PurgePath(rel string) int {
-	return c.purge(func(r string) bool { return r == rel })
+	// By hash, so it works even when the directory has no path.txt.
+	h := pathHash(rel)
+	return c.purge(func(_ string, hash string) bool { return hash == h })
 }
 
 // PurgePrefix removes every variant whose original path starts with prefix
 // (e.g. "products/ab/"). An empty prefix purges everything.
 func (c *DiskLRU) PurgePrefix(prefix string) int {
-	return c.purge(func(r string) bool { return strings.HasPrefix(r, prefix) })
+	return c.purge(func(r string, _ string) bool { return strings.HasPrefix(r, prefix) })
 }
 
-func (c *DiskLRU) purge(match func(string) bool) int {
+func (c *DiskLRU) purge(match func(rel, hash string) bool) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n := 0
 	for h, di := range c.dirs {
-		if !match(di.rel) {
+		if !match(di.rel, h) {
 			continue
 		}
 		for f := range di.files {

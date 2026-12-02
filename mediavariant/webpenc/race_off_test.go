@@ -1,5 +1,5 @@
 //go:build !race
 
-package mediavariant
+package webpenc
 
 const raceEnabled = false

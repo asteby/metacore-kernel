@@ -45,13 +45,13 @@ type Config struct {
 	// server, which keeps its headers byte for byte). Nil: the handler serves the
 	// original itself from Source.
 	Next http.Handler
-	// Encoder defaults to WebPEncoder{} (see StdEncoder for the plan B).
+	// Encoder defaults to StdEncoder{}; use webpenc.ForOptions for lossy WebP.
 	Encoder Encoder
 	// Cache stores variants. Nil: nothing is persisted (only concurrent requests share a build).
 	Cache *DiskLRU
 	// Limiter bounds conversions; default NewLimiter(2, 32, 2s).
 	Limiter *Limiter
-	// Limits for inputs (default 25 MB, 24 MP).
+	// Limits for inputs (default 25 MB, 16 MP).
 	Limits Limits
 	// NegativeTTL: how long unconvertible images are remembered (default 5 min).
 	NegativeTTL time.Duration
@@ -75,7 +75,7 @@ type handler struct {
 func Handler(cfg Config) http.Handler {
 	h := &handler{cfg: cfg, prefix: strings.TrimRight(cfg.Prefix, "/")}
 	if cfg.Encoder == nil {
-		h.enc = WebPEncoder{}
+		h.enc = StdEncoder{}
 	} else {
 		h.enc = cfg.Encoder
 	}
@@ -102,7 +102,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hd := w.Header()
-	hd.Set("X-Content-Type-Options", "nosniff")
+	hardenHeaders(hd)
 	hd.Set("Access-Control-Allow-Origin", "*")
 	hd.Set("Timing-Allow-Origin", "*")
 	if perr != nil {
@@ -119,6 +119,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if status != 0 {
 		h.cfg.Metrics.result("bad_request")
 		h.fail(w, status, http.StatusText(status))
+		return
+	}
+	// Not an image this package converts (SVG, XML, HTML, PDF, GIF, video...): the
+	// request is NOT ours. It goes to the host exactly as without the query, so
+	// the host's own protections for active content (CSP sandbox, attachment) apply.
+	if !supportedExt[strings.ToLower(path.Ext(rel))] {
+		for _, k := range []string{"X-Content-Type-Options", "Content-Security-Policy", "Access-Control-Allow-Origin", "Timing-Allow-Origin"} {
+			hd.Del(k)
+		}
+		h.plain(w, r)
 		return
 	}
 	src, size, mtime, err := h.cfg.Source.Open(rel)
@@ -153,10 +163,6 @@ var supportedExt = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".
 
 func (q *req) serve() {
 	h := q.h
-	if !supportedExt[strings.ToLower(path.Ext(q.rel))] {
-		q.fallback("unsupported")
-		return
-	}
 	lim := h.cfg.Limits.norm()
 	if q.size > lim.MaxBytes {
 		q.fallback("too_large")
@@ -315,7 +321,7 @@ func (q *req) deliver(e CacheEntry, data []byte, ct string, orig bool, kh, state
 			q.fallback("error")
 			return
 		}
-		http.ServeContent(q.w, q.r, q.rel, q.mtime, q.src)
+		http.ServeContent(q.w, q.r, q.rel, time.Time{}, q.src)
 	case e.Path != "":
 		f, err := os.Open(e.Path)
 		if err != nil {
@@ -326,11 +332,11 @@ func (q *req) deliver(e CacheEntry, data []byte, ct string, orig bool, kh, state
 		defer f.Close()
 		h.cfg.Metrics.result(state)
 		hd.Set("Content-Type", e.ContentType)
-		http.ServeContent(q.w, q.r, q.rel, q.mtime, f)
+		http.ServeContent(q.w, q.r, q.rel, time.Time{}, f)
 	default:
 		h.cfg.Metrics.result(state)
 		hd.Set("Content-Type", ct)
-		http.ServeContent(q.w, q.r, q.rel, q.mtime, bytes.NewReader(data))
+		http.ServeContent(q.w, q.r, q.rel, time.Time{}, bytes.NewReader(data))
 	}
 }
 
@@ -353,7 +359,7 @@ func (q *req) fallback(reason string) {
 // fail writes a small no-store error.
 func (h *handler) fail(w http.ResponseWriter, code int, msg string) {
 	hd := w.Header()
-	hd.Set("X-Content-Type-Options", "nosniff")
+	hardenHeaders(hd)
 	hd.Set("Access-Control-Allow-Origin", "*")
 	hd.Set("Cache-Control", cacheNoStore)
 	hd.Set("Content-Type", "text/plain; charset=utf-8")
@@ -368,7 +374,7 @@ func (h *handler) plain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hd := w.Header()
-	hd.Set("X-Content-Type-Options", "nosniff")
+	hardenHeaders(hd)
 	hd.Set("Access-Control-Allow-Origin", "*")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		hd.Set("Allow", "GET, HEAD")
@@ -427,7 +433,8 @@ func (h *handler) cleanRel(r *http.Request) (string, int) {
 	}
 	segs := strings.Split(p, "/")
 	for _, s := range segs {
-		if s == "" || strings.HasPrefix(s, ".") {
+		if s == "" || strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || hasShortNameTilde(s) {
+			// hidden files; names Windows trims (`private.`); 8.3 aliases (`PRIVAT~1`)
 			return "", http.StatusBadRequest
 		}
 	}
@@ -455,4 +462,22 @@ func cacheControl(rel string, alias bool) string {
 		return cacheImmutable
 	}
 	return cacheRevalid
+}
+
+// hardenHeaders marks everything this handler serves itself as inert: images
+// are never sniffed into something else and, should a script-capable file ever
+// slip through, a sandboxed empty policy stops it from running.
+func hardenHeaders(hd http.Header) {
+	hd.Set("X-Content-Type-Options", "nosniff")
+	hd.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+}
+
+// hasShortNameTilde reports an 8.3 short-name alias such as PRIVAT~1.
+func hasShortNameTilde(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] == '~' && s[i+1] >= '0' && s[i+1] <= '9' {
+			return true
+		}
+	}
+	return false
 }

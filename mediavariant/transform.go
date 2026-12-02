@@ -16,7 +16,7 @@ import (
 // any pixel is decoded, so a decompression bomb costs a few bytes of work.
 const (
 	DefaultMaxBytes  = 25 << 20
-	DefaultMaxPixels = 24_000_000
+	DefaultMaxPixels = 16_000_000
 )
 
 // Errors of Transform. Every one of them makes the handler serve the original.
@@ -118,6 +118,10 @@ func Transform(data []byte, width int, enc Encoder, lim Limits) (*Result, error)
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || int64(cfg.Width)*int64(cfg.Height) > lim.MaxPixels {
 		return nil, ErrTooLarge
+	}
+	if hasForeignICC(data, k) { // wide-gamut profile: re-encoding would desaturate it
+		ores := &Result{Orig: true, SrcWidth: cfg.Width, SrcHeight: cfg.Height, Width: cfg.Width, Height: cfg.Height}
+		return ores, nil
 	}
 	orient := 1
 	if k == kindJPEG {
