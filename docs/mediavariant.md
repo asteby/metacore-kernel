@@ -213,3 +213,20 @@ Conclusiones que fijan el encoder por omision:
 - Orientacion EXIF de WebP/PNG (solo JPEG). WebP animado, GIF y SVG: original.
 - Alpha_quality 90 del diseno: el binding no lo expone.
 - `os.OpenRoot` se probo en Linux (CI) y en Windows local; en macOS no.
+
+### Segunda tabla (fixtures sinteticas, `TestEncoderSpike`)
+
+Corrida en una maquina de desarrollo saturada: los BYTES son confiables, los
+milisegundos NO (hubo picos de 20 s por contencion de CPU; usar los de la
+tabla anterior como orden de magnitud). Bytes de la variante:
+
+| Fixture | w | WebP lossy | JPEG q80 / PNG (plan B) |
+|---|---:|---:|---:|
+| foto sintetica 2400x1800 | 240 | 4 872 | 7 149 |
+| | 480 | 5 454 | 17 645 |
+| | 1024 | 30 652 | 82 820 |
+| PNG alfa 2000x2000 | 240 | 4 722 | 12 285 (PNG) |
+| | 480 | 11 454 | 32 917 (PNG) |
+| | 1024 | 29 508 | 104 211 (PNG) |
+
+En todos los casos WebP lossy pesa entre 1.4x y 3.6x menos que el plan B.
