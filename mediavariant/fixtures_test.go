@@ -12,12 +12,38 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
 // photo builds a deterministic photo-like image: smooth gradients, a few shapes
 // and sensor-like noise (so the JPEG has realistic entropy).
+var (
+	fxMu    sync.Mutex
+	fxImgs  = map[[3]int]*image.NRGBA{}
+	fxBytes = map[fxKey][]byte{}
+)
+
+type fxKey struct {
+	img *image.NRGBA
+	fmt string
+	q   int
+}
+
+// photo is memoized (the tests share a few big fixtures; the race detector makes
+// generating them again and again expensive). The result is read-only.
 func photo(w, h int) *image.NRGBA {
+	fxMu.Lock()
+	defer fxMu.Unlock()
+	if m, ok := fxImgs[[3]int{0, w, h}]; ok {
+		return m
+	}
+	m := buildPhoto(w, h)
+	fxImgs[[3]int{0, w, h}] = m
+	return m
+}
+
+func buildPhoto(w, h int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	rng := rand.New(rand.NewSource(7))
 	for y := 0; y < h; y++ {
@@ -26,7 +52,7 @@ func photo(w, h int) *image.NRGBA {
 			r := 128 + 100*math.Sin(6*fx+2*fy)
 			g := 128 + 100*math.Sin(5*fy-3*fx+1)
 			b := 128 + 100*math.Cos(4*fx*fy+2*fx)
-			n := rng.NormFloat64() * 4
+			n := rng.NormFloat64() * 10
 			img.SetNRGBA(x, y, color.NRGBA{clamp8(r + n), clamp8(g + n), clamp8(b + n), 255})
 		}
 	}
@@ -45,24 +71,61 @@ func clamp8(v float64) uint8 {
 
 func jpegBytes(t testing.TB, img image.Image, q int) []byte {
 	t.Helper()
+	if n, ok := img.(*image.NRGBA); ok {
+		fxMu.Lock()
+		b, hit := fxBytes[fxKey{n, "jpeg", q}]
+		fxMu.Unlock()
+		if hit {
+			return bytes.Clone(b)
+		}
+	}
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: q}); err != nil {
 		t.Fatal(err)
+	}
+	if n, ok := img.(*image.NRGBA); ok {
+		fxMu.Lock()
+		fxBytes[fxKey{n, "jpeg", q}] = bytes.Clone(b.Bytes())
+		fxMu.Unlock()
 	}
 	return b.Bytes()
 }
 
 func pngBytes(t testing.TB, img image.Image) []byte {
 	t.Helper()
+	if n, ok := img.(*image.NRGBA); ok {
+		fxMu.Lock()
+		b, hit := fxBytes[fxKey{n, "png", 0}]
+		fxMu.Unlock()
+		if hit {
+			return bytes.Clone(b)
+		}
+	}
 	var b bytes.Buffer
 	if err := png.Encode(&b, img); err != nil {
 		t.Fatal(err)
+	}
+	if n, ok := img.(*image.NRGBA); ok {
+		fxMu.Lock()
+		fxBytes[fxKey{n, "png", 0}] = bytes.Clone(b.Bytes())
+		fxMu.Unlock()
 	}
 	return b.Bytes()
 }
 
 // alphaPNG is a w x h PNG with a soft-edged opaque disc and a fully transparent corner.
 func alphaPNG(w, h int) *image.NRGBA {
+	fxMu.Lock()
+	defer fxMu.Unlock()
+	if m, ok := fxImgs[[3]int{1, w, h}]; ok {
+		return m
+	}
+	m := buildAlphaPNG(w, h)
+	fxImgs[[3]int{1, w, h}] = m
+	return m
+}
+
+func buildAlphaPNG(w, h int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	cx, cy, rad := float64(w)/2, float64(h)/2, float64(min(w, h))*0.45
 	for y := 0; y < h; y++ {

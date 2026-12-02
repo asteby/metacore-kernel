@@ -157,20 +157,21 @@ directa; necesaria para escalar y decodificar WebP, puro Go);
   cgo) y cae al Go transpilado; `WebPEncoder.Name()` registra cual
   (`-wasm`/`-dyn`) y forma parte de la clave de cache. La etiqueta de
   compilacion `nodynamic` lo desactiva.
-- Costo: ~3.5 MB en el binario, compilar el paquete tarda unos 15-20 s en frio.
+- Costo: un binario de prueba que solo codifica con este paquete pesa ~8.6 MB (v0.6.4) contra ~9.5 MB con la v0.5.5 sobre wazero; compilar en frio tarda 15-20 s.
 - Memoria: la instancia WASM se crea por llamada; a 1024x1024 con alfa se medio
   +~100 MiB de heap durante la conversion. Por eso el `Limiter` por omision es 2.
 
 ### Tabla del spike
 
 `MEDIAVARIANT_SPIKE=1 go test ./mediavariant -run TestEncoderSpike -v -count=1`
-(deja la tabla completa en la salida; los bytes son deterministas, los ms
-dependen de la maquina y los MiB son HeapSys, no RSS). Fixtures: JPEG
-fotografico 2400x1800 q90 (foto real de Lena ampliada con ruido de sensor; no hay
-fotos con licencia clara en el repo), PNG con alfa 2000x2000 (recorte con borde
+(deja la tabla en la salida; los bytes son deterministas, los ms dependen de la
+maquina y los MiB son HeapSys, no RSS). OJO: el test usa fixtures SINTETICAS
+(comprimen mejor que una foto real); la tabla de abajo salio de un programa de
+spike aparte (no incluido) con fixtures reales: JPEG fotografico 2400x1800 q90 (la foto de
+prueba clasica de 512x512 de los tests de gen2brain, ampliada con ruido de sensor), PNG con alfa 2000x2000 (recorte con borde
 suave) y una captura de interfaz 1440x4484 (grafico plano, solo en el spike
-previo). Resultados del spike previo (cuadro `w`x`w`, Windows 11, i-clase
-escritorio, maquina compartida: los tiempos son ordinales):
+previo). Resultados del spike previo (cuadro `w`x`w`, Windows 11, maquina
+compartida y cargada: los tiempos son ordinales):
 
 | Fixture -> w | Encoder | bytes | ms | notas |
 |---|---|---:|---:|---|

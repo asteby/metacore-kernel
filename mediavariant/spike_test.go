@@ -25,7 +25,7 @@ func TestEncoderSpike(t *testing.T) {
 		data []byte
 	}
 	fixtures := []fx{
-		{"JPEG photo 2400x1800 q90", jpegBytes(t, photo(2400, 1800), 90)},
+		{"JPEG photo 2400x1800 q90 (synthetic)", jpegBytes(t, photo(2400, 1800), 90)},
 		{"PNG alpha 2000x2000", pngBytes(t, alphaPNG(2000, 2000))},
 		{"PNG opaque photo 1600x1200", pngBytes(t, photo(1600, 1200))},
 	}
@@ -38,7 +38,7 @@ func TestEncoderSpike(t *testing.T) {
 				runtime.ReadMemStats(&m0)
 				var res *Result
 				var err error
-				const n = 3
+				const n = 1
 				t0 := time.Now()
 				for i := 0; i < n; i++ {
 					res, err = Transform(f.data, w, e, Limits{})
