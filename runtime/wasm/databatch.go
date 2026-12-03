@@ -32,8 +32,9 @@ const (
 // deliberately absent everywhere — tenant scope ALWAYS comes from the
 // invocation context, never from the guest (same rule as data_mutate).
 type dataBatchRequest struct {
-	Mutations    []dataMutateRequest `json:"mutations"`
-	OperationKey string              `json:"operation_key,omitempty"`
+	Mutations           []dataMutateRequest `json:"mutations"`
+	OperationKey        string              `json:"operation_key,omitempty"`
+	CommerceReservation json.RawMessage     `json:"commerce_reservation_v1,omitempty"`
 }
 
 // dataBatchRow is one committed result in the response `results` array, in the
@@ -100,7 +101,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
 			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
 			future := inv.db != nil && inv.db.Dialector != nil && inv.db.Dialector.Name() == "postgres"
-			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t,"assert_row":%t}}}`, future, future, future))
+			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t,"assert_row":%t,"commerce_reservation_v1":%t}}}`, future, future, future, future))
 		}
 	}
 
@@ -117,6 +118,25 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	}
 	if len(req.OperationKey) > 200 || (req.OperationKey != "" && strings.TrimSpace(req.OperationKey) == "") {
 		return fail("invalid_request", "operation_key must be at most 200 bytes and not blank")
+	}
+	var reservation *commerceReservationV1
+	if req.CommerceReservation != nil {
+		fields, err := snapshotObject(reqJSON)
+		if err != nil || len(fields) > 3 {
+			return fail("invalid_request", "invalid guarded batch envelope")
+		}
+		for k := range fields {
+			if k != "mutations" && k != "operation_key" && k != "commerce_reservation_v1" {
+				return fail("invalid_request", "unknown guarded batch field")
+			}
+		}
+		reservation, err = prepareCommerceReservation(req.CommerceReservation, req.Mutations)
+		if err != nil {
+			return fail("invalid_request", err.Error())
+		}
+		if err := commerceReservationScope(ctx, inv); err != nil {
+			return fail("reservation_unavailable", err.Error())
+		}
 	}
 
 	// The canonical events are the reason this import exists — without a bus
@@ -253,6 +273,12 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		}
 	}
 
+	if reservation != nil {
+		if code, err := lockCommerceReservation(work, inv, reservation); err != nil {
+			rollbackScope()
+			return fail(code, err.Error())
+		}
+	}
 	ownerPol := inv.ownerPolicyFor(ctx)
 	now := time.Now().UTC()
 	results := make([]*mutationResult, len(prepared))
