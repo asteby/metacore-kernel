@@ -103,18 +103,19 @@ type Host struct {
 	// modelOwner resolves the addon that OWNS a ModelKey for canonical-event
 	// namespacing on data_mutate / data_batch (mirrors dynamic.Service's
 	// AddonKeyForModel). When unset, events stay under the CALLER addon.
-	modelOwner      func(model string) string
-	execSchema      func(addonKey string) string
-	sequenceNext    func(ctx context.Context, orgID uuid.UUID, model, key string) (string, error)
-	sequenceScoped  func(ctx context.Context, orgID uuid.UUID, model, key, scopeValue string) (string, error)
-	routingTable    RoutingTableFn
-	sequenceStamp   SequenceStampFn
-	createCheck     CreateCheckFn
-	createStamp     CreateStampFn
-	updateStamp     UpdateStampFn
-	ctxProvider     ContextProviderFn
-	mutationGuard   func(ctx context.Context, logicalTable string, row map[string]any) error
-	mutationCompute MutationComputeFn
+	modelOwner        func(model string) string
+	execSchema        func(addonKey string) string
+	sequenceNext      func(ctx context.Context, orgID uuid.UUID, model, key string) (string, error)
+	sequenceScoped    func(ctx context.Context, orgID uuid.UUID, model, key, scopeValue string) (string, error)
+	routingTable      RoutingTableFn
+	sequenceStamp     SequenceStampFn
+	createCheck       CreateCheckFn
+	createStamp       CreateStampFn
+	updateStamp       UpdateStampFn
+	ctxProvider       ContextProviderFn
+	eventRowProjector func(logicalTable string, row map[string]any) map[string]any
+	mutationGuard     func(ctx context.Context, logicalTable string, row map[string]any) error
+	mutationCompute   MutationComputeFn
 	// appendOnly reports a LOGICAL table as an append-only ledger
 	// (Host.WithAppendOnly): update/delete on it is refused.
 	appendOnly func(logicalTable string) bool
@@ -415,6 +416,14 @@ func (h *Host) WithContextProvider(f ContextProviderFn) *Host {
 // `routing_unavailable` envelope. See docs/wasm-abi.md § 18.
 func (h *Host) WithRoutingTable(f RoutingTableFn) *Host {
 	h.routingTable = f
+	return h
+}
+
+// WithEventRowProjector projects canonical data_mutate and data_batch event rows.
+// It does not alter the stored row or the guest response. Install before serving
+// invocations; the callback must be concurrency-safe and must not mutate row.
+func (h *Host) WithEventRowProjector(f func(logicalTable string, row map[string]any) map[string]any) *Host {
+	h.eventRowProjector = f
 	return h
 }
 
@@ -1037,6 +1046,7 @@ func (h *Host) newInvocation(ctx context.Context, tx *gorm.DB, orgID, installati
 		createStamp:       h.createStamp,
 		updateStamp:       h.updateStamp,
 		ctxProvider:       h.ctxProvider,
+		eventRowProjector: h.eventRowProjector,
 		mutationGuard:     h.mutationGuard,
 		mutationCompute:   h.mutationCompute,
 		appendOnly:        h.appendOnly,
