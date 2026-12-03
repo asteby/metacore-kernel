@@ -56,16 +56,18 @@ the same hold from `active` to `released`. It conditions the stock update on
 cell identity and the observed counter, and conditions the hold update on its
 identity, amount, status and exact expiration. A simultaneous expiry, cancel,
 extension, conversion or stock-counter change causes a conflict and rolls back
-both writes. Expiry is rejected before `expires_at` according to the trusted
-caller clock; no database-clock assertion is implemented. Cancel does not
-require expiry. Expired holds still occupy the physical counter until release
-commits.
+both writes. Expiry uses `require_expired` on the locked hold row, comparing
+`expires_at <= clock_timestamp()`; the supplied clock is only an early
+rejection. The caller must probe and require `require_expired`, `expect`, and
+`operation_key`; old hosts may ignore the new field. Cancel does not require
+expiry. Expired holds occupy the physical counter until release commits.
 
 Create also requires the PostgreSQL-only `require_future` capability: the host
 checks the stored expiry against `clock_timestamp()` after inserting the hold,
 in the same transaction as the stock CAS. Every caller must probe the actual
 host and fail closed if this capability is absent, since old hosts ignore the
-new field. Release still requires `expect` and `operation_key`.
+new field. Every release requires `expect` and `operation_key`; expiry also
+requires `require_expired`.
 Use a stable key and the exact same request for uncertain retries. A replay of
 that operation is idempotent; two different release operations race, so the
 loser receives `condition_failed` and must reread and reconcile. A hold seen
@@ -155,7 +157,8 @@ An order can currently be materialized only after `order_placed` crosses the
 channel pipeline, whereas the adoption helper requires the order line already
 to exist. That cycle remains unresolved. The PostgreSQL host test exercises
 creation and adoption blocked until after expiry, plus replay of operations
-committed before expiry. Release expiry still uses caller time and is not safe
-against clock skew. Before activation, prove payment verification, cancellation,
+committed before expiry. Release tests cover a fast caller clock, a wait across
+the deadline, an extension holding the row lock, and idempotent retries.
+Before activation, prove payment verification, cancellation,
 physical release, multi-line orders and other writers end to end. No no-oversell
 or complete late-payment guarantee follows from these builders.

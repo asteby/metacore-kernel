@@ -19,10 +19,10 @@ func TestPhysicalHoldLifecyclePlans(t *testing.T) {
 		t.Fatalf("early expiration: %v", err)
 	}
 	release, err := ReleaseHold(s, h, Expire, h.ExpiresAt)
-	if err != nil || len(release) != 2 || release[0].Data["reserved"] != "0.000" || release[1].Expect["status"] != "active" || release[1].Data["status"] != "released" {
+	if err != nil || len(release) != 2 || release[0].Data["reserved"] != "0.000" || release[1].RequireExpired != "expires_at" || release[1].Expect["status"] != "active" || release[1].Data["status"] != "released" {
 		t.Fatalf("release=%+v err=%v", release, err)
 	}
-	if _, err := ReleaseHold(s, h, Cancel, now); err != nil {
+	if m, err := ReleaseHold(s, h, Cancel, now); err != nil || m[1].RequireExpired != "" {
 		t.Fatalf("cancel before expiry: %v", err)
 	}
 	h.Status = "converted"

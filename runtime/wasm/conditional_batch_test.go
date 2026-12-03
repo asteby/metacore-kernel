@@ -86,6 +86,10 @@ func TestFutureGuardRejectsInvalidRequests(t *testing.T) {
 		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_future":"organization_id","data":{"status":"done"}}`, uuid.NewString()),
 		`{"op":"create","table":"holds","model":"Hold","require_future":"expires_at","data":{"status":"active"}}`,
 		`{"op":"create","table":"holds","model":"Hold","require_future":"expires_at","data":{"expires_at":"tomorrow"}}`,
+		`{"op":"create","table":"holds","model":"Hold","require_expired":"expires_at","data":{"expires_at":"2030-01-01T00:00:00Z"}}`,
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_expired":"expires_at","require_future":"expires_at","data":{"status":"released"}}`, uuid.NewString()),
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_expired":"expires_at","data":{"expires_at":"2030-01-01T00:00:00Z"}}`, uuid.NewString()),
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_expired":"organization_id","data":{"status":"released"}}`, uuid.NewString()),
 	} {
 		out := executeDataBatch(context.Background(), inv, []byte(`{"mutations":[`+mutation+`]}`))
 		if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "invalid_request" {

@@ -2255,7 +2255,7 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 Before relying on `expect` or `operation_key`, call the existing `data_batch`
 import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
 The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
-"capabilities":{"expect":true,"operation_key":true,"require_future":true}}}` without opening a
+"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true}}}` without opening a
 transaction or executing mutations. `expect` covers both `data_mutate` and
 `data_batch`. A host predating the probe rejects the empty batch. A missing,
 malformed or unsuccessful response, missing marker, or absent/false required
@@ -2264,7 +2264,7 @@ implements this check; pass it the raw response and the capabilities required.
 Probe the host serving the invocation, not a different instance. This indicates
 implementation support, not configuration readiness: a keyed call still fails
 if its idempotency table is unavailable. Ordinary batches remain compatible.
-`require_future` is true only when the invocation uses PostgreSQL.
+`require_future` and `require_expired` are true only when the invocation uses PostgreSQL.
 
 ```json
 {
@@ -2314,6 +2314,16 @@ same option is supported by `data_mutate`. Callers MUST first require the
 `require_future` capability on the host serving the request: older hosts may
 silently ignore the field. A replay of an already committed keyed batch returns
 the saved result even if the deadline has since passed; it performs no writes.
+
+An update may instead require `"require_expired":"expires_at"`: the locked
+PostgreSQL update requires the stored `timestamptz` value to be non-NULL and
+`<= clock_timestamp()`. It cannot be combined with `require_future`, and the
+guarded column cannot be changed by the same update. The same identifier,
+tenant, rollback and old-host rules apply. Probe and require `require_expired`
+before submitting it; older hosts can silently ignore the field. This is the
+database decision point, not a commitment to a particular commit time. In an
+idempotent batch, a committed operation replays its saved response, while a
+rejected operation does not consume its key and can be retried.
 
 `data_batch` also accepts an optional top-level `operation_key` (nonblank,
 at most 200 bytes). The key is scoped by organization and addon. The first

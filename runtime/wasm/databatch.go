@@ -100,7 +100,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
 			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
 			future := inv.db != nil && inv.db.Dialector != nil && inv.db.Dialector.Name() == "postgres"
-			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t}}}`, future))
+			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t}}}`, future, future))
 		}
 	}
 

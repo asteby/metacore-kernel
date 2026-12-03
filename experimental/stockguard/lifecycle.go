@@ -58,7 +58,8 @@ func CreateHold(s Snapshot, h PhysicalHold, now time.Time) ([]Mutation, error) {
 // batch. After a confirmed conflict the caller must reread; after an unknown
 // outcome replay the identical batch and operation key. An already released or
 // converted row is not automatically proof that this caller released it.
-// Expire depends on a trusted caller clock, not the database's clock.
+// Expire requires the host's require_expired capability: PostgreSQL decides
+// under the hold lock. The caller clock is only an early rejection.
 func ReleaseHold(s Snapshot, h PhysicalHold, reason ReleaseReason, now time.Time) ([]Mutation, error) {
 	if !validHoldIdentity(s, h) || (reason != Expire && reason != Cancel) || now.IsZero() || h.ExpiresAt.IsZero() {
 		return nil, ErrInvalid
@@ -79,6 +80,9 @@ func ReleaseHold(s Snapshot, h PhysicalHold, reason ReleaseReason, now time.Time
 		Expect: map[string]any{"product_id": h.ProductID, "variant_id": h.VariantID, "physical_stock_cell_id": h.StockCellID,
 			"quantity": h.QuantityMilli / 1000, "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)},
 		Data: map[string]any{"status": "released"}}
+	if reason == Expire {
+		hold.RequireExpired = "expires_at"
+	}
 	// Same lock order as CreateHold for the stock row; rollback if hold changed.
 	return []Mutation{stock, hold}, nil
 }

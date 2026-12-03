@@ -27,13 +27,14 @@ type Snapshot struct {
 // submitted with the durable reservation record in the SAME batch. A stale
 // snapshot returns condition_failed; reread and rebuild after a conflict.
 type Mutation struct {
-	Op            string         `json:"op"`
-	Table         string         `json:"table"`
-	Model         string         `json:"model"`
-	ID            string         `json:"id"`
-	Expect        map[string]any `json:"expect,omitempty"`
-	Data          map[string]any `json:"data,omitempty"`
-	RequireFuture string         `json:"require_future,omitempty"`
+	Op             string         `json:"op"`
+	Table          string         `json:"table"`
+	Model          string         `json:"model"`
+	ID             string         `json:"id"`
+	Expect         map[string]any `json:"expect,omitempty"`
+	Data           map[string]any `json:"data,omitempty"`
+	RequireFuture  string         `json:"require_future,omitempty"`
+	RequireExpired string         `json:"require_expired,omitempty"`
 }
 
 // StrictVariant builds a compare-and-set for the full amount, with no

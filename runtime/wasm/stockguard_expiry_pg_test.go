@@ -83,6 +83,22 @@ func testPhysicalExpiryRaces(t *testing.T, db *gorm.DB, inv *invocation, org uui
 		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, h2.ID).Scan(&status).Error; err != nil || status != "active" {
 			t.Fatalf("null timestamp changed status=%s: %v", status, err)
 		}
+		for _, col := range []string{"nullable_expiry", "naive_expiry"} {
+			if err := db.Exec(`UPDATE stock_holds SET naive_expiry = clock_timestamp() - interval '1 hour' WHERE id = ?`, h2.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			release, err := stockguard.ReleaseHold(s2, h2, stockguard.Expire, now2.Add(time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			release[1].RequireExpired = col
+			if out := executeDataBatch(context.Background(), inv, request("bad-expired-"+col+":"+h2.ID, release)); unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "condition_failed" {
+				t.Fatalf("invalid expiry %s: %s", col, out)
+			}
+			if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, s2.ID).Scan(&reserved).Error; err != nil || reserved != 5 {
+				t.Fatalf("invalid expiry %s reserved=%d: %v", col, reserved, err)
+			}
+		}
 	})
 	for _, mode := range []string{"acquire", "adopt"} {
 		t.Run(mode+"_waits_past_expiry", func(t *testing.T) {
@@ -156,6 +172,171 @@ func testPhysicalExpiryRaces(t *testing.T, db *gorm.DB, inv *invocation, org uui
 			}
 		})
 	}
+	t.Run("expire_waits_for_database_deadline", func(t *testing.T) {
+		s, h, _, now := newFixture(t, 5000)
+		// A caller with a fast clock cannot release early.
+		release, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := request("expire-wait:"+h.ID, release)
+		out := executeDataBatch(context.Background(), inv, req)
+		if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "condition_failed" {
+			t.Fatalf("early release: %s", out)
+		}
+		var reserved int64
+		if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, s.ID).Scan(&reserved).Error; err != nil || reserved != 5 {
+			t.Fatalf("early release reserved=%d: %v", reserved, err)
+		}
+		// The same failed key may be retried: the guard decides only after the
+		// competing transaction releases its stock lock, now past expiry.
+		tx := db.Begin()
+		if tx.Error != nil {
+			t.Fatal(tx.Error)
+		}
+		defer tx.Rollback()
+		var pid int
+		if err := tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+			t.Fatal(err)
+		}
+		var locked string
+		if err := tx.Raw(`SELECT id::text FROM stock WHERE id = ? FOR UPDATE`, s.ID).Scan(&locked).Error; err != nil || locked != s.ID {
+			t.Fatalf("stock lock: %v", err)
+		}
+		result := make(chan []byte, 1)
+		go func() { result <- executeDataBatch(context.Background(), inv, req) }()
+		waitBlocked(t, pid)
+		waitPast(t, h.ExpiresAt)
+		if err := tx.Commit().Error; err != nil {
+			t.Fatal(err)
+		}
+		committed := <-result
+		if !unmarshalBatch(t, committed).Success {
+			t.Fatalf("expired release: %s", committed)
+		}
+		results := make(chan []byte, 2)
+		for i := 0; i < 2; i++ {
+			go func() { results <- executeDataBatch(context.Background(), inv, req) }()
+		}
+		for i := 0; i < 2; i++ {
+			if replay := <-results; !bytes.Equal(committed, replay) {
+				t.Fatalf("release replay: %s", replay)
+			}
+		}
+		var status string
+		if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, s.ID).Scan(&reserved).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, h.ID).Scan(&status).Error; err != nil {
+			t.Fatal(err)
+		}
+		if reserved != 0 || status != "released" {
+			t.Fatalf("reserved=%d status=%s", reserved, status)
+		}
+	})
+	t.Run("extension_beats_stale_expiry", func(t *testing.T) {
+		s, h, _, now := newFixture(t, 5000)
+		h.ExpiresAt = now.Add(-time.Minute).Truncate(time.Microsecond)
+		if err := db.Exec(`UPDATE stock_holds SET expires_at = ? WHERE id = ?`, h.ExpiresAt, h.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		release, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := request("extend-race:"+h.ID, release)
+		tx := db.Begin()
+		if tx.Error != nil {
+			t.Fatal(tx.Error)
+		}
+		defer tx.Rollback()
+		var pid int
+		if err := tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Exec(`UPDATE stock_holds SET expires_at = clock_timestamp() + interval '1 hour' WHERE id = ?`, h.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan []byte, 1)
+		go func() { result <- executeDataBatch(context.Background(), inv, req) }()
+		waitBlocked(t, pid)
+		if err := tx.Commit().Error; err != nil {
+			t.Fatal(err)
+		}
+		if out := <-result; unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "condition_failed" {
+			t.Fatalf("stale expiry: %s", out)
+		}
+		var reserved int64
+		var status string
+		if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, s.ID).Scan(&reserved).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, h.ID).Scan(&status).Error; err != nil {
+			t.Fatal(err)
+		}
+		if reserved != 5 || status != "active" {
+			t.Fatalf("extension lost: reserved=%d status=%s", reserved, status)
+		}
+	})
+	t.Run("expire_races_cancel_exactly_once", func(t *testing.T) {
+		for i := 0; i < 6; i++ {
+			s, h, _, now := newFixture(t, 5000)
+			h.ExpiresAt = now.Add(-time.Minute).Truncate(time.Microsecond)
+			if err := db.Exec(`UPDATE stock_holds SET expires_at = ? WHERE id = ?`, h.ExpiresAt, h.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			expire, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cancel, err := stockguard.ReleaseHold(s, h, stockguard.Cancel, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reqs := [][]byte{request("expired-race:"+h.ID, expire), request("cancel-race:"+h.ID, cancel)}
+			type result struct {
+				index int
+				out   []byte
+			}
+			results := make(chan result, 2)
+			start := make(chan struct{})
+			for j := range reqs {
+				go func(j int) { <-start; results <- result{j, executeDataBatch(context.Background(), inv, reqs[j])} }(j)
+			}
+			close(start)
+			winner := -1
+			var saved []byte
+			for j := 0; j < 2; j++ {
+				r := <-results
+				e := unmarshalBatch(t, r.out)
+				if e.Success {
+					if winner != -1 {
+						t.Fatal("both releases succeeded")
+					}
+					winner, saved = r.index, r.out
+				} else if e.Error.Code != "condition_failed" {
+					t.Fatalf("release race: %s", r.out)
+				}
+			}
+			if winner < 0 {
+				t.Fatal("neither release succeeded")
+			}
+			if out := executeDataBatch(context.Background(), inv, reqs[winner]); !bytes.Equal(out, saved) {
+				t.Fatalf("release replay: %s", out)
+			}
+			var reserved int64
+			var status string
+			if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, s.ID).Scan(&reserved).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, h.ID).Scan(&status).Error; err != nil {
+				t.Fatal(err)
+			}
+			if reserved != 0 || status != "released" {
+				t.Fatalf("reserved=%d status=%s", reserved, status)
+			}
+		}
+	})
 	t.Run("committed_operations_replay_after_expiry", func(t *testing.T) {
 		s, h, dst, now := newFixture(t, 0)
 		create, err := stockguard.CreateHold(s, h, now)
