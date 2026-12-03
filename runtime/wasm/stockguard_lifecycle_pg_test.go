@@ -71,6 +71,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	for _, stmt := range []string{
 		`CREATE TABLE stock (id uuid PRIMARY KEY, organization_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, warehouse_id uuid NOT NULL, quantity numeric NOT NULL, reserved numeric NOT NULL, outgoing_transit numeric NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE stock_holds (id uuid PRIMARY KEY, organization_id uuid NOT NULL, cart_id uuid NOT NULL, checkout_session_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, physical_stock_cell_id uuid NOT NULL, quantity integer NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+		`CREATE TABLE stock_reservations (id uuid PRIMARY KEY, organization_id uuid NOT NULL, sales_order_id uuid NOT NULL, sales_order_item_id uuid NOT NULL, warehouse_order_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, quantity numeric NOT NULL, status text NOT NULL, reserved_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 	} {
 		if err := db.Exec(stmt).Error; err != nil {
 			t.Fatal(err)
@@ -84,7 +85,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	bus, _, _ := captureBus(t, "inventory.*")
-	inv := testInvocation(db, bus, org, multiWriteEnforcer("stock", "stock_holds"), nil)
+	inv := testInvocation(db, bus, org, multiWriteEnforcer("stock", "stock_holds", "stock_reservations"), nil)
 	request := func(key string, mutations []stockguard.Mutation) []byte {
 		b, err := json.Marshal(map[string]any{"operation_key": key, "mutations": mutations})
 		if err != nil {
@@ -265,6 +266,151 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	}
 	if wins != 1 || losses != 1 || lastReserved != "1.000" || lastHolds != 1 {
 		t.Fatalf("last unit wins=%d losses=%d reserved=%s holds=%d", wins, losses, lastReserved, lastHolds)
+	}
+
+	// Race the same hold's transfer against release. Exactly one owns the
+	// existing counter; the loser must roll back both its writes. Repeat with
+	// distinct cells and operation keys, then replay the winner unchanged.
+	for i := 0; i < 8; i++ {
+		cell := stockguard.Snapshot{ID: uuid.NewString(), ProductID: uuid.NewString(), VariantID: uuid.NewString(), WarehouseID: uuid.NewString(), OnHandMilli: 1000, ReservedMilli: 1000}
+		hold := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: cell.ProductID, VariantID: cell.VariantID, StockCellID: cell.ID, QuantityMilli: 1000, Status: "active", ExpiresAt: now.Add(time.Hour)}
+		dst := stockguard.WarehouseHandoff{SalesOrderID: uuid.NewString(), SalesOrderItemID: uuid.NewString(), WarehouseOrderID: uuid.NewString()}
+		if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 1, 1, 0)`, cell.ID, org, cell.ProductID, cell.VariantID, cell.WarehouseID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO stock_holds (id, organization_id, cart_id, checkout_session_id, product_id, variant_id, physical_stock_cell_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'active', ?)`, hold.ID, org, hold.CartID, hold.SessionID, hold.ProductID, hold.VariantID, hold.StockCellID, hold.ExpiresAt).Error; err != nil {
+			t.Fatal(err)
+		}
+		adopt, err := stockguard.AdoptHold(cell, hold, dst, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			// A stale expiry must roll back instead of transferring ownership.
+			if err := db.Exec(`UPDATE stock_holds SET expires_at = ? WHERE id = ?`, hold.ExpiresAt.Add(time.Hour), hold.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			out := executeDataBatch(context.Background(), inv, request("stale-adopt:"+hold.ID, adopt))
+			if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "condition_failed" {
+				t.Fatalf("stale handoff: %s", out)
+			}
+			if err := db.Exec(`UPDATE stock_holds SET expires_at = ? WHERE id = ?`, hold.ExpiresAt, hold.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			// Missing warehouse-write permission must not convert the hold.
+			deniedInv := testInvocation(db, bus, org, multiWriteEnforcer("stock_holds"), nil)
+			out = executeDataBatch(context.Background(), deniedInv, request("denied-adopt:"+hold.ID, adopt))
+			if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "forbidden" {
+				t.Fatalf("handoff permission: %s", out)
+			}
+			foreignInv := testInvocation(db, bus, uuid.New(), multiWriteEnforcer("stock_holds", "stock_reservations"), nil)
+			out = executeDataBatch(context.Background(), foreignInv, request("foreign-adopt:"+hold.ID, adopt))
+			if unmarshalBatch(t, out).Success {
+				t.Fatalf("foreign organization adopted hold: %s", out)
+			}
+			var status string
+			var count int64
+			if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, hold.ID).Scan(&status).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Table("stock_reservations").Where("sales_order_item_id = ?", dst.SalesOrderItemID).Count(&count).Error; err != nil {
+				t.Fatal(err)
+			}
+			if status != "active" || count != 0 {
+				t.Fatalf("failed handoff mutated state: %s %d", status, count)
+			}
+		}
+		if _, err := stockguard.AdoptHold(cell, hold, dst, hold.ExpiresAt); !errors.Is(err, stockguard.ErrHoldExpired) {
+			t.Fatalf("late payment: %v", err)
+		}
+		cancel, err := stockguard.ReleaseHold(cell, hold, stockguard.Cancel, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqs := [][]byte{request("adopt:"+hold.ID, adopt), request("cancel:"+hold.ID, cancel)}
+		start := make(chan struct{})
+		type result struct {
+			index int
+			out   []byte
+		}
+		results := make(chan result, 2)
+		if i < 2 {
+			// Force each possible winner once; the remaining iterations overlap.
+			results <- result{i, executeDataBatch(context.Background(), inv, reqs[i])}
+			results <- result{1 - i, executeDataBatch(context.Background(), inv, reqs[1-i])}
+		} else {
+			for j := range reqs {
+				go func(j int) { <-start; results <- result{j, executeDataBatch(context.Background(), inv, reqs[j])} }(j)
+			}
+			close(start)
+		}
+		winner := -1
+		for range reqs {
+			r := <-results
+			e := unmarshalBatch(t, r.out)
+			if e.Success {
+				if winner != -1 {
+					t.Fatal("handoff and release both succeeded")
+				}
+				winner = r.index
+			} else if e.Error.Code != "condition_failed" {
+				t.Fatalf("handoff race: %s", r.out)
+			}
+		}
+		if winner < 0 {
+			t.Fatal("neither handoff nor release succeeded")
+		}
+		if out := executeDataBatch(context.Background(), inv, reqs[winner]); !unmarshalBatch(t, out).Success {
+			t.Fatalf("handoff race replay: %s", out)
+		}
+		var reserved, status string
+		var count int64
+		if err := db.Raw(`SELECT reserved::text FROM stock WHERE id = ?`, cell.ID).Scan(&reserved).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, hold.ID).Scan(&status).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Table("stock_reservations").Where("sales_order_item_id = ? AND status = 'reserved' AND quantity = 1 AND warehouse_id = ? AND variant_id = ?", dst.SalesOrderItemID, cell.WarehouseID, cell.VariantID).Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if winner == 0 && (reserved != "1" || status != "converted" || count != 1) {
+			t.Fatalf("adoption reserved=%s hold=%s reservations=%d", reserved, status, count)
+		}
+		if winner == 1 && (reserved != "0.000" || status != "released" || count != 0) {
+			t.Fatalf("release reserved=%s hold=%s reservations=%d", reserved, status, count)
+		}
+		if i == 0 {
+			// A second hold for the same order line cannot create a second
+			// reservation; insertion failure must undo its hold conversion.
+			other := cell
+			other.ID = uuid.NewString()
+			otherHold := hold
+			otherHold.ID, otherHold.StockCellID = uuid.NewString(), other.ID
+			if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 1, 1, 0)`, other.ID, org, other.ProductID, other.VariantID, other.WarehouseID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec(`INSERT INTO stock_holds (id, organization_id, cart_id, checkout_session_id, product_id, variant_id, physical_stock_cell_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'active', ?)`, otherHold.ID, org, otherHold.CartID, otherHold.SessionID, otherHold.ProductID, otherHold.VariantID, otherHold.StockCellID, otherHold.ExpiresAt).Error; err != nil {
+				t.Fatal(err)
+			}
+			dup, err := stockguard.AdoptHold(other, otherHold, dst, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := executeDataBatch(context.Background(), inv, request("duplicate-line:"+otherHold.ID, dup)); unmarshalBatch(t, out).Success {
+				t.Fatalf("duplicate line accepted: %s", out)
+			}
+			var otherStatus, otherReserved string
+			if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, otherHold.ID).Scan(&otherStatus).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Raw(`SELECT reserved::text FROM stock WHERE id = ?`, other.ID).Scan(&otherReserved).Error; err != nil {
+				t.Fatal(err)
+			}
+			if otherStatus != "active" || otherReserved != "1" {
+				t.Fatalf("duplicate line left state: %s %s", otherStatus, otherReserved)
+			}
+		}
 	}
 
 	// Storefront reads stock and holds in different queries. Force a reservation

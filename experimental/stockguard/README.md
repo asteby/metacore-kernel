@@ -46,7 +46,8 @@ whose proposed `physical_stock_cell_id` identifies the exact cell. The hold is
 already included in `stock.reserved`; it must not be subtracted a second time.
 Storefront holds have integer quantities: the builder rejects fractional units
 and writes an integer, while the stock counter retains exact decimal precision.
-The field is not installed in the storefront schema or read by its adapters.
+The storefront worktree has a nullable migration and a preparatory snapshot
+reader, neither of which connects this builder to checkout.
 One hold corresponds to one cell; a multi-cell allocation needs a separate,
 atomic design.
 
@@ -75,8 +76,39 @@ same-key replay, concurrent cancel/expiry, an extended expiry and a converted
 hold, and competing claims for the last unit. The schema is a test fixture,
 not a migration or an installed storefront model.
 
-This is not a payment or warehouse handoff: warehouse currently makes its own
-reservation, and a late payment can arrive after expiry. Neither can be
-connected until ownership transfer, recovery and reconciliation are defined
-and tested end to end. Stock lots, quarantine, aggregate cells, clock skew,
-other channels and nonparticipating stock writers are also outside its proof.
+These lifecycle builders do not integrate payment or warehouse: warehouse
+currently makes its own reservation, and a late payment can arrive after
+expiry. Ownership transfer, recovery and reconciliation need end-to-end work.
+Stock lots, quarantine, aggregate cells, clock skew, other channels and
+nonparticipating stock writers are also outside their proof.
+
+## Experimental single-cell warehouse adoption
+
+`AdoptHold` builds one batch that conditionally changes the exact active hold
+to `converted` and creates a `reserved` StockReservation with the same
+product, variant, warehouse and quantity. It leaves `stock.reserved` intact.
+The reservation ID is the UUIDv5 used by warehouse for the order line, so
+normal allocation can recognize it. Only one whole hold/cell per line is
+supported. The caller must establish the trusted association with an existing
+order, line and warehouse header and prevent fulfillment from racing ahead.
+The batch does not reread or lock `stock`; the caller must prove the supplied
+snapshot identifies the correct tenant's cell. StockReservation has no cell
+ID and warehouse looks it up by product, variant and warehouse: uniqueness
+and stable mapping of that tuple to the original cell must be verified before
+adoption can be integrated.
+
+The batch requires write capabilities on both logical tables. A stable operation
+key and exactly identical bytes are required for uncertain retries; after a
+confirmed conflict, reread and reconcile. A cancellation or expiry and an
+adoption of the same hold cannot both commit under this protocol. A rejected
+or duplicate reservation rolls the hold conversion back. This proof assumes
+all writers preserve the physical reservation and does not cover other channels.
+
+At or after the hold expiry the builder returns `ErrHoldExpired`, requiring a
+recorded-payment review/refund path instead of a stock promise. The check uses
+the supplied trusted time, not an atomic database-time condition; an in-flight
+request can commit after the timestamp while the hold is still reserved.
+This helper neither records the payment nor sends refunds. The current cart
+can emit an order before converting holds, and warehouse may run before this
+batch: those flows, stable ownership evidence and crash recovery need an
+integrated design and end-to-end tests before any production activation.
