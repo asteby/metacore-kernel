@@ -2255,7 +2255,7 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 Before relying on `expect` or `operation_key`, call the existing `data_batch`
 import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
 The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
-"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true,"assert_row":true,"commerce_reservation_v1":true}}}` without opening a
+"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true,"assert_row":true,"commerce_reservation_v1":true,"commerce_reservations_v2":true}}}` without opening a
 transaction or executing mutations. `expect` covers both `data_mutate` and
 `data_batch`. A host predating the probe rejects the empty batch. A missing,
 malformed or unsuccessful response, missing marker, or absent/false required
@@ -2264,7 +2264,7 @@ implements this check; pass it the raw response and the capabilities required.
 Probe the host serving the invocation, not a different instance. This indicates
 implementation support, not configuration readiness: a keyed call still fails
 if its idempotency table is unavailable. Ordinary batches remain compatible.
-`require_future`, `require_expired`, `assert_row`, and `commerce_reservation_v1` are true only when the invocation uses PostgreSQL. The staged reservation contract and its current limitations are described in [commerce-reservation-integration.md](./commerce-reservation-integration.md).
+`require_future`, `require_expired`, `assert_row`, `commerce_reservation_v1`, and `commerce_reservations_v2` are true only when the invocation uses PostgreSQL. The staged reservation contracts and their current limitations are described in [commerce-reservation-integration.md](./commerce-reservation-integration.md).
 
 ```json
 {

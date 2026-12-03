@@ -298,8 +298,117 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	}
 	t.Run("physical checkout creation", func(t *testing.T) { testPhysicalCreationRealManifest(t, db, org) })
 	t.Run("common reservation race", func(t *testing.T) { testCommonReservationRealManifest(t, db) })
+	t.Run("multi reservation race", func(t *testing.T) { testMultiReservationRealManifest(t, db) })
 	t.Run("real checkout guest logical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, false) })
 	t.Run("real checkout guest physical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, true) })
+}
+
+func testMultiReservationRealManifest(t *testing.T, db *gorm.DB) {
+	org := uuid.New()
+	p1, p2, v1, v2, warehouse := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if err := db.Exec(`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'MULTIRACE','Race','stock')`, warehouse, org).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,1,0,0),(?,?,?,?,?,1,0,0)`, uuid.NewString(), org, p1, v1, warehouse, uuid.NewString(), org, p2, v2, warehouse).Error; err != nil {
+		t.Fatal(err)
+	}
+	store, err := idempotency.NewGormStore(db, idempotency.GormStoreOptions{CleanupInterval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	bus, _, _ := captureBus(t, "inventory.*")
+	caps := []manifest.Capability{{Kind: "db:read", Target: "stock"}, {Kind: "db:read", Target: "stock_holds"}, {Kind: "db:read", Target: "warehouses"}, {Kind: "db:write", Target: "stock_holds"}, {Kind: "db:write", Target: "checkout_sessions"}, {Kind: "db:write", Target: "carts"}}
+	inv := testInvocation(db, bus, org, enforcerWithCaps("inventory", caps), nil)
+	build := func(reverse bool) ([]byte, string) {
+		cart, session := uuid.NewString(), uuid.NewString()
+		if err := db.Exec(`INSERT INTO carts (id,organization_id,status,currency_code) VALUES (?,?,'active','MXN')`, cart, org).Error; err != nil {
+			t.Fatal(err)
+		}
+		pairs := [][2]string{{p1, v1}, {p2, v2}}
+		if reverse {
+			pairs[0], pairs[1] = pairs[1], pairs[0]
+		}
+		muts := []any{map[string]any{"op": "create", "table": "checkout_sessions", "model": "CheckoutSession", "id": session, "data": map[string]any{"cart_id": cart, "external_order_id": session, "sales_order_id": uuid.NewString(), "currency_code": "MXN", "order_payload": map[string]any{}, "payment_provider": "manual", "status": "pending", "total": 1}}}
+		var guards []any
+		for _, pair := range pairs {
+			id := uuid.NewString()
+			guards = append(guards, map[string]any{"product_id": pair[0], "variant_id": pair[1], "hold_id": id})
+			muts = append(muts, map[string]any{"op": "create", "table": "stock_holds", "model": "StockHold", "id": id, "require_future": "expires_at", "data": map[string]any{"cart_id": cart, "checkout_session_id": session, "product_id": pair[0], "variant_id": pair[1], "quantity": 1, "status": "active", "expires_at": "2099-01-01T00:00:00Z"}})
+		}
+		muts = append(muts, map[string]any{"op": "update", "table": "carts", "model": "Cart", "id": cart, "data": map[string]any{"status": "checked_out"}})
+		raw, _ := json.Marshal(map[string]any{"operation_key": "multi:" + session, "commerce_reservations_v2": guards, "mutations": muts})
+		return raw, cart
+	}
+	a, cartA := build(false)
+	b, cartB := build(true)
+	start := make(chan struct{})
+	done := make(chan []byte, 2)
+	for _, req := range [][]byte{a, b} {
+		req := req
+		go func() { <-start; done <- executeDataBatch(context.Background(), inv, req) }()
+	}
+	close(start)
+	winners := 0
+	var winner []byte
+	for i := 0; i < 2; i++ {
+		select {
+		case raw := <-done:
+			e := unmarshalBatch(t, raw)
+			if e.Success {
+				winners++
+				winner = raw
+			} else if e.Error.Code != "condition_failed" {
+				t.Fatalf("multi race: %s", raw)
+			}
+		case <-time.After(12 * time.Second):
+			t.Fatal("multi reservation race deadlocked")
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("multi winners=%d", winners)
+	}
+	var ca, cb int64
+	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active'`, org, cartA).Scan(&ca).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active'`, org, cartB).Scan(&cb).Error; err != nil {
+		t.Fatal(err)
+	}
+	var wonReq []byte
+	if ca == 2 && cb == 0 {
+		wonReq = a
+	} else if ca == 0 && cb == 2 {
+		wonReq = b
+	} else {
+		t.Fatalf("partial multi holds: %d %d", ca, cb)
+	}
+	if again := executeDataBatch(context.Background(), inv, wonReq); !bytes.Equal(winner, again) {
+		t.Fatalf("multi replay differs: %s", again)
+	}
+	// Two holds for the same variant must be summed before either is written.
+	p3, v3, c3, s3 := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if err := db.Exec(`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,1,0,0)`, uuid.NewString(), org, p3, v3, warehouse).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO carts (id,organization_id,status,currency_code) VALUES (?,?,'active','MXN')`, c3, org).Error; err != nil {
+		t.Fatal(err)
+	}
+	var guards []any
+	muts := []any{map[string]any{"op": "create", "table": "checkout_sessions", "model": "CheckoutSession", "id": s3, "data": map[string]any{"cart_id": c3, "external_order_id": s3, "sales_order_id": uuid.NewString(), "currency_code": "MXN", "order_payload": map[string]any{}, "payment_provider": "manual", "status": "pending", "total": 1}}}
+	for i := 0; i < 2; i++ {
+		h := uuid.NewString()
+		guards = append(guards, map[string]any{"product_id": p3, "variant_id": v3, "hold_id": h})
+		muts = append(muts, map[string]any{"op": "create", "table": "stock_holds", "model": "StockHold", "id": h, "require_future": "expires_at", "data": map[string]any{"cart_id": c3, "checkout_session_id": s3, "product_id": p3, "variant_id": v3, "quantity": 1, "status": "active", "expires_at": "2099-01-01T00:00:00Z"}})
+	}
+	request, _ := json.Marshal(map[string]any{"commerce_reservations_v2": guards, "mutations": muts})
+	if e := unmarshalBatch(t, executeDataBatch(context.Background(), inv, request)); e.Success || e.Error.Code != "condition_failed" {
+		t.Fatalf("same-variant capacity not aggregated: %+v", e)
+	}
+	var count int64
+	if err := db.Raw(`SELECT count(*) FROM checkout_sessions WHERE organization_id=? AND cart_id=?`, org, c3).Scan(&count).Error; err != nil || count != 0 {
+		t.Fatalf("partial summed checkout: %d %v", count, err)
+	}
 }
 
 // Compiles and invokes the actual guest route on tables installed from the
@@ -385,6 +494,105 @@ func testLogicalCheckoutGuest(t *testing.T, db *gorm.DB, root string, cartManife
 		}
 		if err != nil || json.Unmarshal(normalOut, &result) != nil || result.Status != 201 {
 			t.Fatalf("normal checkout changed: %s %v", normalOut, err)
+		}
+		// Execute the real multi-line checkout for two variants of the same
+		// product, first with capacity and then with a concurrent stock writer.
+		seedMulti := func() (string, string, string) {
+			p, a, b, sa, sb, c := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+			skuA, skuB := "A-"+a[:8], "B-"+b[:8]
+			for _, q := range []struct {
+				sql  string
+				args []any
+			}{
+				{`INSERT INTO products (id,organization_id,name,sku,unit_price,track_inventory,is_active,published) VALUES (?,?,'Multi',?,10,true,true,true)`, []any{p, org, "M-" + p[:8]}},
+				{`INSERT INTO product_variants (id,organization_id,product_id,name,sku,is_active) VALUES (?,?,?,'A',?,true),(?,?,?,'B',?,true)`, []any{a, org, p, skuA, b, org, p, skuB}},
+				{`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,1,0,0),(?,?,?,?,?,1,0,0)`, []any{sa, org, p, a, warehouse, sb, org, p, b, warehouse}},
+				{`INSERT INTO carts (id,organization_id,currency_code,status,buyer_email,delivery_method,delivery_branch_id) VALUES (?,?,'MXN','active','a@example.com','pickup',?)`, []any{c, org, pickup}},
+				{`INSERT INTO cart_lines (id,organization_id,cart_id,product_id,variant_id,quantity,sku,title) VALUES (?,?,?,?,?,1,?,'Multi'),(?,?,?,?,?,1,?,'Multi')`, []any{uuid.NewString(), org, c, p, a, skuA, uuid.NewString(), org, c, p, b, skuB}},
+			} {
+				if err := db.Exec(q.sql, q.args...).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			return p, sb, c
+		}
+		multiRequest := func(c string) []byte {
+			raw, _ := json.Marshal(map[string]any{"addon": "storefront_cart", "route": "cart_checkout", "method": "POST", "params": map[string]string{"id": c}, "body": map[string]any{"payment_method": "manual", "return_url": "https://tienda.mx/gracias"}, "org": org.String()})
+			return raw
+		}
+		_, _, multiCart := seedMulti()
+		multiOut, err := host.InvokeFor(ctx, org, uuid.New(), "storefront_cart", "cart_checkout", multiRequest(multiCart), map[string]string{"logical_reservation_barrier_v1": "true", "payment_methods": "manual"})
+		var multiResult struct {
+			Status int `json:"status"`
+		}
+		if err != nil || json.Unmarshal(multiOut, &multiResult) != nil || multiResult.Status != 201 {
+			t.Fatalf("multi-variant checkout: %s %v", multiOut, err)
+		}
+		var n int64
+		if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active'`, org, multiCart).Scan(&n).Error; err != nil || n != 2 {
+			t.Fatalf("multi-variant holds: %d %v", n, err)
+		}
+		p, stockB, loserCart := seedMulti()
+		blocker := db.Begin()
+		if err := blocker.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('commerce-reservation-v1:' || ?::text || ':' || ?::text,0))`, org, p).Error; err != nil {
+			blocker.Rollback()
+			t.Fatal(err)
+		}
+		var blockerPID int
+		if err := blocker.Raw(`SELECT pg_backend_pid()`).Scan(&blockerPID).Error; err != nil {
+			blocker.Rollback()
+			t.Fatal(err)
+		}
+		type multiInvokeResult struct {
+			out []byte
+			err error
+		}
+		done := make(chan multiInvokeResult, 1)
+		go func() {
+			out, e := host.InvokeFor(ctx, org, uuid.New(), "storefront_cart", "cart_checkout", multiRequest(loserCart), map[string]string{"logical_reservation_barrier_v1": "true", "payment_methods": "manual"})
+			done <- multiInvokeResult{out, e}
+		}()
+		blocked := false
+		for deadline := time.Now().Add(7 * time.Second); time.Now().Before(deadline); {
+			var waiting int64
+			if db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))`, blockerPID).Scan(&waiting).Error == nil && waiting > 0 {
+				blocked = true
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !blocked {
+			blocker.Rollback()
+			select {
+			case r := <-done:
+				t.Fatalf("multi checkout did not wait: %s %v", r.out, r.err)
+			default:
+				t.Fatal("multi checkout never reached lock")
+			}
+		}
+		if err := blocker.Exec(`UPDATE stock SET reserved=1 WHERE id=?`, stockB).Error; err != nil {
+			blocker.Rollback()
+			t.Fatal(err)
+		}
+		if err := blocker.Commit().Error; err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case r := <-done:
+			var e struct {
+				Status int `json:"status"`
+			}
+			if r.err != nil || json.Unmarshal(r.out, &e) != nil || e.Status != 503 {
+				t.Fatalf("multi checkout accepted stale capacity: %s %v", r.out, r.err)
+			}
+		case <-time.After(12 * time.Second):
+			t.Fatal("multi checkout timed out")
+		}
+		if err := db.Raw(`SELECT count(*) FROM checkout_sessions WHERE organization_id=? AND cart_id=?`, org, loserCart).Scan(&n).Error; err != nil || n != 0 {
+			t.Fatalf("partial multi checkout session: %d %v", n, err)
+		}
+		if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=?`, org, loserCart).Scan(&n).Error; err != nil || n != 0 {
+			t.Fatalf("partial multi checkout holds: %d %v", n, err)
 		}
 	}
 	req, _ := json.Marshal(map[string]any{"addon": "storefront_cart", "route": "cart_checkout", "method": "POST", "params": map[string]string{"id": cart}, "headers": map[string]string{"idempotency-key": "e2e-logical"}, "body": map[string]any{"payment_method": "manual", "return_url": "https://tienda.mx/gracias"}, "org": org.String()})

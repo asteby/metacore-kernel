@@ -49,9 +49,20 @@ this contract. In particular the current cart manifest does not grant stock
 write access. The private cart physical-creation adapter negotiates the barrier,
 but no production checkout calls it.
 
+`commerce_reservations_v2` is a separately negotiated batch field for up to
+50 logical holds. Each entry supplies `product_id`, `variant_id` and `hold_id`;
+the host verifies a one-to-one match with the actual hold creates, aggregates
+quantities for identical variants, and takes product locks in UUID order before
+checking any capacity. All checks and writes share one transaction. Each
+variant must have its own stock cells; existing holds are counted conservatively
+across the whole product. Physical mutations, quota holds, pooled variants and
+unknown host versions fail closed. The protected mode is off by default and
+the physical route remains disabled. This contract alone cannot enforce
+participation by other writers.
+
 The existing logical checkout has an internal, off-by-default invocation gate
 `logical_reservation_barrier_v1`. When explicitly supplied it submits a single
-variant hold through this barrier and rejects unsupported tracked carts without
+variant hold through v1 or multiple holds through v2, and rejects unsupported tracked carts without
 creating a checkout. Untracked-only carts and the default mode keep their
 existing path. This gate is not declared as an operator setting and is not a
 production activation mechanism: an omitted setting selects the legacy path,
@@ -70,7 +81,7 @@ All remain outside this opt-in contract unless explicitly noted.
 
 | Writer | Relevant paths | Integration work |
 | --- | --- | --- |
-| Cart checkout | `storefront_cart/backend/wasm/cartsvc/checkout.go`, `logical_reservation.go`, `stockhold.go` | The protected single-variant path is integrated behind an internal off-by-default gate; support multi-line, pooled and preorder policies, plus durable enforcement, before migration. |
+| Cart checkout | `storefront_cart/backend/wasm/cartsvc/checkout.go`, `logical_reservation.go`, `stockhold.go` | Single and multi-variant paths are integrated behind an internal off-by-default gate; support pooled and preorder policies, plus durable enforcement, before migration. |
 | Late payment/refund | `cartsvc/refund.go`, `pay.go`, `physical_payment_review.go` | Late holds and payment review need lifecycle-safe decisions and explicit reconciliation; never recreate an unprotected hold. |
 | Cart release/conversion | `cartsvc/admin.go`, `stockhold.go`, `quota.go`, `cancel.go` | Existing logical and physical lifecycle guards need the same lock ordering and atomic handoff; preserve idempotence and expiry rules. |
 | Warehouse allocation and reassignment | `warehouse/backend/wasm/allocate.go`, `stock_cells.go`, `reservation_policy.go`, `warehouse_plan.go` | `bumpReserved` uses an unbounded standalone increment and can create a cell; other reservation/reassignment batches also modify `reserved`. Scope, permissions, backorder and whole-order atomicity must be resolved. |
@@ -83,3 +94,16 @@ Before enabling physical checkout, enforce one compatible locking protocol
 across every writer that changes live claims or sellable stock, implement
 warehouse/order adoption, cancellation, expiry and paid-after-expiry handling,
 then run concurrent end-to-end tests on the deployed schema and permissions.
+
+## Durable policy still required
+
+No durable activation policy is implemented by these batches. A future policy
+must bind an organization and product/variant to an authoritative database
+record, serialize transitions with the same product lock, and remain effective
+across process restarts, old hosts and failed settings resolution. Before an
+activation can succeed, the database must reject writes that do not participate
+in the protocol, including dynamic CRUD, `db_exec`, migrations and external
+SQL. A caller-controlled transaction setting or capability probe alone cannot
+enforce that boundary. Role separation or an equivalently enforced database
+interface, an audited migration of existing claims, and atomic order/payment
+handoff must be designed and verified before any policy can be activated.
