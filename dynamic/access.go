@@ -92,6 +92,11 @@ func (s *Service) checkAccess(ctx context.Context, user modelbase.AuthUser, mode
 // authorize is the single gate of every dynamic operation: the model's
 // AccessPolicy (which can only narrow) AND the capability check.
 func (s *Service) authorize(ctx context.Context, user modelbase.AuthUser, model string, instance any, action modelbase.AccessAction) error {
+	if scope := inlineScope(ctx); scope != nil && scope.authorize != nil {
+		if err := scope.authorize(ctx, user, model, action); err != nil {
+			return err
+		}
+	}
 	if err := s.checkAccess(ctx, user, model, instance, action); err != nil {
 		return err
 	}

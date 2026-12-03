@@ -1767,6 +1767,9 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	var effects *inlineTxScope
 	if atomicInline {
 		effects = &inlineTxScope{postCtx: ctx}
+		if o != nil {
+			effects.authorize = o.inlineAuthorize
+		}
 	}
 	if inlineScope(ctx) != nil {
 		coreErr = core(s.queryDB(ctx), true)

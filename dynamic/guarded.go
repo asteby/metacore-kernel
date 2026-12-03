@@ -57,6 +57,16 @@ var ErrStaleWrite = errors.New("dynamic: guarded write is stale")
 // that does not yet participate in its transaction.
 var ErrAtomicRelatedWritesUnsupported = errors.New("dynamic: atomic companion write does not support related rows")
 
+// SupportsAtomicInlineChildren identifies kernels whose guarded updates include
+// supported flat inline children in the parent transaction.
+func (s *Service) SupportsAtomicInlineChildren() bool { return true }
+
+// IsAtomicInlineUnsupported allows hosts compiled against older kernel
+// versions to identify unsupported atomic writes without string matching.
+func (s *Service) IsAtomicInlineUnsupported(err error) bool {
+	return errors.Is(err, ErrAtomicRelatedWritesUnsupported)
+}
+
 // WriteGuard decides whether a guarded write must be skipped.
 type WriteGuard struct {
 	// Field is the guarded column (its json/column name). It must be a column
@@ -78,7 +88,8 @@ func (g *WriteGuard) check() error {
 
 // updateOpts tunes update() (service.go). A nil *updateOpts is a plain Update.
 type updateOpts struct {
-	guard *WriteGuard
+	guard           *WriteGuard
+	inlineAuthorize func(context.Context, modelbase.AuthUser, string, modelbase.AccessAction) error
 	// companion is a host-owned database write that joins the guarded update.
 	companion func(context.Context, *gorm.DB) error
 	// then runs on the same transaction right after the save (DeleteSealed's
@@ -112,8 +123,9 @@ type txCtxKey struct{}
 // inlineTxScope belongs to the outermost inline update. Its callbacks are
 // discarded on rollback and run, in order, only after the transaction commits.
 type inlineTxScope struct {
-	postCtx context.Context
-	after   []func(context.Context)
+	postCtx   context.Context
+	after     []func(context.Context)
+	authorize func(context.Context, modelbase.AuthUser, string, modelbase.AccessAction) error
 }
 type inlineTxScopeKey struct{}
 
@@ -302,6 +314,19 @@ func (s *Service) UpdateGuardedWithTx(ctx context.Context, model string, user mo
 		return nil, fmt.Errorf("%w: companion callback is required", ErrInvalidInput)
 	}
 	return s.update(ctx, model, user, id, input, &updateOpts{guard: g, companion: companion})
+}
+
+// UpdateGuardedWithTxAndInlineAuth adds host authorization of each actual
+// inline child operation. The callback must not use the standalone pool while
+// the transaction is open; hosts can precompute the permission decisions.
+func (s *Service) UpdateGuardedWithTxAndInlineAuth(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID, input map[string]any, g *WriteGuard, companion func(context.Context, *gorm.DB) error, authorize func(context.Context, modelbase.AuthUser, string, modelbase.AccessAction) error) (map[string]any, error) {
+	if err := g.check(); err != nil {
+		return nil, err
+	}
+	if companion == nil || authorize == nil {
+		return nil, fmt.Errorf("%w: companion and inline authorization are required", ErrInvalidInput)
+	}
+	return s.update(ctx, model, user, id, input, &updateOpts{guard: g, companion: companion, inlineAuthorize: authorize})
 }
 
 // DeleteSealed soft-deletes a row after stamping it with seal (typically the

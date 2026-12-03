@@ -116,6 +116,17 @@ func TestInlineAtomicCRUDAndCompanion(t *testing.T) {
 		}
 		check(false)
 		fx.svc.accessPolicies = nil
+		hostDenied := errors.New("host child update denied")
+		_, err := fx.svc.UpdateGuardedWithTxAndInlineAuth(ctx, "gw_cats", fx.user, parent, input(), guard, write(false), func(_ context.Context, _ modelbase.AuthUser, model string, action modelbase.AccessAction) error {
+			if model == "gw_items" && action == modelbase.AccessUpdate {
+				return hostDenied
+			}
+			return nil
+		})
+		if !errors.Is(err, hostDenied) {
+			t.Fatalf("host permission: %v", err)
+		}
+		check(false)
 		invalid := input()
 		invalid["_children"].(map[string]any)["items"].([]any)[1].(map[string]any)["sku"] = "kept"
 		var validation *ValidationError
