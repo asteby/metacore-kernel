@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -273,6 +274,36 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 6, 5, 0)`, torn.ID, org, torn.ProductID, torn.VariantID, torn.WarehouseID).Error; err != nil {
 		t.Fatal(err)
 	}
+	// data_query is the actual org-scoped host import used by cart. Unknown
+	// fields are ignored by old hosts, so a guessed include must never be taken
+	// as evidence of a related-table snapshot.
+	queryReq, err := json.Marshal(map[string]any{"table": "stock", "where": map[string]any{"id": torn.ID}, "include": map[string]any{"stock_holds": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stockOut := executeDataQueryRecords(context.Background(), inv, queryReq)
+	stockEnv := unmarshalDataQuery(t, stockOut)
+	if !stockEnv.Success || stockEnv.Data == nil || len(stockEnv.Data.Rows) != 1 {
+		t.Fatalf("stock data_query: %s", stockOut)
+	}
+	if fmt.Sprint(stockEnv.Data.Rows[0]["reserved"]) != "5" {
+		t.Fatalf("expected old reserved counter: %s", stockOut)
+	}
+	if _, exists := stockEnv.Data.Rows[0]["stock_holds"]; exists {
+		t.Fatalf("unexpected related projection: %s", stockOut)
+	}
+	if _, exists := stockEnv.Meta["snapshot_contract"]; exists {
+		t.Fatalf("legacy host unexpectedly claims snapshot support: %s", stockOut)
+	}
+	proposedReq, err := json.Marshal(map[string]any{"snapshot_query": "commerce_stock_holds_v1", "product_ids": []string{torn.ProductID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldHostOut := executeDataQueryRecords(context.Background(), inv, proposedReq)
+	oldHost := unmarshalDataQuery(t, oldHostOut)
+	if oldHost.Success || oldHost.Error == nil || oldHost.Error.Code != "invalid_request" {
+		t.Fatalf("old host must reject the proposed snapshot request: %s", oldHostOut)
+	}
 	var oldReserved int64
 	if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, torn.ID).Scan(&oldReserved).Error; err != nil {
 		t.Fatal(err)
@@ -291,6 +322,33 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	}
 	if err := db.Table("stock_holds").Where("id = ? AND physical_stock_cell_id = ? AND status = ?", tornHold.ID, torn.ID, "active").Count(&visibleHolds).Error; err != nil {
 		t.Fatal(err)
+	}
+	foreignHold := uuid.NewString()
+	if err := db.Exec(`INSERT INTO stock_holds (id, organization_id, cart_id, checkout_session_id, product_id, variant_id, physical_stock_cell_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'active', ?)`, foreignHold, uuid.New(), uuid.NewString(), uuid.NewString(), torn.ProductID, torn.VariantID, torn.ID, now.Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	holdReq, err := json.Marshal(map[string]any{"table": "stock_holds", "where": map[string]any{"product_id": torn.ProductID, "variant_id": torn.VariantID, "status": "active"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdOut := executeDataQueryRecords(context.Background(), inv, holdReq)
+	holdEnv := unmarshalDataQuery(t, holdOut)
+	if !holdEnv.Success || holdEnv.Data == nil || len(holdEnv.Data.Rows) != 1 || holdEnv.Data.Rows[0]["id"] != tornHold.ID {
+		t.Fatalf("org-scoped holds data_query: %s", holdOut)
+	}
+	deniedInv := testInvocation(db, nil, org, stockReadEnforcer(), nil)
+	stockOnlyOut := executeDataQueryRecords(context.Background(), deniedInv, queryReq)
+	stockOnly := unmarshalDataQuery(t, stockOnlyOut)
+	if !stockOnly.Success || stockOnly.Data == nil || len(stockOnly.Data.Rows) != 1 {
+		t.Fatalf("stock-only query: %s", stockOnlyOut)
+	}
+	if _, exists := stockOnly.Data.Rows[0]["stock_holds"]; exists {
+		t.Fatalf("include bypassed hold authorization: %s", stockOnlyOut)
+	}
+	denied := executeDataQueryRecords(context.Background(), deniedInv, holdReq)
+	deniedEnv := unmarshalDataQuery(t, denied)
+	if deniedEnv.Success || deniedEnv.Error == nil || deniedEnv.Error.Code != "forbidden" {
+		t.Fatalf("hold permission: %s", denied)
 	}
 	if oldReserved != 5 || newReserved != 6 || visibleHolds != 1 {
 		t.Fatalf("torn view: old=%d new=%d holds=%d", oldReserved, newReserved, visibleHolds)
