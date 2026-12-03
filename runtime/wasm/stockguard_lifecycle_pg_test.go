@@ -265,4 +265,34 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	if wins != 1 || losses != 1 || lastReserved != "1.000" || lastHolds != 1 {
 		t.Fatalf("last unit wins=%d losses=%d reserved=%s holds=%d", wins, losses, lastReserved, lastHolds)
 	}
+
+	// Storefront reads stock and holds in different queries. Force a reservation
+	// to commit between those reads: the old counter can appear to cover the
+	// newly visible hold even though the counter did not include that hold.
+	torn := stockguard.Snapshot{ID: uuid.NewString(), ProductID: s.ProductID, VariantID: uuid.NewString(), WarehouseID: s.WarehouseID, OnHandMilli: 6000, ReservedMilli: 5000}
+	if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 6, 5, 0)`, torn.ID, org, torn.ProductID, torn.VariantID, torn.WarehouseID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var oldReserved int64
+	if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, torn.ID).Scan(&oldReserved).Error; err != nil {
+		t.Fatal(err)
+	}
+	tornHold := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: torn.ProductID, VariantID: torn.VariantID, StockCellID: torn.ID, QuantityMilli: 1000, Status: "active", ExpiresAt: now.Add(time.Hour)}
+	tornCreate, err := stockguard.CreateHold(torn, tornHold, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := executeDataBatch(context.Background(), inv, request("torn:"+tornHold.ID, tornCreate)); !unmarshalBatch(t, out).Success {
+		t.Fatalf("torn fixture: %s", out)
+	}
+	var newReserved, visibleHolds int64
+	if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, torn.ID).Scan(&newReserved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("stock_holds").Where("id = ? AND physical_stock_cell_id = ? AND status = ?", tornHold.ID, torn.ID, "active").Count(&visibleHolds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if oldReserved != 5 || newReserved != 6 || visibleHolds != 1 {
+		t.Fatalf("torn view: old=%d new=%d holds=%d", oldReserved, newReserved, visibleHolds)
+	}
 }
