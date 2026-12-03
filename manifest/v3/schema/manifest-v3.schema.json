@@ -117,6 +117,13 @@
         "$ref": "#/$defs/Schedule"
       }
     },
+    "feeds": {
+      "type": "array",
+      "description": "Recurring or on-demand declarative data feeds (Captor + Profile + Sink + Guards + Schedule).",
+      "items": {
+        "$ref": "#/$defs/FeedSpec"
+      }
+    },
     "webhooks": {
       "type": "array",
       "description": "Inbound webhook routes the host mounts and the kernel webhookin receiver routes after verifying the signature against the secret resolved from secret_ref.",
@@ -8042,6 +8049,184 @@
               "date",
               "datetime",
               "relative_date"
+            ]
+          }
+        }
+      },
+      "FeedSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "captor",
+          "profile",
+          "sink"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "captor": {
+            "$ref": "#/$defs/FeedCaptor"
+          },
+          "profile": {
+            "$ref": "#/$defs/FeedProfile"
+          },
+          "sink": {
+            "$ref": "#/$defs/FeedSink"
+          },
+          "guards": {
+            "$ref": "#/$defs/FeedGuards"
+          },
+          "schedule": {
+            "$ref": "#/$defs/FeedSchedule"
+          }
+        }
+      },
+      "FeedCaptor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "email_inbox",
+              "http_pull",
+              "sftp_pull",
+              "drive_pull"
+            ]
+          },
+          "match": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "csv",
+              "xlsx",
+              "numbers"
+            ]
+          },
+          "connector_ref": {
+            "type": "string"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "FeedProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "overrides": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "FeedSink": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "type": "string"
+          },
+          "missing_sku": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "zero"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "warehouses": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "FeedGuards": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_changed_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_unknown_sku_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_error_cell_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "on_breach": {
+            "type": "string",
+            "enum": [
+              "review",
+              "stop",
+              "apply"
+            ]
+          }
+        }
+      },
+      "FeedSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cron"
+        ],
+        "properties": {
+          "cron": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tz": {
+            "type": "string"
+          },
+          "on_missing": {
+            "type": "string",
+            "enum": [
+              "notify",
+              "ignore",
+              "fail"
             ]
           }
         }

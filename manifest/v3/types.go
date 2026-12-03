@@ -69,6 +69,10 @@ type Manifest struct {
 	// as the backstop that reconciles what an inbound webhook missed. Empty = none.
 	Schedules []Schedule `json:"schedules,omitempty"`
 
+	// Feeds declares recurring or on-demand declarative data feeds (Captor +
+	// Profile + Sink + Guards + Schedule). Empty = no feeds.
+	Feeds []FeedSpec `json:"feeds,omitempty"`
+
 	// Webhooks declares inbound webhook routes the host mounts and the kernel
 	// webhookin receiver routes: a verified request to InboundWebhook.Path
 	// dispatches InboundWebhook.Do. Signature is checked per Verify, the secret
