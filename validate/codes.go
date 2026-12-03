@@ -21,6 +21,9 @@ const (
 	CodeURL               = "url"
 	CodeNumeric           = "numeric"
 	CodeInteger           = "integer"
+	CodeDate              = "date"
+	CodeDateFuture        = "date_future"
+	CodeDateNotPast       = "date_not_past"
 	CodeCustom            = "custom"
 	CodeLineItemsRequired = "line_items_required"
 )

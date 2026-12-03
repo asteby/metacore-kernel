@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hubPrimitivesJSON is a fully valid manifest that exercises every field added
@@ -340,6 +341,12 @@ func TestHubPrimitives_Rejections(t *testing.T) {
 		{"now too far", func(m map[string]any) {
 			widget(m, 0)["query"].(map[string]any)["where"] = map[string]any{"last_seen_at": map[string]any{"gte": "$now-401d"}}
 		}, "400d"},
+		{"now future too far", func(m map[string]any) {
+			widget(m, 0)["query"].(map[string]any)["where"] = map[string]any{"last_seen_at": map[string]any{"lte": "$now+401d"}}
+		}, "400d"},
+		{"now future bad unit", func(m map[string]any) {
+			widget(m, 0)["query"].(map[string]any)["where"] = map[string]any{"last_seen_at": map[string]any{"lte": "$now+2w"}}
+		}, "$now or $now-<n>"},
 		{"bad range", func(m map[string]any) { widget(m, 1)["query"].(map[string]any)["range"] = "last_5_minutes" }, "range"},
 		{"link to foreign model", func(m map[string]any) { widget(m, 0)["link"] = map[string]any{"model": "Other"} }, "not a model of this addon"},
 		{"link filter unknown column", func(m map[string]any) {
@@ -389,16 +396,49 @@ func TestHubPrimitives_ParseSetValue(t *testing.T) {
 }
 
 func TestHubPrimitives_NowTokenOffset(t *testing.T) {
-	for in, want := range map[string]int{"$now": 0, "$now-15m": 15, "$now-2h": 120, "$now-1d": 1440, "$now-400d": 400 * 1440} {
+	for in, want := range map[string]int{
+		"$now":      0,
+		"$now-15m":  15,
+		"$now-2h":   120,
+		"$now-1d":   1440,
+		"$now-400d": 400 * 1440,
+		"$now+5m":   -5,
+		"$now+2h":   -120,
+		"$now+7d":   -7 * 1440,
+		"$now+400d": -400 * 1440,
+	} {
 		got, ok := NowTokenOffset(in)
 		if !ok || got != want {
-			t.Errorf("%s = %d,%v want %d", in, got, ok, want)
+			t.Errorf("NowTokenOffset(%s) = %d,%v want %d", in, got, ok, want)
+		}
+		dur, ok := NowTokenDuration(in)
+		wantDur := -time.Duration(want) * time.Minute
+		if !ok || dur != wantDur {
+			t.Errorf("NowTokenDuration(%s) = %v,%v want %v", in, dur, ok, wantDur)
 		}
 	}
-	for _, bad := range []string{"$now-", "$now-0m", "$now-1w", "$now+5m", "$now-401d", "now-5m", "$now-9999999999999999999m"} {
+	for _, bad := range []string{
+		"$now-", "$now+", "$now-0m", "$now+0m", "$now+0d",
+		"$now-1w", "$now+1w", "$now-401d", "$now+401d",
+		"now-5m", "$now-9999999999999999999m", "$now+9999999999999999999m",
+	} {
 		if _, ok := NowTokenOffset(bad); ok {
-			t.Errorf("%q should be rejected", bad)
+			t.Errorf("NowTokenOffset(%q) should be rejected", bad)
 		}
+		if _, ok := NowTokenDuration(bad); ok {
+			t.Errorf("NowTokenDuration(%q) should be rejected", bad)
+		}
+	}
+}
+
+func TestHubPrimitives_DashboardFutureWindowWhereValidates(t *testing.T) {
+	raw := hubMutate(t, func(m map[string]any) {
+		widget(m, 0)["query"].(map[string]any)["where"] = map[string]any{
+			"last_seen_at": map[string]any{"gte": "$now", "lte": "$now+7d"},
+		}
+	})
+	if err := Validate(raw); err != nil {
+		t.Fatalf("future relative window where should validate: %v", err)
 	}
 }
 

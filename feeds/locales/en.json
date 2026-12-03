@@ -1,0 +1,23 @@
+{
+  "feeds.request.incomplete": "Incomplete feed request: missing organization, key, or store",
+  "feeds.spec.invalid": "Feed specification '{key}' is invalid",
+  "feeds.captor.not_found": "No captor registered for kind '{kind}'",
+  "feeds.sink.not_found": "No sink registered for kind '{kind}'",
+  "feeds.profile.not_found": "Profile '{ref}' was not found",
+  "feeds.overrides.invalid": "Profile overrides are invalid",
+  "feeds.captor.fetch_failed": "Failed to fetch artifact using captor '{kind}'",
+  "feeds.artifact.empty": "Artifact '{name}' has no content or opener",
+  "feeds.artifact.stale": "Artifact '{name}' ({received_at}) is older than the last applied artifact ({latest_at})",
+  "feeds.decode.failed": "Failed to decode file '{name}'",
+  "feeds.decode.numbers_unsupported": "Apple Numbers (.numbers) files are not decoded natively; export to CSV or XLSX first",
+  "feeds.plan.failed": "Failed to build dataload plan for '{name}'",
+  "feeds.sink.plan_failed": "Failed to build sink plan for '{kind}'",
+  "feeds.sink.apply_failed": "Failed to apply sink '{kind}'",
+  "feeds.run.not_found": "Feed run '{id}' was not found",
+  "feeds.run.not_in_review": "Feed run '{id}' is not in review (current state: {state})",
+  "feeds.schedule.missing": "Feed '{key}' has no schedule configured",
+  "feeds.schedule.invalid": "Feed '{key}' schedule is invalid",
+  "feeds.guard.max_changed_pct": "Changed rows ({actual}%) exceed the configured limit ({limit}%)",
+  "feeds.guard.max_unknown_sku_pct": "Unknown SKUs ({actual}%) exceed the configured limit ({limit}%)",
+  "feeds.guard.max_error_cell_pct": "Error cells ({actual}%) exceed the configured limit ({limit}%)"
+}

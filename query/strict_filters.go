@@ -99,12 +99,27 @@ func filterValueProblem(f Filter) string {
 		}
 		return ""
 	}
+	comparable := func() string {
+		switch v := f.Value.(type) {
+		case float64, string:
+			return ""
+		case time.Time:
+			if v.IsZero() {
+				return fmt.Sprintf("operator %q needs a non-zero time value", f.Op)
+			}
+			return ""
+		default:
+			return fmt.Sprintf("operator %q needs a numeric, date, or string value", f.Op)
+		}
+	}
 	switch f.Op {
-	case OpEq, OpNeq, OpIlike, OpGte, OpLte, OpLike, OpUnaccentIlike:
+	case OpEq, OpNeq, OpIlike, OpLike, OpUnaccentIlike:
 		return str()
 	case OpIn, OpNotIn:
 		return list()
-	case OpGt, OpLt, OpNumGte, OpNumLte:
+	case OpGt, OpLt, OpGte, OpLte:
+		return comparable()
+	case OpNumGte, OpNumLte:
 		return num()
 	case OpRange:
 		if _, ok := f.Value.([2]string); !ok {

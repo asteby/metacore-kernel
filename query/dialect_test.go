@@ -1,12 +1,15 @@
 package query
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/asteby/metacore-kernel/modelbase"
 )
 
 // --- ParseOpsFilterValue: per-operator decoding -------------------------
@@ -255,5 +258,124 @@ func TestApplyOneFilter_NoopOpDropsClause(t *testing.T) {
 	after := renderSQL(t, db)
 	if before != after {
 		t.Errorf("noop op should not change SQL: before=%q after=%q", before, after)
+	}
+}
+
+func TestParseOpsFilterValue_DateAndRelativeNowComparisons(t *testing.T) {
+	fixedNow := time.Date(2026, 12, 2, 14, 30, 0, 0, time.UTC)
+	prevClock := dialectNow
+	dialectNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() { dialectNow = prevClock })
+
+	rfcZ := time.Date(2026, 12, 2, 18, 45, 0, 0, time.UTC)
+	rfcOff := time.Date(2026, 12, 2, 18, 45, 0, 0, time.UTC)
+
+	cases := []struct {
+		name string
+		raw  string
+		want Filter
+	}{
+		{"iso date lt", "lt:2026-12-02", Filter{Op: OpLt, Value: "2026-12-02"}},
+		{"iso date gt", "GT:2026-12-02", Filter{Op: OpGt, Value: "2026-12-02"}},
+		{"iso date gte", "gte:2026-12-02", Filter{Op: OpGte, Value: "2026-12-02"}},
+		{"iso date lte", "LTE:2026-12-09", Filter{Op: OpLte, Value: "2026-12-09"}},
+		{"rfc3339 Z lt", "lt:2026-12-02T18:45:00Z", Filter{Op: OpLt, Value: rfcZ}},
+		{"rfc3339 offset gte", "gte:2026-12-02T14:45:00-04:00", Filter{Op: OpGte, Value: rfcOff}},
+		{"$now lt", "lt:$now", Filter{Op: OpLt, Value: fixedNow}},
+		{"$now-15m gte", "gte:$now-15m", Filter{Op: OpGte, Value: fixedNow.Add(-15 * time.Minute)}},
+		{"$now-2h gt", "GT:$now-2h", Filter{Op: OpGt, Value: fixedNow.Add(-2 * time.Hour)}},
+		{"$now-7d gte", "gte:$now-7d", Filter{Op: OpGte, Value: fixedNow.Add(-7 * 24 * time.Hour)}},
+		{"$now+7d lte", "lte:$now+7d", Filter{Op: OpLte, Value: fixedNow.Add(7 * 24 * time.Hour)}},
+		{"$now+400d lte", "lte:$now+400d", Filter{Op: OpLte, Value: fixedNow.Add(400 * 24 * time.Hour)}},
+		{"$now-400d gte", "gte:$now-400d", Filter{Op: OpGte, Value: fixedNow.Add(-400 * 24 * time.Hour)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseOpsFilterValue(tc.raw)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseOpsFilterValue(%q) = %#v, want %#v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseOpsFilterValue_InvalidDatesAndNowTokensAreNoop(t *testing.T) {
+	invalid := []string{
+		"lt:2026-13-01",
+		"lt:2026-02-30",
+		"gte:02/12/2026",
+		"lt:$now-",
+		"lt:$now+",
+		"lt:$now-0m",
+		"lte:$now+0d",
+		"lte:$now+401d",
+		"gte:$now-401d",
+		"lte:$now+1w",
+		"gt:$now-9999999999999999999m",
+		"gt:not-a-date",
+	}
+	for _, raw := range invalid {
+		got := ParseOpsFilterValue(raw)
+		if got.Op != FilterOp("noop") {
+			t.Errorf("ParseOpsFilterValue(%q) = %+v, want noop", raw, got)
+		}
+	}
+}
+
+func TestApplyOneFilter_DateAndNowComparisons_SQLAndStrictFilters(t *testing.T) {
+	fixedNow := time.Date(2026, 12, 2, 14, 30, 0, 0, time.UTC)
+	prevClock := dialectNow
+	dialectNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() { dialectNow = prevClock })
+
+	meta := &modelbase.TableMetadata{
+		Columns: []modelbase.ColumnDef{
+			{Key: "preorder_release_at", Type: "date"},
+			{Key: "expected_at", Type: "timestamptz"},
+			{Key: "scheduled_at", Type: "timestamp"},
+			{Key: "amount", Type: "numeric"},
+		},
+	}
+	b := New(meta, WithOpsDialect())
+
+	cases := []struct {
+		name        string
+		col         string
+		raw         string
+		wantSQLPart string
+	}{
+		{"date lt iso", "preorder_release_at", "lt:2026-12-02", `preorder_release_at < "2026-12-02"`},
+		{"date gte iso", "preorder_release_at", "gte:2026-12-02", `preorder_release_at >= "2026-12-02"`},
+		{"date lte $now+7d", "preorder_release_at", "lte:$now+7d", `preorder_release_at <= "2026-12-09 14:30:00"`},
+		{"timestamptz lt $now", "expected_at", "lt:$now", `expected_at < "2026-12-02 14:30:00"`},
+		{"timestamp gt rfc3339", "scheduled_at", "gt:2026-12-02T10:00:00Z", `scheduled_at > "2026-12-02 10:00:00"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			params, err := b.ParseValues(map[string][]string{"f_" + tc.col: {tc.raw}})
+			if err != nil {
+				t.Fatalf("ParseValues: %v", err)
+			}
+			if err := b.CheckFilters(params); err != nil {
+				t.Fatalf("CheckFilters(%q): unexpected error: %v", tc.raw, err)
+			}
+			sql := renderSQL(t, b.Apply(openDryDB(t), params))
+			if !strings.Contains(sql, tc.wantSQLPart) {
+				t.Fatalf("SQL %q does not contain %q", sql, tc.wantSQLPart)
+			}
+		})
+	}
+
+	// Zero time.Time or wrong value type must still fail CheckFilters.
+	for name, f := range map[string]Filter{
+		"zero time lt":   {Op: OpLt, Value: time.Time{}},
+		"slice on gte":   {Op: OpGte, Value: []string{"2026-12-02"}},
+		"noop from bad":  ParseOpsFilterValue("lt:$now+401d"),
+		"string num_gte": {Op: OpNumGte, Value: "10"},
+	} {
+		err := b.CheckFilters(Params{Filters: map[string]Filter{"preorder_release_at": f}})
+		if !errors.Is(err, ErrUnknownFilter) {
+			t.Errorf("%s: want ErrUnknownFilter, got %v", name, err)
+		}
 	}
 }

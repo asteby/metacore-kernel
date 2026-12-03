@@ -1,0 +1,23 @@
+{
+  "feeds.request.incomplete": "Solicitud de feed incompleta: falta organización, clave o store",
+  "feeds.spec.invalid": "La definición del feed '{key}' no es válida",
+  "feeds.captor.not_found": "No existe un captor registrado para el tipo '{kind}'",
+  "feeds.sink.not_found": "No existe un sink registrado para el tipo '{kind}'",
+  "feeds.profile.not_found": "No se encontró el perfil '{ref}'",
+  "feeds.overrides.invalid": "Los overrides del perfil no son válidos",
+  "feeds.captor.fetch_failed": "No se pudo obtener el archivo con el captor '{kind}'",
+  "feeds.artifact.empty": "El artefacto '{name}' no tiene contenido o lector",
+  "feeds.artifact.stale": "El artefacto '{name}' ({received_at}) es más antiguo que el último aplicado ({latest_at})",
+  "feeds.decode.failed": "No se pudo leer el archivo '{name}'",
+  "feeds.decode.numbers_unsupported": "Los archivos Apple Numbers (.numbers) no se decodifican de forma nativa; exporta a CSV o XLSX primero",
+  "feeds.plan.failed": "Error al construir el plan de carga para '{name}'",
+  "feeds.sink.plan_failed": "Error al planificar el sink '{kind}'",
+  "feeds.sink.apply_failed": "Error al aplicar el sink '{kind}'",
+  "feeds.run.not_found": "No se encontró la corrida '{id}'",
+  "feeds.run.not_in_review": "La corrida '{id}' no está en revisión (estado actual: {state})",
+  "feeds.schedule.missing": "El feed '{key}' no tiene horario configurado",
+  "feeds.schedule.invalid": "El horario del feed '{key}' no es válido",
+  "feeds.guard.max_changed_pct": "Cambios ({actual}%) superan el límite configurado ({limit}%)",
+  "feeds.guard.max_unknown_sku_pct": "SKUs desconocidos ({actual}%) superan el límite configurado ({limit}%)",
+  "feeds.guard.max_error_cell_pct": "Celdas con error ({actual}%) superan el límite configurado ({limit}%)"
+}

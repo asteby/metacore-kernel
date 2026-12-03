@@ -2,12 +2,14 @@ package wasm
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/asteby/metacore-kernel/dynamic"
+	"github.com/asteby/metacore-kernel/idempotency"
 	"github.com/google/uuid"
 )
 
@@ -30,7 +32,8 @@ const (
 // deliberately absent everywhere — tenant scope ALWAYS comes from the
 // invocation context, never from the guest (same rule as data_mutate).
 type dataBatchRequest struct {
-	Mutations []dataMutateRequest `json:"mutations"`
+	Mutations    []dataMutateRequest `json:"mutations"`
+	OperationKey string              `json:"operation_key,omitempty"`
 }
 
 // dataBatchRow is one committed result in the response `results` array, in the
@@ -89,6 +92,17 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			fmt.Sprintf("request exceeds %d byte cap", dataBatchMaxReqBytes))
 	}
 
+	// Older hosts reject an empty batch, so this probe cannot execute writes.
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(reqJSON, &probe) == nil && len(probe) == 2 {
+		var name string
+		var mutations []json.RawMessage
+		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
+			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
+			return []byte(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true}}}`)
+		}
+	}
+
 	var req dataBatchRequest
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		return fail("invalid_request", "malformed request JSON: "+err.Error())
@@ -99,6 +113,9 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	if len(req.Mutations) > dataBatchMaxMutations {
 		return fail("invalid_request",
 			fmt.Sprintf("batch of %d exceeds %d mutation cap", len(req.Mutations), dataBatchMaxMutations))
+	}
+	if len(req.OperationKey) > 200 || (req.OperationKey != "" && strings.TrimSpace(req.OperationKey) == "") {
+		return fail("invalid_request", "operation_key must be at most 200 bytes and not blank")
 	}
 
 	// The canonical events are the reason this import exists — without a bus
@@ -181,6 +198,54 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		return fail("db_error", bErr.Error())
 	}
 
+	var keyHash, requestHash string
+	if req.OperationKey != "" {
+		identity, _ := json.Marshal([]string{"data_batch/v1", orgID.String(), addonKey, req.OperationKey})
+		keyHash = fmt.Sprintf("batch:%x", sha256.Sum256(identity))
+		// Hash the complete JSON request, normalized for object key order and whitespace.
+		var canonical any
+		decoder := json.NewDecoder(strings.NewReader(string(reqJSON)))
+		decoder.UseNumber()
+		if err := decoder.Decode(&canonical); err != nil {
+			rollbackScope()
+			return fail("invalid_request", err.Error())
+		}
+		owner, ownerSet := dynamic.OwnerScopeFromContext(ctx)
+		entity, entitySet := dynamic.EntityScopeFromContext(ctx)
+		body, _ := json.Marshal([]any{canonical, dynamic.ActorIDFromContext(ctx), dynamic.BranchIDFromContext(ctx), ownerSet, owner, entitySet, entity})
+		requestHash = fmt.Sprintf("%x", sha256.Sum256(body))
+		now := time.Now().UTC()
+		claim := work.Exec(`INSERT INTO `+idempotency.GormStoreTable+` (key_hash,status,status_code,content_type,body,lock_token,expires_at,created_at,updated_at) VALUES (?, 'pending', 0, ?, NULL, '', ?, ?, ?) ON CONFLICT (key_hash) DO NOTHING`, keyHash, requestHash, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), now, now)
+		if claim.Error != nil {
+			rollbackScope()
+			return fail("db_error", claim.Error.Error())
+		}
+		if claim.RowsAffected == 0 {
+			var saved struct {
+				Status      string
+				ContentType string
+				Body        []byte
+			}
+			q := work.Raw(`SELECT status, content_type, body FROM `+idempotency.GormStoreTable+` WHERE key_hash = ?`, keyHash).Scan(&saved)
+			if q.Error != nil || q.RowsAffected != 1 {
+				rollbackScope()
+				return fail("db_error", "cannot read operation result")
+			}
+			if saved.ContentType != requestHash {
+				rollbackScope()
+				return fail("idempotency_conflict", "operation_key already used with different content")
+			}
+			if saved.Status != "done" || len(saved.Body) == 0 {
+				rollbackScope()
+				return fail("db_error", "operation result is unavailable")
+			}
+			if err := commitScope(); err != nil {
+				return fail("db_error", err.Error())
+			}
+			return saved.Body
+		}
+	}
+
 	ownerPol := inv.ownerPolicyFor(ctx)
 	now := time.Now().UTC()
 	results := make([]*mutationResult, len(prepared))
@@ -235,6 +300,32 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		results[i] = res
 	}
 
+	// Persist the exact success response before commit, together with the writes.
+	rows := make([]dataBatchRow, len(results))
+	for i, res := range results {
+		m := prepared[i].req
+		rows[i] = dataBatchRow{ID: res.rowID, Model: m.Model, Action: res.action, Before: res.before, After: res.after}
+		if m.Returning != nil && !*m.Returning {
+			rows[i].After = nil
+		}
+	}
+	env, _ := json.Marshal(map[string]any{"success": true, "data": map[string]any{"count": len(rows), "results": rows}, "meta": dataBatchMeta(addonKey, orgID, start, dynamic.CorrelationIDFromContext(ctx))})
+	if len(env) > dataBatchMaxRespBytes {
+		slim := make([]dataBatchRow, len(rows))
+		for i, r := range rows {
+			slim[i] = dataBatchRow{ID: r.ID, Model: r.Model, Action: r.Action}
+		}
+		meta := dataBatchMeta(addonKey, orgID, start, dynamic.CorrelationIDFromContext(ctx))
+		meta["truncated"] = true
+		env, _ = json.Marshal(map[string]any{"success": true, "data": map[string]any{"count": len(slim), "results": slim}, "meta": meta})
+	}
+	if keyHash != "" {
+		result := work.Exec(`UPDATE `+idempotency.GormStoreTable+` SET status = 'done', status_code = 200, body = ?, updated_at = ? WHERE key_hash = ? AND status = 'pending'`, env, time.Now().UTC(), keyHash)
+		if result.Error != nil || result.RowsAffected != 1 {
+			rollbackScope()
+			return fail("db_error", "cannot persist operation result")
+		}
+	}
 	if err := commitScope(); err != nil {
 		return fail("db_error", err.Error())
 	}
@@ -243,7 +334,6 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	// event per row; namespace prefers model owner (see data_mutate).
 	// Publish errors are logged and swallowed: the data is committed, its
 	// side-effects must not undo it.
-	rows := make([]dataBatchRow, len(results))
 	for i, res := range results {
 		m := prepared[i].req
 		eventAddon := canonicalEventAddon(inv, m.Model, addonKey)
@@ -270,36 +360,6 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			inv.logger.Printf("metacore.wasm data_batch publish_error addon=%s event=%s err=%v",
 				eventAddon, event, err)
 		}
-		row := dataBatchRow{ID: res.rowID, Model: m.Model, Action: res.action, Before: res.before, After: res.after}
-		if m.Returning != nil && !*m.Returning {
-			// `returning:false` trims the after row from the RESPONSE only — the
-			// canonical event above always carries the full rows.
-			row.After = nil
-		}
-		rows[i] = row
-	}
-
-	env, _ := json.Marshal(map[string]any{
-		"success": true,
-		"data":    map[string]any{"count": len(rows), "results": rows},
-		"meta":    dataBatchMeta(addonKey, orgID, start, dynamic.CorrelationIDFromContext(ctx)),
-	})
-	if len(env) > dataBatchMaxRespBytes {
-		// The batch is COMMITTED at this point — returning an error here would
-		// read as a failure and provoke a retry (double-write). Degrade instead:
-		// keep success:true, drop the row bodies (ids/actions survive) and flag
-		// the truncation so the guest can re-read what it needs via data_query.
-		slim := make([]dataBatchRow, len(rows))
-		for i, r := range rows {
-			slim[i] = dataBatchRow{ID: r.ID, Model: r.Model, Action: r.Action}
-		}
-		meta := dataBatchMeta(addonKey, orgID, start, dynamic.CorrelationIDFromContext(ctx))
-		meta["truncated"] = true
-		env, _ = json.Marshal(map[string]any{
-			"success": true,
-			"data":    map[string]any{"count": len(slim), "results": slim},
-			"meta":    meta,
-		})
 	}
 	return env
 }

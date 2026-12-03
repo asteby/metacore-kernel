@@ -161,3 +161,131 @@ func TestCheck_ParametrizedNumericKeepsValueBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestCheck_DateISO(t *testing.T) {
+	spec := Spec{Type: "date", Custom: "date.iso"}
+	sampleTime := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	var nilTime *time.Time
+
+	for _, ok := range []any{
+		nil, "", "   ", time.Time{}, nilTime,
+		"2026-12-02",
+		"2026-02-28",
+		"2024-02-29",
+		"2026-12-02T15:30:00Z",
+		"2026-12-02T15:30:00.123Z",
+		"2026-12-02T11:30:00-04:00",
+		sampleTime,
+		&sampleTime,
+	} {
+		if got := Check(ok, spec); len(got) != 0 {
+			t.Errorf("date.iso %#v: want pass, got %v", ok, got)
+		}
+	}
+
+	for _, bad := range []any{
+		"2026-13-01",
+		"2026-02-30",
+		"2025-02-29",
+		"02/12/2026",
+		"2026-12-02 15:30:00",
+		"not-a-date",
+		12345,
+	} {
+		got := Check(bad, spec)
+		if len(got) != 1 || got[0].Code != CodeDate {
+			t.Errorf("date.iso %#v: want %s, got %v", bad, CodeDate, got)
+		}
+	}
+
+	// Required + empty still produces required, not date.
+	reqSpec := Spec{Type: "date", Required: true, Custom: "date.iso"}
+	if got := Check("", reqSpec); len(got) != 1 || got[0].Code != CodeRequired {
+		t.Errorf("date.iso required empty: want required, got %v", got)
+	}
+}
+
+func TestCheck_DateNotPast(t *testing.T) {
+	fixed := time.Date(2026, 12, 2, 14, 30, 0, 0, time.UTC)
+	prev := nowFunc
+	nowFunc = func() time.Time { return fixed }
+	t.Cleanup(func() { nowFunc = prev })
+
+	spec := Spec{Type: "date", Custom: "date.not_past"}
+
+	// Empty/nil skipped; today and future pass.
+	for _, ok := range []any{
+		nil, "", time.Time{},
+		"2026-12-02",
+		"2026-12-03",
+		"2026-12-02T00:00:00Z",
+		"2026-12-02T23:59:59Z",
+		"2026-12-05T10:00:00-04:00",
+		time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+	} {
+		if got := Check(ok, spec); len(got) != 0 {
+			t.Errorf("date.not_past %#v: want pass, got %v", ok, got)
+		}
+	}
+
+	// Yesterday and earlier fail with CodeDateNotPast.
+	for _, past := range []any{
+		"2026-12-01",
+		"2020-01-01",
+		"2026-12-01T23:59:59Z",
+		time.Date(2026, 12, 1, 23, 59, 59, 0, time.UTC),
+	} {
+		got := Check(past, spec)
+		if len(got) != 1 || got[0].Code != CodeDateNotPast {
+			t.Errorf("date.not_past %#v: want %s, got %v", past, CodeDateNotPast, got)
+		}
+	}
+
+	// Invalid format fails with CodeDate.
+	if got := Check("not-a-date", spec); len(got) != 1 || got[0].Code != CodeDate {
+		t.Errorf("date.not_past bad format: want %s, got %v", CodeDate, got)
+	}
+}
+
+func TestCheck_DateFuture(t *testing.T) {
+	fixed := time.Date(2026, 12, 2, 14, 30, 0, 0, time.UTC)
+	prev := nowFunc
+	nowFunc = func() time.Time { return fixed }
+	t.Cleanup(func() { nowFunc = prev })
+
+	spec := Spec{Type: "date", Custom: "date.future"}
+
+	// Empty/nil skipped; tomorrow (bare date) and instants strictly > now pass.
+	for _, ok := range []any{
+		nil, "", time.Time{},
+		"2026-12-03",
+		"2027-01-15",
+		"2026-12-02T14:30:01Z",
+		"2026-12-02T11:00:00-04:00", // 15:00:00Z > 14:30:00Z
+		fixed.Add(time.Second),
+	} {
+		if got := Check(ok, spec); len(got) != 0 {
+			t.Errorf("date.future %#v: want pass, got %v", ok, got)
+		}
+	}
+
+	// Today (bare date), exact now, and past fail with CodeDateFuture.
+	for _, bad := range []any{
+		"2026-12-02",
+		"2026-12-01",
+		"2026-12-02T14:30:00Z",
+		"2026-12-02T14:29:59Z",
+		fixed,
+		fixed.Add(-time.Hour),
+	} {
+		got := Check(bad, spec)
+		if len(got) != 1 || got[0].Code != CodeDateFuture {
+			t.Errorf("date.future %#v: want %s, got %v", bad, CodeDateFuture, got)
+		}
+	}
+
+	// Invalid format fails with CodeDate.
+	if got := Check("2026-99-99", spec); len(got) != 1 || got[0].Code != CodeDate {
+		t.Errorf("date.future bad format: want %s, got %v", CodeDate, got)
+	}
+}

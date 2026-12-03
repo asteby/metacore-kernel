@@ -46,7 +46,10 @@ const MaxFilterListLength = 500
 //	NOT_IN:a,b,c           → OpNotIn
 //	LIKE:txt               → OpLike (case-sensitive, wrapped %txt%)
 //	ILIKE:txt              → OpUnaccentIlike (accent+case insensitive)
-//	GT:10 LT:10 GTE LTE    → numeric comparison (float64; non-numeric → no-op)
+//	GT:10 LT:10 GTE LTE    → numeric (float64), ISO date (YYYY-MM-DD),
+//	                         RFC3339 timestamp, or relative $now token
+//	                         ($now, $now-<n>(m|h|d), $now+<n>(m|h|d), <= 400d);
+//	                         anything else → no-op
 //	RANGE:min,max          → OpNumRange (either side optional)
 //	NULL / NULL:           → OpNull
 //	NOT_NULL / NOT_NULL:   → OpNotNull
@@ -121,20 +124,32 @@ func ParseOpsFilterValue(raw string) Filter {
 		if n, ok := parseFloat(arg); ok {
 			return Filter{Op: OpGt, Value: n}
 		}
+		if v, ok := parseComparisonDate(arg, dialectNow()); ok {
+			return Filter{Op: OpGt, Value: v}
+		}
 		return noopFilter()
 	case "LT":
 		if n, ok := parseFloat(arg); ok {
 			return Filter{Op: OpLt, Value: n}
+		}
+		if v, ok := parseComparisonDate(arg, dialectNow()); ok {
+			return Filter{Op: OpLt, Value: v}
 		}
 		return noopFilter()
 	case "GTE":
 		if n, ok := parseFloat(arg); ok {
 			return Filter{Op: OpNumGte, Value: n}
 		}
+		if v, ok := parseComparisonDate(arg, dialectNow()); ok {
+			return Filter{Op: OpGte, Value: v}
+		}
 		return noopFilter()
 	case "LTE":
 		if n, ok := parseFloat(arg); ok {
 			return Filter{Op: OpNumLte, Value: n}
+		}
+		if v, ok := parseComparisonDate(arg, dialectNow()); ok {
+			return Filter{Op: OpLte, Value: v}
 		}
 		return noopFilter()
 	case "RANGE":

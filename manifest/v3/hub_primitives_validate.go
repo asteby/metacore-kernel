@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ---- tolerated rules (see compat.go) ----
@@ -122,7 +123,7 @@ var (
 	signingSchemes  = map[string]struct{}{"metacore-hmac-v1": {}, "instance-ed25519-v1": {}}
 	connectorRefRe  = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 	pathTemplateRe  = regexp.MustCompile(`\{[^{}]*\}`)
-	nowTokenRe      = regexp.MustCompile(`^\$now(?:-(\d+)([mhd]))?$`)
+	nowTokenRe      = regexp.MustCompile(`^\$now(?:([+-])(\d+)([mhd]))?$`)
 	linkURLForbidRe = regexp.MustCompile(`[\x00-\x1f\\]`)
 )
 
@@ -727,9 +728,24 @@ func validateDashboardHub(m *Manifest) []string {
 	return errs
 }
 
-// NowTokenOffset parses "$now" / "$now-<dur>" and returns the offset in
-// minutes (0 for "$now"). ok is false when s is not a well-formed token.
+// NowTokenOffset parses "$now", "$now-<dur>", or "$now+<dur>" and returns the
+// offset in minutes BEFORE now (0 for "$now", positive for past "-<dur>",
+// negative for future "+<dur>", so callers doing now.Add(-time.Duration(m)*time.Minute)
+// work seamlessly in both directions). Prefer NowTokenDuration for a natural
+// signed time.Duration (negative for past, positive for future). ok is false
+// when s is not a well-formed token or exceeds maxNowDays (400d).
 func NowTokenOffset(s string) (minutes int, ok bool) {
+	d, ok := NowTokenDuration(s)
+	if !ok {
+		return 0, false
+	}
+	return int(-d / time.Minute), true
+}
+
+// NowTokenDuration parses "$now", "$now-<dur>", or "$now+<dur>" and returns the
+// signed duration relative to now (0 for "$now", negative for "-", positive for
+// "+"). ok is false when s is not a well-formed token or exceeds maxNowDays (400d).
+func NowTokenDuration(s string) (time.Duration, bool) {
 	g := nowTokenRe.FindStringSubmatch(s)
 	if g == nil {
 		return 0, false
@@ -737,22 +753,36 @@ func NowTokenOffset(s string) (minutes int, ok bool) {
 	if g[1] == "" {
 		return 0, true
 	}
-	n, err := strconv.Atoi(g[1])
+	n, err := strconv.Atoi(g[2])
 	if err != nil || n <= 0 {
 		return 0, false
 	}
-	switch g[2] {
+	maxMinutes := maxNowDays * 24 * 60
+	var minutes int
+	switch g[3] {
 	case "m":
+		if n > maxMinutes {
+			return 0, false
+		}
 		minutes = n
 	case "h":
+		if n > maxMinutes/60 {
+			return 0, false
+		}
 		minutes = n * 60
 	case "d":
+		if n > maxNowDays {
+			return 0, false
+		}
 		minutes = n * 60 * 24
-	}
-	if minutes > maxNowDays*24*60 {
+	default:
 		return 0, false
 	}
-	return minutes, true
+	d := time.Duration(minutes) * time.Minute
+	if g[1] == "-" {
+		d = -d
+	}
+	return d, true
 }
 
 func validateNowTokens(where string, q *WidgetQuery, ix modelIndex) []string {
@@ -793,7 +823,7 @@ func validateNowTokens(where string, q *WidgetQuery, ix modelIndex) []string {
 					continue
 				}
 				if _, ok := NowTokenOffset(s); !ok {
-					errs = append(errs, fmt.Sprintf("%s: %q must be $now or $now-<n>(m|h|d) with at most %dd", ww, s, maxNowDays))
+					errs = append(errs, fmt.Sprintf("%s: %q must be $now or $now-<n>(m|h|d) / $now+<n>(m|h|d) with at most %dd", ww, s, maxNowDays))
 				}
 				c, ok := cols[col]
 				switch {
