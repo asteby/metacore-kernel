@@ -23,6 +23,7 @@ import (
 	"github.com/asteby/metacore-kernel/lifecycle"
 	"github.com/asteby/metacore-kernel/manifest"
 	v3 "github.com/asteby/metacore-kernel/manifest/v3"
+	"github.com/asteby/metacore-kernel/routing"
 	"github.com/asteby/metacore-kernel/security"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -92,7 +93,7 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	}
 	inst := (&installer.Installer{DB: db, KernelVersion: "3.99.0", RuntimeVersion: "99.0.0", AllowUnsigned: true, Lifecycles: lifecycle.NewRegistry(), Broadcaster: installer.NoopBroadcaster{}}).WithMigrationSchema(func(string) string { return "public" }).WithModelMaterializer(materialize)
 	org := uuid.New()
-	var cartManifest manifest.Manifest
+	var cartManifest, warehouseManifest manifest.Manifest
 	for _, name := range []string{"products", "inventory", "warehouse", "storefront_cart", "storefront_api", "customers", "locations", "region_mx"} {
 		dir := filepath.Join(root, "packages", name)
 		raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
@@ -106,6 +107,9 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 		b := &bundle.Bundle{Manifest: manifest.FromV3(m), RawManifest: raw}
 		if name == "storefront_cart" {
 			cartManifest = b.Manifest
+		}
+		if name == "warehouse" {
+			warehouseManifest = b.Manifest
 		}
 		files, err := filepath.Glob(filepath.Join(dir, "migrations", "*.up.sql"))
 		if err != nil {
@@ -299,8 +303,360 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	t.Run("physical checkout creation", func(t *testing.T) { testPhysicalCreationRealManifest(t, db, org) })
 	t.Run("common reservation race", func(t *testing.T) { testCommonReservationRealManifest(t, db) })
 	t.Run("multi reservation race", func(t *testing.T) { testMultiReservationRealManifest(t, db) })
+	t.Run("warehouse guarded reservation", func(t *testing.T) { testProtectedWarehouseReservation(t, db, warehouseManifest) })
+	t.Run("warehouse actual allocation guest", func(t *testing.T) { testWarehouseAllocationGuest(t, db, root, warehouseManifest) })
+	t.Run("warehouse versus cart actual guests", func(t *testing.T) { testWarehouseCartRace(t, db, root, warehouseManifest, cartManifest) })
 	t.Run("real checkout guest logical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, false) })
 	t.Run("real checkout guest physical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, true) })
+}
+
+// Both contestants are their actual WASM entry points with the installed
+// manifests and permissions. The lock is held to force both orders of arrival.
+func testWarehouseCartRace(t *testing.T, db *gorm.DB, root string, wm, cm manifest.Manifest) {
+	build := func(pkg string) []byte {
+		path := filepath.Join(t.TempDir(), pkg+".wasm")
+		cmd := exec.Command("go", "build", "-buildmode=c-shared", "-trimpath", "-o", path, ".")
+		cmd.Dir = filepath.Join(root, "packages", pkg, "backend", "wasm")
+		for _, e := range os.Environ() {
+			if !strings.HasPrefix(e, "GOOS=") && !strings.HasPrefix(e, "GOARCH=") && !strings.HasPrefix(e, "GOWORK=") {
+				cmd.Env = append(cmd.Env, e)
+			}
+		}
+		cmd.Env = append(cmd.Env, "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v %s", pkg, err, out)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	whBytes, cartBytes := build("warehouse"), build("storefront_cart")
+	store, err := idempotency.NewGormStore(db, idempotency.GormStoreOptions{CleanupInterval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx := context.Background()
+	bus, _, _ := captureBus(t, "no-events-match-this")
+	newHost := func(key string, m manifest.Manifest, wasm []byte) *Host {
+		h, err := NewHost(ctx, security.Compile(key, m.Capabilities), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { h.Close(ctx) })
+		h.WithDurableEmits(false).WithBus(bus).WithDB(db).WithEnforcer(enforcerWithCaps(key, m.Capabilities))
+		if key == "warehouse" {
+			h.WithRoutingTable(func(context.Context, uuid.UUID) (*routing.Table, error) {
+				return routing.Build([]routing.Contribution{{AddonKey: "warehouse", Routes: wm.Routes}}, func(string) bool { return true }), nil
+			})
+		}
+		if m.Backend == nil {
+			t.Fatalf("%s backend missing", key)
+		}
+		if err := h.Load(ctx, key, wasm, m.Backend); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	whHost, cartHost := newHost("warehouse", wm, whBytes), newHost("storefront_cart", cm, cartBytes)
+	for _, warehouseFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("warehouse_first_%t", warehouseFirst), func(t *testing.T) {
+			org := uuid.New()
+			p, v, w, cell, pickup, cart, line := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+			for _, q := range []struct {
+				sql  string
+				args []any
+			}{
+				{`INSERT INTO products (id,organization_id,name,sku,unit_price,track_inventory,is_active,published) VALUES (?,?,'Race','RACE',10,true,true,true)`, []any{p, org}},
+				{`INSERT INTO product_variants (id,organization_id,product_id,name,sku,is_active) VALUES (?,?,?,'Variant','RACE-V',true)`, []any{v, org, p}},
+				{`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'RACE','Warehouse','stock')`, []any{w, org}},
+				{`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,6,5,0)`, []any{cell, org, p, v, w}},
+				{`INSERT INTO storefront_settings (id,organization_id,name,currency_code,stock_policy) VALUES (?,?, 'Shop','MXN','enforce')`, []any{uuid.NewString(), org}},
+				{`INSERT INTO storefront_pickup_points (id,organization_id,name,warehouse_id,is_active) VALUES (?,?,'Pickup',?,true)`, []any{pickup, org, w}},
+				{`INSERT INTO store_state (id,organization_id,store_open) VALUES (?,?,true)`, []any{uuid.NewString(), org}},
+				{`INSERT INTO carts (id,organization_id,currency_code,status,buyer_email,delivery_method,delivery_branch_id) VALUES (?,?,'MXN','active','a@example.com','pickup',?)`, []any{cart, org, pickup}},
+				{`INSERT INTO cart_lines (id,organization_id,cart_id,product_id,variant_id,quantity,sku,title) VALUES (?,?,?,?,?,1,'RACE-V','Race')`, []any{uuid.NewString(), org, cart, p, v}},
+			} {
+				if err := db.Exec(q.sql, q.args...).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			event, _ := json.Marshal(map[string]any{"event": "customers.SalesOrderItem.created", "id": line, "after": map[string]any{"id": line, "product_id": p, "variant_id": v, "product_type": "storable", "quantity": 1}})
+			req, _ := json.Marshal(map[string]any{"addon": "storefront_cart", "route": "cart_checkout", "method": "POST", "params": map[string]string{"id": cart}, "body": map[string]any{"payment_method": "manual", "return_url": "https://tienda.mx/gracias"}, "org": org.String()})
+			blocker := db.Begin()
+			if err := blocker.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('commerce-reservation-v1:' || ?::text || ':' || ?::text,0))`, org, p).Error; err != nil {
+				blocker.Rollback()
+				t.Fatal(err)
+			}
+			var pid int
+			if err := blocker.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+				blocker.Rollback()
+				t.Fatal(err)
+			}
+			type answer struct {
+				raw []byte
+				err error
+			}
+			whDone, cartDone := make(chan answer, 1), make(chan answer, 1)
+			startWH := func() {
+				go func() {
+					raw, e := whHost.InvokeFor(ctx, org, uuid.New(), "warehouse", "on_sale_allocate", event, map[string]string{"warehouse_reservation_barrier_v1": "true", "stock_deduct_on": "pick"})
+					whDone <- answer{raw, e}
+				}()
+			}
+			startCart := func() {
+				go func() {
+					raw, e := cartHost.InvokeFor(ctx, org, uuid.New(), "storefront_cart", "cart_checkout", req, map[string]string{"logical_reservation_barrier_v1": "true", "payment_methods": "manual"})
+					cartDone <- answer{raw, e}
+				}()
+			}
+			wait := func(target int64) bool {
+				for deadline := time.Now().Add(7 * time.Second); time.Now().Before(deadline); {
+					var n int64
+					if db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))`, pid).Scan(&n).Error == nil && n >= target {
+						return true
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				return false
+			}
+			if warehouseFirst {
+				startWH()
+			} else {
+				startCart()
+			}
+			if !wait(1) {
+				blocker.Rollback()
+				select {
+				case r := <-whDone:
+					t.Fatalf("warehouse did not wait: %s %v", r.raw, r.err)
+				case r := <-cartDone:
+					t.Fatalf("cart did not wait: %s %v", r.raw, r.err)
+				default:
+					t.Fatal("first guest did not reach barrier")
+				}
+			}
+			if warehouseFirst {
+				startCart()
+			} else {
+				startWH()
+			}
+			if !wait(2) {
+				blocker.Rollback()
+				select {
+				case r := <-whDone:
+					t.Fatalf("warehouse did not wait: %s %v", r.raw, r.err)
+				case r := <-cartDone:
+					t.Fatalf("cart did not wait: %s %v", r.raw, r.err)
+				default:
+					t.Fatal("second guest did not reach barrier")
+				}
+			}
+			if err := blocker.Commit().Error; err != nil {
+				t.Fatal(err)
+			}
+			var wr, cr answer
+			select {
+			case wr = <-whDone:
+			case <-time.After(12 * time.Second):
+				t.Fatal("warehouse timeout")
+			}
+			select {
+			case cr = <-cartDone:
+			case <-time.After(12 * time.Second):
+				t.Fatal("cart timeout")
+			}
+			if wr.err != nil || cr.err != nil {
+				t.Fatalf("guest errors: %v %v", wr.err, cr.err)
+			}
+			var we struct {
+				Success bool `json:"success"`
+			}
+			var ce struct {
+				Status int `json:"status"`
+			}
+			if json.Unmarshal(wr.raw, &we) != nil || json.Unmarshal(cr.raw, &ce) != nil {
+				t.Fatalf("invalid responses: %s %s", wr.raw, cr.raw)
+			}
+			var holds, reservations int64
+			if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active'`, org, cart).Scan(&holds).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE organization_id=? AND product_id=? AND status='reserved'`, org, p).Scan(&reservations).Error; err != nil {
+				t.Fatal(err)
+			}
+			if !warehouseFirst && ce.Status == 201 && !we.Success && holds == 1 && reservations == 0 {
+				return
+			}
+			if warehouseFirst && ce.Status == 503 && we.Success && holds == 0 && reservations == 1 {
+				return
+			}
+			t.Fatalf("actual guest race: warehouse=%s cart=%s holds=%d reservations=%d", wr.raw, cr.raw, holds, reservations)
+		})
+	}
+}
+
+func testWarehouseAllocationGuest(t *testing.T, db *gorm.DB, root string, wm manifest.Manifest) {
+	path := filepath.Join(t.TempDir(), "warehouse.wasm")
+	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-trimpath", "-o", path, ".")
+	cmd.Dir = filepath.Join(root, "packages", "warehouse", "backend", "wasm")
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "GOOS=") && !strings.HasPrefix(e, "GOARCH=") && !strings.HasPrefix(e, "GOWORK=") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build warehouse guest: %v %s", err, out)
+	}
+	wasm, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := uuid.New()
+	p, v, w, cell, line := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'WHG','Warehouse','stock')`, []any{w, org}},
+		{`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,6,5,0)`, []any{cell, org, p, v, w}},
+		{`INSERT INTO stock_holds (id,organization_id,cart_id,checkout_session_id,product_id,variant_id,quantity,status,expires_at) VALUES (?,?,?,?,?,?,1,'active',clock_timestamp()+interval '1 hour')`, []any{uuid.NewString(), org, uuid.NewString(), uuid.NewString(), p, v}},
+	} {
+		if err := db.Exec(q.sql, q.args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	bus, _, _ := captureBus(t, "warehouse.StockReservation.created")
+	host, err := NewHost(ctx, security.Compile("warehouse", wm.Capabilities), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close(ctx) })
+	host.WithDurableEmits(false).WithBus(bus).WithDB(db).WithEnforcer(enforcerWithCaps("warehouse", wm.Capabilities))
+	host.WithRoutingTable(func(context.Context, uuid.UUID) (*routing.Table, error) {
+		return routing.Build([]routing.Contribution{{AddonKey: "warehouse", Routes: wm.Routes}}, func(string) bool { return true }), nil
+	})
+	if wm.Backend == nil {
+		t.Fatal("warehouse manifest backend missing")
+	}
+	if err := host.Load(ctx, "warehouse", wasm, wm.Backend); err != nil {
+		t.Fatal(err)
+	}
+	event, _ := json.Marshal(map[string]any{"event": "customers.SalesOrderItem.created", "id": line, "after": map[string]any{"id": line, "product_id": p, "variant_id": v, "product_type": "storable", "quantity": 1}})
+	settings := map[string]string{"warehouse_reservation_barrier_v1": "true", "stock_deduct_on": "pick"}
+	call := func() []byte {
+		out, err := host.InvokeFor(ctx, org, uuid.New(), "warehouse", "on_sale_allocate", event, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := call()
+	var e struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Skipped string `json:"skipped"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(first, &e) != nil || e.Success {
+		t.Fatalf("warehouse ignored active logical hold: %s", first)
+	}
+	var n int64
+	if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE organization_id=? AND product_id=?`, org, p).Scan(&n).Error; err != nil || n != 0 {
+		t.Fatalf("partial warehouse reservation: %d %v", n, err)
+	}
+	if err := db.Exec(`UPDATE stock_holds SET status='released' WHERE organization_id=? AND product_id=?`, org, p).Error; err != nil {
+		t.Fatal(err)
+	}
+	second := call()
+	e.Success = false
+	if json.Unmarshal(second, &e) != nil || !e.Success || e.Data.Skipped != "" {
+		t.Fatalf("warehouse allocation: %s", second)
+	}
+	if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE organization_id=? AND product_id=? AND variant_id=? AND status='reserved'`, org, p, v).Scan(&n).Error; err != nil || n != 1 {
+		t.Fatalf("warehouse reservation: %d %v", n, err)
+	}
+	var reserved string
+	if err := db.Raw(`SELECT reserved::text FROM stock WHERE id=?`, cell).Scan(&reserved).Error; err != nil || reserved != "6.0000" {
+		t.Fatalf("warehouse stock: %s %v", reserved, err)
+	}
+}
+
+// The wire is produced by warehouse's actual protected reserveBatch builder;
+// permissions and tables come from the installed warehouse/cart manifests.
+func testProtectedWarehouseReservation(t *testing.T, db *gorm.DB, wm manifest.Manifest) {
+	const p = "10000000-0000-4000-8000-000000000003"
+	const v = "10000000-0000-4000-8000-000000000031"
+	const w = "50000000-0000-4000-8000-000000000001"
+	const cell = "40000000-0000-4000-8000-000000000001"
+	const reservation = "90000000-0000-4000-8000-000000000001"
+	raw, err := os.ReadFile("testdata/warehouse_protected_reservation_batch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.TrimSpace(raw)
+	if got := fmt.Sprintf("%x", sha256.Sum256(raw)); got != "76738fd71e59f24132766d990567c47804d8d285a9c8a55d9d668f37920b5795" {
+		t.Fatalf("warehouse wire hash: %s", got)
+	}
+	org := uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'WR','Warehouse','stock')`, []any{w, org}},
+		{`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,6,5,0)`, []any{cell, org, p, v, w}},
+		{`INSERT INTO stock_holds (id,organization_id,cart_id,checkout_session_id,product_id,variant_id,quantity,status,expires_at) VALUES (?,?,?,?,?,?,1,'active',clock_timestamp()+interval '1 hour')`, []any{uuid.NewString(), org, uuid.NewString(), uuid.NewString(), p, v}},
+	} {
+		if err := db.Exec(q.sql, q.args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	bus, _, _ := captureBus(t, "warehouse.*")
+	inv := testInvocation(db, bus, org, enforcerWithCaps("warehouse", wm.Capabilities), nil)
+	inv.addonKey = "warehouse"
+	if out := executeDataBatch(context.Background(), inv, raw); unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "condition_failed" {
+		t.Fatalf("warehouse ignored logical hold: %s", out)
+	}
+	var count int64
+	var reserved string
+	if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE id=?`, reservation).Scan(&count).Error; err != nil || count != 0 {
+		t.Fatalf("partial reservation: %d %v", count, err)
+	}
+	if err := db.Exec(`UPDATE stock_holds SET status='released' WHERE organization_id=? AND product_id=?`, org, p).Error; err != nil {
+		t.Fatal(err)
+	}
+	otherWarehouse := uuid.NewString()
+	if err := db.Exec(`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'WR2','Other','stock')`, otherWarehouse, org).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`UPDATE stock SET warehouse_id=? WHERE id=?`, otherWarehouse, cell).Error; err != nil {
+		t.Fatal(err)
+	}
+	if out := executeDataBatch(context.Background(), inv, raw); unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "condition_failed" {
+		t.Fatalf("stale warehouse accepted: %s", out)
+	}
+	if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE id=?`, reservation).Scan(&count).Error; err != nil || count != 0 {
+		t.Fatalf("stale warehouse left reservation: %d %v", count, err)
+	}
+	if err := db.Exec(`UPDATE stock SET warehouse_id=? WHERE id=?`, w, cell).Error; err != nil {
+		t.Fatal(err)
+	}
+	if out := executeDataBatch(context.Background(), inv, raw); !unmarshalBatch(t, out).Success {
+		t.Fatalf("protected warehouse creation: %s", out)
+	}
+	if out := executeDataBatch(context.Background(), inv, raw); unmarshalBatch(t, out).Success {
+		t.Fatalf("duplicate reservation unexpectedly succeeded: %s", out)
+	}
+	if err := db.Raw(`SELECT reserved::text FROM stock WHERE id=?`, cell).Scan(&reserved).Error; err != nil || reserved != "6.0000" {
+		t.Fatalf("stock count: %s %v", reserved, err)
+	}
+	if err := db.Raw(`SELECT count(*) FROM stock_reservations WHERE id=? AND organization_id=?`, reservation, org).Scan(&count).Error; err != nil || count != 1 {
+		t.Fatalf("reservation count: %d %v", count, err)
+	}
 }
 
 func testMultiReservationRealManifest(t *testing.T, db *gorm.DB) {

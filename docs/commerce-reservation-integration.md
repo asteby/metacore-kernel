@@ -73,6 +73,16 @@ The legacy post-write verification reads holds without trusting physical
 markers; it can double-count a physical reservation and reject a valid logical
 checkout. Integrate an authoritative snapshot before mixing the two routes.
 
+Warehouse's sale-line allocation has a separate internal, off-by-default gate
+`warehouse_reservation_barrier_v1`. With it requested, an existing cell and a
+whole-unit variant reservation are submitted with the v1 barrier; old hosts and
+unsupported reservations fail closed. The stock update also asserts its
+product, variant and selected warehouse inside the transaction. A new partial backorder is refused before
+the reservation batch because it is not yet atomic with that batch. The guard
+does not adopt an existing cart hold: that handoff, as well as reassignment,
+backorder promotion and stock-reduction writers, remains unintegrated. This
+invocation setting is not a durable policy and cannot safely enable checkout.
+
 ## Writer inventory in the reviewed addon checkout
 
 The paths below identify families and shared mutation builders, rather than
@@ -84,7 +94,7 @@ All remain outside this opt-in contract unless explicitly noted.
 | Cart checkout | `storefront_cart/backend/wasm/cartsvc/checkout.go`, `logical_reservation.go`, `stockhold.go` | Single and multi-variant paths are integrated behind an internal off-by-default gate; support pooled and preorder policies, plus durable enforcement, before migration. |
 | Late payment/refund | `cartsvc/refund.go`, `pay.go`, `physical_payment_review.go` | Late holds and payment review need lifecycle-safe decisions and explicit reconciliation; never recreate an unprotected hold. |
 | Cart release/conversion | `cartsvc/admin.go`, `stockhold.go`, `quota.go`, `cancel.go` | Existing logical and physical lifecycle guards need the same lock ordering and atomic handoff; preserve idempotence and expiry rules. |
-| Warehouse allocation and reassignment | `warehouse/backend/wasm/allocate.go`, `stock_cells.go`, `reservation_policy.go`, `warehouse_plan.go` | `bumpReserved` uses an unbounded standalone increment and can create a cell; other reservation/reassignment batches also modify `reserved`. Scope, permissions, backorder and whole-order atomicity must be resolved. |
+| Warehouse allocation and reassignment | `warehouse/backend/wasm/allocate.go`, `stock_cells.go`, `reservation_policy.go`, `warehouse_plan.go` | Sale-line allocation has an off-by-default guarded variant path. `bumpReserved` still uses an unbounded standalone increment and can create a cell; other reservation/reassignment batches also modify `reserved`. Scope, permissions, backorder and whole-order atomicity must be resolved. |
 | Warehouse release, pick, sweep | `warehouse/backend/wasm/sweep.go`, `picking_domain.go`, `actions.go` | Couple status, stock decrement/pick, movement and handoff under a shared lock; avoid freeing or consuming a physical hold twice. |
 | Inventory reserve/release/move/transfer | `inventory/backend/wasm/pro_domain.go`, `pro_ledger.go`, `main.go`, `transfer_receive_domain.go` | The shared stock-leg builder writes quantity, reserved and transit in multiple paths; multi-leg, fractional and backorder behavior is not covered by v1. |
 | Inventory corrections and incoming stock | `record_stock_domain.go`, `adjustment_apply_domain.go`, `variant_distribution_domain.go`, `feed_stock_snapshot_domain.go`, `feed_snapshot_batch.go`, `returns.go`, `lots.go`, `transit_reconcile_domain.go` | Quantity, variant, lots, feed and transit writes can change sellable capacity. Coordinate all reductions and cell creation, including stock ledger and unique-cell constraints. |
