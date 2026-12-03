@@ -87,6 +87,19 @@ jobs:
       - run: go test -count=1 -v ./installer/
       # data_mutate sobre tabla sin columnas de auditoría (legacy), Postgres real.
       - run: go test -count=1 -v -run 'Postgres' ./runtime/wasm/
+      # Reservation tests use a URL and isolated schemas/databases; requiring
+      # every top-level test here prevents a green job with all of them skipped.
+      - name: Reservation contracts on PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/kernel_test?sslmode=disable
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run '^(TestCommerceStockSnapshotPostgres|TestLegacyLogicalHoldGuardPostgres|TestPhysicalCheckoutCreationPostgres|TestPhysicalPaymentReviewPostgres|TestPhysicalHoldLifecyclePostgres|TestStockGuardVariantPostgres)$' ./runtime/wasm/ | tee reservation-pg.log
+          for name in TestCommerceStockSnapshotPostgres TestLegacyLogicalHoldGuardPostgres TestPhysicalCheckoutCreationPostgres TestPhysicalPaymentReviewPostgres TestPhysicalHoldLifecyclePostgres TestStockGuardVariantPostgres; do
+            grep -Fq -- "--- PASS: $name " reservation-pg.log || exit 1
+          done
+          if grep -q -- '--- SKIP' reservation-pg.log; then echo 'reservation test skipped' >&2; exit 1; fi
       # Muro del dueno en las importaciones WASM (owner_scope_pg_test.go): el `-run Postgres` de arriba las alcanza por nombre, pero este paso falla
       # si alguna se salta o deja de correr (el caso de TestOwnerPG_* en dynamic).
       - shell: bash

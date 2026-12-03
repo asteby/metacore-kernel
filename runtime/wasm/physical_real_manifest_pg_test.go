@@ -584,6 +584,37 @@ func testWarehouseAllocationGuest(t *testing.T, db *gorm.DB, root string, wm man
 	if err := db.Raw(`SELECT reserved::text FROM stock WHERE id=?`, cell).Scan(&reserved).Error; err != nil || reserved != "6.0000" {
 		t.Fatalf("warehouse stock: %s %v", reserved, err)
 	}
+	var reservation struct{ ID string }
+	if err := db.Raw(`SELECT id FROM stock_reservations WHERE organization_id=? AND product_id=?`, org, p).Scan(&reservation).Error; err != nil || reservation.ID == "" {
+		t.Fatalf("reservation identity: %+v %v", reservation, err)
+	}
+	otherWH, otherCell := uuid.NewString(), uuid.NewString()
+	if err := db.Exec(`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'WHG2','Other','stock')`, otherWH, org).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,6,0,0)`, otherCell, org, p, v, otherWH).Error; err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(export string, payload map[string]any, want bool) {
+		t.Helper()
+		wire, _ := json.Marshal(payload)
+		out, err := host.InvokeFor(ctx, org, uuid.New(), "warehouse", export, wire, settings)
+		var envelope struct {
+			Success bool `json:"success"`
+		}
+		if err != nil || json.Unmarshal(out, &envelope) != nil || envelope.Success != want {
+			t.Fatalf("%s: %s %v", export, out, err)
+		}
+	}
+	invoke("handle_StockReservation_set_warehouse", map[string]any{"id": reservation.ID, "payload": map[string]any{"warehouse_id": w}}, true)
+	invoke("handle_StockReservation_set_warehouse", map[string]any{"id": reservation.ID, "payload": map[string]any{"warehouse_id": otherWH}}, false)
+	orderID := uuid.NewString()
+	invoke("handle_WarehouseOrder_dispatch", map[string]any{"id": orderID, "payload": map[string]any{"pick": false, "lines": []any{map[string]any{"id": reservation.ID, "warehouse_id": otherWH}}}}, false)
+	invoke("handle_WarehouseOrder_dispatch", map[string]any{"id": orderID, "payload": map[string]any{"pick": true}}, false)
+	var state struct{ WarehouseID, Status, OldReserved, NewReserved string }
+	if err := db.Raw(`SELECT r.warehouse_id, r.status, s.reserved::text old_reserved, d.reserved::text new_reserved FROM stock_reservations r JOIN stock s ON s.id=? JOIN stock d ON d.id=? WHERE r.id=?`, cell, otherCell, reservation.ID).Scan(&state).Error; err != nil || state.WarehouseID != w || state.Status != "reserved" || state.OldReserved != "6.0000" || state.NewReserved != "0.0000" {
+		t.Fatalf("protected reassignment or dispatch changed state: %+v %v", state, err)
+	}
 }
 
 // The wire is produced by warehouse's actual protected reserveBatch builder;

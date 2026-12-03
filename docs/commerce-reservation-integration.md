@@ -79,8 +79,10 @@ whole-unit variant reservation are submitted with the v1 barrier; old hosts and
 unsupported reservations fail closed. The stock update also asserts its
 product, variant and selected warehouse inside the transaction. A new partial backorder is refused before
 the reservation batch because it is not yet atomic with that batch. The guard
-does not adopt an existing cart hold: that handoff, as well as reassignment,
-backorder promotion and stock-reduction writers, remains unintegrated. This
+does not adopt an existing cart hold. When the gate is requested, warehouse
+reassignment and dispatch that would reassign or pick lines fail before their
+first mutation; the default path is unchanged. Atomic reassignment and dispatch,
+backorder promotion and stock-reduction writers remain unintegrated. This
 invocation setting is not a durable policy and cannot safely enable checkout.
 
 ## Writer inventory in the reviewed addon checkout
@@ -104,6 +106,12 @@ Before enabling physical checkout, enforce one compatible locking protocol
 across every writer that changes live claims or sellable stock, implement
 warehouse/order adoption, cancellation, expiry and paid-after-expiry handling,
 then run concurrent end-to-end tests on the deployed schema and permissions.
+
+The PostgreSQL CI job explicitly runs the standalone reservation contract
+tests with a URL and fails on skips. The separate real-manifest integration
+test also needs `PHYSICAL_ADDONS_ROOT` pointing to the matching private addons
+checkout; the public kernel job does not fetch that repository, so its green
+status alone does not establish that the real-manifest test ran.
 
 ## Durable policy still required
 
