@@ -216,6 +216,11 @@ func executeDataQueryRecords(ctx context.Context, inv *invocation, reqJSON []byt
 		return fail("invalid_request",
 			fmt.Sprintf("request exceeds %d byte cap", dataQueryMaxReqBytes))
 	}
+	// A closed, versioned snapshot request shares the existing import so old
+	// guests and hosts remain instantiable. Legacy data_query stays unchanged.
+	if out, handled := executeCommerceStockSnapshot(ctx, inv, reqJSON); handled {
+		return out
+	}
 
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		return fail("invalid_request", "malformed request JSON: "+err.Error())

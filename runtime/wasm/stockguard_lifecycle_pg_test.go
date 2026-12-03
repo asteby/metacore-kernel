@@ -299,10 +299,10 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldHostOut := executeDataQueryRecords(context.Background(), inv, proposedReq)
-	oldHost := unmarshalDataQuery(t, oldHostOut)
-	if oldHost.Success || oldHost.Error == nil || oldHost.Error.Code != "invalid_request" {
-		t.Fatalf("old host must reject the proposed snapshot request: %s", oldHostOut)
+	missingWarehouseOut := executeDataQueryRecords(context.Background(), inv, proposedReq)
+	missingWarehouse := unmarshalDataQuery(t, missingWarehouseOut)
+	if missingWarehouse.Success || missingWarehouse.Error == nil || missingWarehouse.Error.Code != "forbidden" {
+		t.Fatalf("snapshot must require warehouse capability: %s", missingWarehouseOut)
 	}
 	var oldReserved int64
 	if err := db.Raw(`SELECT reserved::bigint FROM stock WHERE id = ?`, torn.ID).Scan(&oldReserved).Error; err != nil {

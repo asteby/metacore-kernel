@@ -1939,6 +1939,16 @@ only, no joins, no projections, no ordering, hard row cap. Guests that need
 richer reads keep using `db_query` with explicit qualified names and
 `db:read <schema>.<table>` grants.
 
+An additive, closed `snapshot_query: "commerce_stock_holds_v1"` request is
+implemented on this import for an authorized, single-statement PostgreSQL
+snapshot of stock, holds and warehouses. It requires explicit capabilities on
+all three logical tables, rejects unsupported restricted scopes and missing
+schema, and never changes the legacy request. Probe with
+`{"abi_probe":"commerce_stock_holds_v1"}` and require the exact response
+markers before using its results. See the full contract and limitations in
+[`rfc/stock-hold-snapshot-v1.md`](rfc/stock-hold-snapshot-v1.md). It is not
+wired to checkout and does not reserve or release inventory.
+
 ### 15.1 Signature
 
 ```

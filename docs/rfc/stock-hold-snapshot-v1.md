@@ -1,9 +1,9 @@
-# Propuesta mínima: instantánea autorizada de stock y holds
+# Contrato mínimo: instantánea autorizada de stock y holds
 
-**Estado: contrato propuesto; no implementado ni habilitado.** Esta propuesta
-no cambia `data_query`, `storefront_cart`, permisos ni el ciclo de vida de
-reservas. Debe implementarse y probarse antes de activar lecturas de holds
-físicos en el carrito.
+**Estado: implementado en el host de kernel del worktree aislado; no
+desplegado ni conectado al checkout.** La variante cerrada de `data_query` no
+crea permisos, migraciones ni reservas y no modifica el ciclo de vida del
+carrito. Requiere un esquema que incluya la columna física propuesta.
 
 ## Por qué hace falta
 
@@ -22,9 +22,9 @@ suponer que los filtros del guest sustituyen las paredes del host no es un
 contrato portable ni seguro. `/api/q` es otro transporte y tampoco promete
 que sus partes compartan instantánea.
 
-## Superficie propuesta
+## Superficie
 
-Ampliar el **mismo import** `data_query`, sin añadir una dependencia WASM que
+Se amplía el **mismo import** `data_query`, sin añadir una dependencia WASM que
 impida instanciar guests en hosts antiguos. Se introduce una solicitud cerrada
 para un único caso de uso, no SQL, JOIN ni columnas arbitrarias:
 
@@ -36,9 +36,9 @@ para un único caso de uso, no SQL, JOIN ni columnas arbitrarias:
 proyecciones, filtros, organización y opciones adicionales que no pertenezcan
 al esquema del contrato. El host antiguo, al faltar `table`, responde error;
 un consumidor nuevo además exige la marca exacta de la respuesta y falla
-cerrado si no existe. Una sonda separada sobre el mismo import puede anunciar
-`commerce_stock_holds_v1`; la sonda anuncia soporte del protocolo, no concede
-acceso a datos ni sustituye la autorización de cada lectura.
+cerrado si no existe. La sonda `{"abi_probe":"commerce_stock_holds_v1"}`
+devuelve `data.probe` con ese nombre y `data.limits`; anuncia soporte, no
+concede acceso a datos ni sustituye la autorización de cada lectura.
 
 Una respuesta exitosa tiene, conceptualmente:
 
@@ -75,18 +75,22 @@ consultas separadas con la opción de consistencia activada.
   Los valores de cantidad deben viajar como decimal exacto, no `float64`.
 - `warehouses`: `id` y `kind` de todos los almacenes referidos por las celdas.
   Un almacén ilegible o ausente, campo requerido ausente o proyección
-  incompleta falla cerrado; no se asume que una celda sea vendible.
+  incompleta falla cerrado; no se asume que una celda sea vendible. Como en
+  inventory, `kind` nulo o vacío representa almacén ordinario; `stock` y
+  `quarantine` son los valores explícitos admitidos. Otro valor falla cerrado.
 - Los campos constituyen una lista cerrada mínima, sujeta a autorización por
   cada recurso. No se publican nombres de cliente ni otros campos. Las
   cantidades deben recibirse como texto decimal exacto y validarse; timestamps
   como RFC3339. `observed_at` es tiempo de base de datos obtenido dentro de la
   misma transacción que establece la instantánea; para decidir si un hold está
-  vivo se usa ese instante, no relojes distintos entre lecturas.
-- Límite propuesto: 4.000 celdas y 4.000 holds por respuesta, 100 productos,
+  vivo se usa ese instante, no relojes distintos entre lecturas. Las cantidades
+  deben ser representables exactamente en milésimas y no superar 2^60
+  milésimas en valor absoluto; no se redondean.
+- Límites: 4.000 celdas y 4.000 holds por respuesta, 100 productos,
   5 segundos y 8 MiB. Detectar `límite + 1` y devolver error
   `snapshot_too_large`, sin datos parciales ni `complete=true`. No paginar
-  entre llamadas: cada página tendría otra instantánea. Los límites finales
-  son decisión de implementación y deben publicarse en la sonda.
+  entre llamadas: cada página tendría otra instantánea. La sonda publica los
+  límites, incluido el máximo de 4.000 almacenes.
 
 ## Garantías que debe cumplir el host
 
@@ -98,20 +102,21 @@ consultas separadas con la opción de consistencia activada.
    enforcer o en modo que solo registra denegaciones, la operación estricta
    debe negarse, salvo una autorización estricta equivalente del embedder.
 2. Resolver **cada** tabla con el mismo `TableResolver` de `data_query` y
-   aplicar en cada una organización del contexto, pared de propietario,
-   entidad/sucursal y borrado lógico. No aceptar la organización del guest.
-   Si el alcance de una tabla puede ocultar holds que afectan al stock visible,
-   rechazar la solicitud; no tratar la ausencia por autorización como cero.
-3. Ejecutar todas las lecturas sobre una sola instantánea PostgreSQL: una
-   sentencia SELECT diseñada por el host, o una transacción `REPEATABLE READ`
-   de solo lectura, con límites y cancelación. Varias sentencias en una
+   aplicar en cada una organización del contexto y borrado lógico. No aceptar
+   la organización del guest. Esta primera versión rechaza cualquier alcance
+   activo de propietario, entidad restringida o contexto de entidad/sucursal,
+   pues todavía no demuestra que no pueda ocultar holds; no trata una
+   denegación como cero.
+3. Ejecutar todas las lecturas sobre una sola instantánea PostgreSQL mediante
+   una sentencia SELECT cerrada del host. Varias sentencias en una
    transacción `READ COMMITTED` no bastan. Si la invocación ya está en una
    transacción, preservar lectura de sus escrituras. Una sentencia única en
    `READ COMMITTED` puede satisfacerlo; si se usan varias sentencias, solo
    proceder cuando el aislamiento de la transacción exterior sea suficiente,
    pues un savepoint no lo eleva. En caso contrario devolver
    `snapshot_unavailable`, no abrir a escondidas otra transacción que pierda
-   las escrituras no confirmadas.
+   las escrituras no confirmadas. Dentro de una transacción exterior se usa un
+   savepoint para que una fuente ausente no aborte la transacción del llamador.
 4. Ante tabla/columna ausente, permisos insuficientes, error, timeout o respuesta
    demasiado grande, devolver error sin datos parciales. No aplicar
    `on_absent=empty` para estos recursos críticos. La lectura no da derecho a
