@@ -15,7 +15,7 @@ func TestAdoptHoldContract(t *testing.T) {
 	if err != nil || len(m) != 2 {
 		t.Fatalf("adopt: %v %v", m, err)
 	}
-	if m[0].Expect["status"] != "active" || m[0].Data["status"] != "converted" || m[1].ID != "9b92c444-3295-5f3c-82db-37a502d2a977" || m[1].Data["quantity"] != "5.000" || m[1].Data["warehouse_id"] != s.WarehouseID {
+	if m[0].RequireFuture != "expires_at" || m[0].Expect["status"] != "active" || m[0].Data["status"] != "converted" || m[1].ID != "9b92c444-3295-5f3c-82db-37a502d2a977" || m[1].Data["quantity"] != "5.000" || m[1].Data["warehouse_id"] != s.WarehouseID {
 		t.Fatalf("incorrect ownership transfer: %+v", m)
 	}
 	if _, err := AdoptHold(s, h, dst, h.ExpiresAt); !errors.Is(err, ErrHoldExpired) {

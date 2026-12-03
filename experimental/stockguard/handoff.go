@@ -24,7 +24,10 @@ type WarehouseHandoff struct {
 // batch does not lock or reread stock: the caller must establish that s is the
 // correct tenant's cell and that all writers preserve hold ownership.
 //
-// Expiry uses a trusted caller clock. Once expired, never create an order or
+// The host must advertise require_future, which checks the persisted expiry
+// against PostgreSQL clock_timestamp() under the row lock. The caller's clock
+// provides an additional early rejection, never the final expiry decision.
+// Once expired, never create an order or
 // promise the stock on this basis: record the confirmed payment for manual
 // reconciliation or refund instead. A stale active hold, including one released
 // concurrently, fails the conditional update and rolls back the reservation.
@@ -44,7 +47,7 @@ func AdoptHold(s Snapshot, h PhysicalHold, dst WarehouseHandoff, now time.Time) 
 		return nil, ErrHoldExpired
 	}
 	reservationID := uuid.NewSHA1(lineID, []byte("warehouse:stock_allocate")).String()
-	hold := Mutation{Op: "update", Table: "stock_holds", Model: "StockHold", ID: h.ID,
+	hold := Mutation{Op: "update", Table: "stock_holds", Model: "StockHold", ID: h.ID, RequireFuture: "expires_at",
 		Expect: map[string]any{"cart_id": h.CartID, "checkout_session_id": h.SessionID,
 			"product_id": h.ProductID, "variant_id": h.VariantID, "physical_stock_cell_id": h.StockCellID,
 			"quantity": h.QuantityMilli / 1000, "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)},

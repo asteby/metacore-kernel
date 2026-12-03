@@ -2255,7 +2255,7 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 Before relying on `expect` or `operation_key`, call the existing `data_batch`
 import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
 The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
-"capabilities":{"expect":true,"operation_key":true}}}` without opening a
+"capabilities":{"expect":true,"operation_key":true,"require_future":true}}}` without opening a
 transaction or executing mutations. `expect` covers both `data_mutate` and
 `data_batch`. A host predating the probe rejects the empty batch. A missing,
 malformed or unsuccessful response, missing marker, or absent/false required
@@ -2264,6 +2264,7 @@ implements this check; pass it the raw response and the capabilities required.
 Probe the host serving the invocation, not a different instance. This indicates
 implementation support, not configuration readiness: a keyed call still fails
 if its idempotency table is unavailable. Ordinary batches remain compatible.
+`require_future` is true only when the invocation uses PostgreSQL.
 
 ```json
 {
@@ -2299,6 +2300,20 @@ current state, and all related quota changes must be in the same batch. Deploy
 the upgraded host before enabling this field: older hosts ignore unknown JSON
 fields and therefore cannot enforce the condition. Callers must not treat an
 older host as safe for conditional writes.
+
+For a PostgreSQL `timestamptz` base column, a create or update may include
+`"require_future":"expires_at"`. The host checks the stored value against
+`clock_timestamp()` within the mutation transaction: after the insert for a
+create and in the locked SQL UPDATE for an update. NULL, a non-future value,
+or a different column type fails the condition; an incompatible SQL type or
+missing column fails the operation. A create must supply an RFC3339 timestamp;
+an update cannot change that column. Only ordinary, non-reserved base columns
+are allowed. A failed condition rolls back the whole batch. The check is the
+decision point, not a promise that commit finishes before the deadline. The
+same option is supported by `data_mutate`. Callers MUST first require the
+`require_future` capability on the host serving the request: older hosts may
+silently ignore the field. A replay of an already committed keyed batch returns
+the saved result even if the deadline has since passed; it performs no writes.
 
 `data_batch` also accepts an optional top-level `operation_key` (nonblank,
 at most 200 bytes). The key is scoped by organization and addon. The first

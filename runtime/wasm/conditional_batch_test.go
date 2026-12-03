@@ -72,3 +72,27 @@ func TestConditionalBatchRejectsInvalidExpect(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFutureGuardRejectsInvalidRequests(t *testing.T) {
+	db, mock, cleanup := newMockGorm(t)
+	defer cleanup()
+	org := uuid.New()
+	bus, _, _ := captureBus(t, "inventory.*")
+	inv := testInvocation(db, bus, org, multiWriteEnforcer("holds"), nil)
+	for _, mutation := range []string{
+		fmt.Sprintf(`{"op":"delete","table":"holds","model":"Hold","id":%q,"require_future":"expires_at"}`, uuid.NewString()),
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_future":"expires_at;drop","data":{"status":"done"}}`, uuid.NewString()),
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_future":"expires_at","data":{"expires_at":"2030-01-01T00:00:00Z"}}`, uuid.NewString()),
+		fmt.Sprintf(`{"op":"update","table":"holds","model":"Hold","id":%q,"require_future":"organization_id","data":{"status":"done"}}`, uuid.NewString()),
+		`{"op":"create","table":"holds","model":"Hold","require_future":"expires_at","data":{"status":"active"}}`,
+		`{"op":"create","table":"holds","model":"Hold","require_future":"expires_at","data":{"expires_at":"tomorrow"}}`,
+	} {
+		out := executeDataBatch(context.Background(), inv, []byte(`{"mutations":[`+mutation+`]}`))
+		if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "invalid_request" {
+			t.Fatalf("invalid guard %s: %s", mutation, out)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}

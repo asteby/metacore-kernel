@@ -71,7 +71,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 	for _, stmt := range []string{
 		`CREATE TABLE stock (id uuid PRIMARY KEY, organization_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, warehouse_id uuid NOT NULL, quantity numeric NOT NULL, reserved numeric NOT NULL, outgoing_transit numeric NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
-		`CREATE TABLE stock_holds (id uuid PRIMARY KEY, organization_id uuid NOT NULL, cart_id uuid NOT NULL, checkout_session_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, physical_stock_cell_id uuid NOT NULL, quantity integer NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+		`CREATE TABLE stock_holds (id uuid PRIMARY KEY, organization_id uuid NOT NULL, cart_id uuid NOT NULL, checkout_session_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, physical_stock_cell_id uuid NOT NULL, quantity integer NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL, nullable_expiry timestamptz, naive_expiry timestamp, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE stock_reservations (id uuid PRIMARY KEY, organization_id uuid NOT NULL, sales_order_id uuid NOT NULL, sales_order_item_id uuid NOT NULL, warehouse_order_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, quantity numeric NOT NULL, status text NOT NULL, reserved_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE physical_order_publications (id uuid PRIMARY KEY, organization_id uuid NOT NULL, checkout_id uuid NOT NULL, hold_id uuid NOT NULL, sales_order_id uuid NOT NULL, sales_order_item_id uuid NOT NULL, warehouse_order_id uuid NOT NULL, reservation_id uuid NOT NULL, payload_text text NOT NULL, payload_sha256 text NOT NULL, state text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 	} {
@@ -415,9 +415,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 		}
 	}
 
-	// Document the missing database-time guard: a batch built before expiry can
-	// still adopt after expiry if the sweeper has not changed the hold. This is
-	// a negative integration finding, not a guarantee of safe late payments.
+	// A stale caller clock cannot adopt a hold already expired by database time.
 	{
 		var dbNow time.Time
 		if err := db.Raw(`SELECT clock_timestamp()`).Scan(&dbNow).Error; err != nil {
@@ -453,14 +451,16 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out := executeDataBatch(context.Background(), inv, request("expired-adoption:"+intent.ID, batch)); !unmarshalBatch(t, out).Success {
-			t.Fatalf("expected to reproduce missing expiry guard: %s", out)
+		if out := executeDataBatch(context.Background(), inv, request("expired-adoption:"+intent.ID, batch)); unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "condition_failed" {
+			t.Fatalf("expired adoption should fail: %s", out)
 		}
-		var adoptedAfterExpiry bool
-		if err := db.Raw(`SELECT status = 'converted' AND expires_at <= clock_timestamp() FROM stock_holds WHERE id = ?`, hold.ID).Scan(&adoptedAfterExpiry).Error; err != nil || !adoptedAfterExpiry {
-			t.Fatalf("expired hold not adopted: %v %v", adoptedAfterExpiry, err)
+		var preserved bool
+		if err := db.Raw(`SELECT status = 'active' AND expires_at <= clock_timestamp() FROM stock_holds WHERE id = ?`, hold.ID).Scan(&preserved).Error; err != nil || !preserved {
+			t.Fatalf("expired hold changed: %v %v", preserved, err)
 		}
 	}
+
+	testPhysicalExpiryRaces(t, db, inv, org, request)
 
 	// An intent becomes ready only in the batch that transfers the hold. The
 	// result of each operation is durable under its key; no event is emitted.

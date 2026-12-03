@@ -61,7 +61,11 @@ caller clock; no database-clock assertion is implemented. Cancel does not
 require expiry. Expired holds still occupy the physical counter until release
 commits.
 
-Both builders require the kernel's `expect` and `operation_key` capabilities.
+Create also requires the PostgreSQL-only `require_future` capability: the host
+checks the stored expiry against `clock_timestamp()` after inserting the hold,
+in the same transaction as the stock CAS. Every caller must probe the actual
+host and fail closed if this capability is absent, since old hosts ignore the
+new field. Release still requires `expect` and `operation_key`.
 Use a stable key and the exact same request for uncertain retries. A replay of
 that operation is idempotent; two different release operations race, so the
 loser receives `condition_failed` and must reread and reconcile. A hold seen
@@ -105,9 +109,11 @@ or duplicate reservation rolls the hold conversion back. This proof assumes
 all writers preserve the physical reservation and does not cover other channels.
 
 At or after the hold expiry the builder returns `ErrHoldExpired`, requiring a
-recorded-payment review/refund path instead of a stock promise. The check uses
-the supplied trusted time, not an atomic database-time condition; an in-flight
-request can commit after the timestamp while the hold is still reserved.
+recorded-payment review/refund path instead of a stock promise. The host also
+checks `expires_at > clock_timestamp()` inside the locked UPDATE. A batch that
+waits past the deadline fails even if the caller's time is stale. The decision
+occurs at that SQL update; commit itself can occur later. The caller must probe
+and require `expect`, `operation_key`, and `require_future`.
 This helper neither records the payment nor sends refunds. The current cart
 can emit an order before converting holds, and warehouse may run before this
 batch: those flows, stable ownership evidence and crash recovery need an
@@ -128,7 +134,7 @@ three writes. `ReviewUnavailableHold` instead moves the same prior state to
 verified payment itself must also be recorded for review by the caller.
 
 Intent creation, adoption and review require the host's `operation_key` and
-`expect`. For an uncertain outcome, replay exactly the originally serialized
+`expect`; adoption also requires `require_future`. For an uncertain outcome, replay exactly the originally serialized
 batch and key; after a confirmed conflict, reread and reconcile. Actor, branch
 and authorization scopes are part of the host fingerprint, so a change of
 context can conflict even on identical bytes. Do not interpret a conflict as
@@ -147,13 +153,9 @@ contract is necessary before integrating the workflow.
 
 An order can currently be materialized only after `order_placed` crosses the
 channel pipeline, whereas the adoption helper requires the order line already
-to exist. That cycle remains unresolved. The experimental expiry check uses a
-caller clock: an old batch submitted or replayed after expiry can still commit
-if the hold remains active. Before activation, enforce the expiry boundary in
-the database transaction or define an equivalent safe linearization, and prove
-payment verification, cancellation, physical release, multi-line orders and
-other writers end to end. No no-oversell guarantee follows from these builders.
-The PostgreSQL host test explicitly reproduces adoption of an active hold after
-`clock_timestamp()` has passed its expiry using a batch built with an earlier
-caller time. This expected reproduction records the missing guard; it does not
-prove late-payment safety.
+to exist. That cycle remains unresolved. The PostgreSQL host test exercises
+creation and adoption blocked until after expiry, plus replay of operations
+committed before expiry. Release expiry still uses caller time and is not safe
+against clock skew. Before activation, prove payment verification, cancellation,
+physical release, multi-line orders and other writers end to end. No no-oversell
+or complete late-payment guarantee follows from these builders.

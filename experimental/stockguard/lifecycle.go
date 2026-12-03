@@ -33,7 +33,8 @@ const (
 
 // CreateHold builds ONE atomic batch: a stock CAS and the corresponding hold.
 // The caller must check host capabilities and submit with a stable operation
-// key and exactly the same bytes on uncertain replay. It must not be deployed
+// key and exactly the same bytes on uncertain replay. The host must advertise
+// require_future; old hosts may silently ignore that field. It must not be deployed
 // until readers and the full payment/warehouse lifecycle support this marker.
 func CreateHold(s Snapshot, h PhysicalHold, now time.Time) ([]Mutation, error) {
 	if !validHoldIdentity(s, h) || strings.TrimSpace(h.CartID) == "" || strings.TrimSpace(h.SessionID) == "" ||
@@ -44,7 +45,7 @@ func CreateHold(s Snapshot, h PhysicalHold, now time.Time) ([]Mutation, error) {
 	if err != nil {
 		return nil, err
 	}
-	hold := Mutation{Op: "create", Table: "stock_holds", Model: "StockHold", ID: h.ID,
+	hold := Mutation{Op: "create", Table: "stock_holds", Model: "StockHold", ID: h.ID, RequireFuture: "expires_at",
 		Data: map[string]any{"cart_id": h.CartID, "checkout_session_id": h.SessionID,
 			"product_id": h.ProductID, "variant_id": h.VariantID, "physical_stock_cell_id": h.StockCellID,
 			"quantity": h.QuantityMilli / 1000, "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)}}

@@ -11,7 +11,7 @@ func TestPhysicalHoldLifecyclePlans(t *testing.T) {
 	s := Snapshot{ID: "cell", ProductID: "p", VariantID: "v", WarehouseID: "w", OnHandMilli: 6000}
 	h := PhysicalHold{ID: "h", CartID: "c", SessionID: "s", ProductID: "p", VariantID: "v", StockCellID: "cell", QuantityMilli: 5000, Status: "active", ExpiresAt: now.Add(time.Hour)}
 	create, err := CreateHold(s, h, now)
-	if err != nil || len(create) != 2 || create[0].Data["reserved"] != "5.000" || create[1].Data["physical_stock_cell_id"] != "cell" || create[1].Data["quantity"] != int64(5) {
+	if err != nil || len(create) != 2 || create[0].Data["reserved"] != "5.000" || create[1].RequireFuture != "expires_at" || create[1].Data["physical_stock_cell_id"] != "cell" || create[1].Data["quantity"] != int64(5) {
 		t.Fatalf("create=%+v err=%v", create, err)
 	}
 	s.ReservedMilli = 5000
