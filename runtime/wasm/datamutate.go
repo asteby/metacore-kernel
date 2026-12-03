@@ -121,6 +121,9 @@ func executeDataMutate(ctx context.Context, inv *invocation, reqJSON []byte) []b
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		return fail("invalid_request", "malformed request JSON: "+err.Error())
 	}
+	if req.Op == "assert" {
+		return fail("invalid_request", "assert is only available within data_batch")
+	}
 	// Guests used to put the deterministic row id in data.id. The contract
 	// stamps id on the request field (and rejects it in data). Lift it so a
 	// create does not die as invalid_request after a marketplace upgrade —
@@ -407,6 +410,41 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 	// each prefixed name is a declared writable column.
 	extData, extInc := partitionExtensionCols(exts, data, inc)
 	switch req.Op {
+	case "assert":
+		if work.Dialector.Name() != "postgres" {
+			return nil, "invalid_request", fmt.Errorf("assert requires PostgreSQL")
+		}
+		columns, err := tableColumns(work, tbl)
+		if err != nil {
+			return nil, "db_error", baseProbeErr(err)
+		}
+		scope, err := resolveOrgScope(work, tbl, columns, own)
+		if err != nil {
+			return nil, "db_error", err
+		}
+		expected, err := decodeDataMutateCols(req.Expect)
+		if err != nil {
+			return nil, "invalid_request", err
+		}
+		stmt := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2"))
+		args := []any{out.rowID, orgID}
+		for _, col := range sortedRawCols(req.Expect) {
+			if expected[col] == nil {
+				stmt += " AND " + quoteIdent(col) + " IS NULL"
+			} else {
+				args = append(args, expected[col])
+				stmt += fmt.Sprintf(" AND %s = $%d", quoteIdent(col), len(args))
+			}
+		}
+		matched, err := queryOneRow(work, stmt+" FOR UPDATE", args...)
+		if err != nil {
+			return nil, "db_error", err
+		}
+		if matched == nil {
+			return nil, "condition_failed", fmt.Errorf("assert precondition did not match")
+		}
+		out.action = "asserted"
+		return out, "", nil
 	case "create":
 		// Placement into the lifecycle: an undeclared initial stage is the
 		// same refusal Update would return. Runs before any INSERT.
@@ -787,8 +825,8 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 	}
 	if req.Expect != nil {
-		if req.Op != "update" || len(req.Expect) == 0 {
-			return fmt.Errorf("expect requires a non-empty object on update")
+		if (req.Op != "update" && req.Op != "assert") || len(req.Expect) == 0 {
+			return fmt.Errorf("expect requires a non-empty object on update or assert")
 		}
 		for col, raw := range req.Expect {
 			if !dataMutateIdentRe.MatchString(col) || (dataMutateReservedCols[col] && col != "deleted_at") || col == ownerColumn {
@@ -806,9 +844,9 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 	}
 	switch req.Op {
-	case "create", "update", "delete":
+	case "create", "update", "delete", "assert":
 	default:
-		return fmt.Errorf("op must be create|update|delete (got %q)", req.Op)
+		return fmt.Errorf("op must be create|update|delete|assert (got %q)", req.Op)
 	}
 	if !dataMutateIdentRe.MatchString(req.Table) {
 		return fmt.Errorf("table must be a logical unqualified identifier (got %q)", req.Table)
@@ -839,6 +877,13 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 		if len(req.Data) > 0 || len(req.Inc) > 0 {
 			return fmt.Errorf("delete takes no data/inc")
+		}
+	case "assert":
+		if _, err := uuid.Parse(req.ID); err != nil {
+			return fmt.Errorf("assert id is required and must be a valid uuid")
+		}
+		if len(req.Expect) == 0 || len(req.Data) > 0 || len(req.Inc) > 0 {
+			return fmt.Errorf("assert requires expect and takes no data/inc")
 		}
 	}
 	for col := range req.Data {

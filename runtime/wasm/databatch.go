@@ -100,7 +100,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
 			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
 			future := inv.db != nil && inv.db.Dialector != nil && inv.db.Dialector.Name() == "postgres"
-			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t}}}`, future, future))
+			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t,"assert_row":%t}}}`, future, future, future))
 		}
 	}
 
@@ -153,12 +153,18 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			return fail("invalid_request", fmt.Sprintf("mutations[%d]: %s", i, err.Error()))
 		}
 		if inv.enforcer != nil {
-			if err := inv.enforcer.CheckCapability(addonKey, "db:write", m.Table); err != nil {
+			kind := "db:write"
+			if m.Op == "assert" {
+				kind = "db:read"
+			}
+			if err := inv.enforcer.CheckCapability(addonKey, kind, m.Table); err != nil {
 				return fail("forbidden", fmt.Sprintf("mutations[%d]: %s", i, err.Error()))
 			}
 		}
-		if code, aErr := refuseAppendOnly(inv, &m); aErr != nil {
-			return fail(code, appendOnlyBatchMsg(i, aErr))
+		if m.Op != "assert" {
+			if code, aErr := refuseAppendOnly(inv, &m); aErr != nil {
+				return fail(code, appendOnlyBatchMsg(i, aErr))
+			}
 		}
 		physical := m.Table
 		if inv.resolveTable != nil {
@@ -274,7 +280,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		// Declarative guards (Host.WithMutationGuard) check the post-mutation
 		// row inside the shared transaction — one violated constraint rolls the
 		// ENTIRE batch back. Deletes are exempt (no resulting row state).
-		if inv.mutationGuard != nil && res.action != "deleted" {
+		if inv.mutationGuard != nil && res.action != "deleted" && res.action != "asserted" {
 			if gErr := inv.mutationGuard(WithOrgID(execCtx, orgID), p.req.Table, res.after); gErr != nil {
 				rollbackScope()
 				return withApprovalDetail(fail(guardErrCode(gErr), fmt.Sprintf("mutations[%d]: %s", i, gErr.Error())), gErr)
@@ -284,7 +290,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		// manifest-declared aggregates over the mutated table in the shared
 		// transaction. Runs for deletes too, with the pre-delete row (see
 		// data_mutate). A failure rolls the ENTIRE batch back.
-		if inv.mutationCompute != nil {
+		if inv.mutationCompute != nil && res.action != "asserted" {
 			computeRow := res.after
 			if res.action == "deleted" {
 				computeRow = res.before
@@ -336,6 +342,9 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	// Publish errors are logged and swallowed: the data is committed, its
 	// side-effects must not undo it.
 	for i, res := range results {
+		if res.action == "asserted" {
+			continue
+		}
 		m := prepared[i].req
 		eventAddon := canonicalEventAddon(inv, m.Model, addonKey)
 		event := fmt.Sprintf("%s.%s.%s", eventAddon, m.Model, res.action)

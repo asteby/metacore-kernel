@@ -2255,7 +2255,7 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 Before relying on `expect` or `operation_key`, call the existing `data_batch`
 import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
 The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
-"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true}}}` without opening a
+"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true,"assert_row":true}}}` without opening a
 transaction or executing mutations. `expect` covers both `data_mutate` and
 `data_batch`. A host predating the probe rejects the empty batch. A missing,
 malformed or unsuccessful response, missing marker, or absent/false required
@@ -2264,7 +2264,7 @@ implements this check; pass it the raw response and the capabilities required.
 Probe the host serving the invocation, not a different instance. This indicates
 implementation support, not configuration readiness: a keyed call still fails
 if its idempotency table is unavailable. Ordinary batches remain compatible.
-`require_future` and `require_expired` are true only when the invocation uses PostgreSQL.
+`require_future`, `require_expired`, and `assert_row` are true only when the invocation uses PostgreSQL.
 
 ```json
 {
@@ -2275,7 +2275,8 @@ if its idempotency table is unavailable. Ordinary batches remain compatible.
 }
 ```
 
-Each element is exactly the `data_mutate` request object (§ 14.2) — same
+Except for the batch-only `assert` operation described below, each element is
+the `data_mutate` request object (§ 14.2) — same
 `op`/`table`/`model`/`id`/`data`/`inc`/`returning` fields, same rules (reserved
 host-stamped columns rejected, `inc` numeric-only, uuid ids, soft-delete aware).
 `organization_id` is absent everywhere: tenant scope ALWAYS comes from the
@@ -2288,7 +2289,7 @@ before changing the row. All entries must match; values are JSON strings,
 numbers, booleans or null (`IS NULL`), and keys are ordinary base-table column
 identifiers (not host-stamped, owner, or extension columns; `deleted_at` is
 allowed for an `IS NULL` live-row check). The object must
-be nonempty and is only valid on updates. The predicate is part of the SQL
+be nonempty and is valid on updates and batch assertions. The update predicate is part of the SQL
 UPDATE, scoped to the same organization and owner; a mismatch returns
 `condition_failed` and rolls back the entire batch without publishing events.
 A missing or inaccessible row returns `not_found`. PostgreSQL locks the row
@@ -2300,6 +2301,17 @@ current state, and all related quota changes must be in the same batch. Deploy
 the upgraded host before enabling this field: older hosts ignore unknown JSON
 fields and therefore cannot enforce the condition. Callers must not treat an
 older host as safe for conditional writes.
+
+A batch may include `{"op":"assert","table":"warehouses","model":"Warehouse",
+"id":"…","expect":{"kind":"stock","deleted_at":null}}`. The host requires
+`db:read` for the table, checks the tenant and owner scope, and uses PostgreSQL
+`SELECT ... FOR UPDATE` in the batch transaction. The row remains locked until
+commit or rollback. A missing or mismatched row returns `condition_failed` and
+rolls back the batch. Assertions do not mutate rows, invoke mutation hooks, emit
+events, or return row contents; `data_mutate` does not accept this operation.
+The caller must probe and require `assert_row` before relying on it. This guards
+the stated row only: it does not protect a missing row, prevent inserts into a
+different table, or make uncooperative writers obey stock capacity.
 
 For a PostgreSQL `timestamptz` base column, a create or update may include
 `"require_future":"expires_at"`. The host checks the stored value against

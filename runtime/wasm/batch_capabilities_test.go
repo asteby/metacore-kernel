@@ -17,7 +17,7 @@ func TestBatchCapabilityProbe(t *testing.T) {
 	if err := guest.RequireDataBatchCapabilities(response, "expect", "operation_key"); err != nil {
 		t.Fatalf("%s: %v", response, err)
 	}
-	if err := guest.RequireDataBatchCapabilities(response, "require_future", "require_expired"); err == nil {
+	if err := guest.RequireDataBatchCapabilities(response, "require_future", "require_expired", "assert_row"); err == nil {
 		t.Fatal("host without PostgreSQL advertised require_future")
 	}
 	oldHost := []byte(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true}}}`)
@@ -31,7 +31,7 @@ func TestBatchCapabilityProbe(t *testing.T) {
 	db, _, cleanup := newMockGorm(t)
 	defer cleanup()
 	response = executeDataBatch(context.Background(), &invocation{db: db}, []byte(guest.DataBatchCapabilitiesProbe))
-	if err := guest.RequireDataBatchCapabilities(response, "expect", "operation_key", "require_future", "require_expired"); err != nil {
+	if err := guest.RequireDataBatchCapabilities(response, "expect", "operation_key", "require_future", "require_expired", "assert_row"); err != nil {
 		t.Fatalf("postgres capability: %s: %v", response, err)
 	}
 	for _, req := range []string{
@@ -58,6 +58,9 @@ func TestFutureGuardFailsClosedOnSQLite(t *testing.T) {
 	}
 	if err := guest.RequireDataBatchCapabilities(executeDataBatch(context.Background(), inv, []byte(guest.DataBatchCapabilitiesProbe)), "require_expired"); err == nil {
 		t.Fatal("SQLite advertised expiry guard")
+	}
+	if err := guest.RequireDataBatchCapabilities(executeDataBatch(context.Background(), inv, []byte(guest.DataBatchCapabilitiesProbe)), "assert_row"); err == nil {
+		t.Fatal("SQLite advertised row assertion")
 	}
 	req := fmt.Sprintf(`{"mutations":[{"op":"update","table":"holds","model":"Hold","id":%q,"require_future":"expires_at","data":{"status":"done"}}]}`, uuid.NewString())
 	out := executeDataBatch(context.Background(), inv, []byte(req))
