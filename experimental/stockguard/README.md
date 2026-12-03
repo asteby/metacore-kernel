@@ -44,6 +44,8 @@ manifests or the full checkout-to-fulfillment path.
 `CreateHold` builds a single batch containing the stock CAS and an active hold
 whose proposed `physical_stock_cell_id` identifies the exact cell. The hold is
 already included in `stock.reserved`; it must not be subtracted a second time.
+Storefront holds have integer quantities: the builder rejects fractional units
+and writes an integer, while the stock counter retains exact decimal precision.
 The field is not installed in the storefront schema or read by its adapters.
 One hold corresponds to one cell; a multi-cell allocation needs a separate,
 atomic design.

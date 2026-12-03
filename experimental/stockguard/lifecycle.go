@@ -13,9 +13,10 @@ var (
 
 // PhysicalHold is the trusted, persisted association between a checkout hold
 // and the exact cell whose reserved counter includes QuantityMilli. The field
-// physical_stock_cell_id is a proposed schema field, not currently installed
-// by storefront_cart. IDs and quantities must come from the server, never a
-// buyer. A hold covers one cell; splitting across cells needs separate holds.
+// physical_stock_cell_id requires the storefront_cart migration. IDs and
+// quantities must come from the server, never a
+// buyer. storefront_cart stores hold quantities as integers, so only whole
+// units are accepted. A hold covers one cell; splitting needs separate holds.
 type PhysicalHold struct {
 	ID, CartID, SessionID, ProductID, VariantID, StockCellID string
 	QuantityMilli                                            int64
@@ -46,7 +47,7 @@ func CreateHold(s Snapshot, h PhysicalHold, now time.Time) ([]Mutation, error) {
 	hold := Mutation{Op: "create", Table: "stock_holds", Model: "StockHold", ID: h.ID,
 		Data: map[string]any{"cart_id": h.CartID, "checkout_session_id": h.SessionID,
 			"product_id": h.ProductID, "variant_id": h.VariantID, "physical_stock_cell_id": h.StockCellID,
-			"quantity": decimal(h.QuantityMilli), "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)}}
+			"quantity": h.QuantityMilli / 1000, "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)}}
 	return []Mutation{stock, hold}, nil
 }
 
@@ -75,7 +76,7 @@ func ReleaseHold(s Snapshot, h PhysicalHold, reason ReleaseReason, now time.Time
 			"reserved": decimal(s.ReservedMilli)}, Data: map[string]any{"reserved": decimal(s.ReservedMilli - h.QuantityMilli)}}
 	hold := Mutation{Op: "update", Table: "stock_holds", Model: "StockHold", ID: h.ID,
 		Expect: map[string]any{"product_id": h.ProductID, "variant_id": h.VariantID, "physical_stock_cell_id": h.StockCellID,
-			"quantity": decimal(h.QuantityMilli), "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)},
+			"quantity": h.QuantityMilli / 1000, "status": "active", "expires_at": h.ExpiresAt.UTC().Format(time.RFC3339Nano)},
 		Data: map[string]any{"status": "released"}}
 	// Same lock order as CreateHold for the stock row; rollback if hold changed.
 	return []Mutation{stock, hold}, nil
@@ -85,5 +86,5 @@ func validHoldIdentity(s Snapshot, h PhysicalHold) bool {
 	return strings.TrimSpace(s.ID) != "" && strings.TrimSpace(s.ProductID) != "" &&
 		strings.TrimSpace(s.VariantID) != "" && strings.TrimSpace(s.WarehouseID) != "" &&
 		strings.TrimSpace(h.ID) != "" && h.StockCellID == s.ID && h.ProductID == s.ProductID &&
-		h.VariantID == s.VariantID && h.QuantityMilli > 0 && h.QuantityMilli <= 1_000_000_000_000
+		h.VariantID == s.VariantID && h.QuantityMilli > 0 && h.QuantityMilli <= 1_000_000_000_000 && h.QuantityMilli%1000 == 0
 }
