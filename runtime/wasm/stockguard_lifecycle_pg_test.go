@@ -1,0 +1,268 @@
+package wasm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asteby/metacore-kernel/experimental/stockguard"
+	"github.com/asteby/metacore-kernel/idempotency"
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+// This exercises the experimental builders with the real kernel batch host.
+// The stock_holds field is a proposed schema, not an installed addon model.
+func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		t.Fatal("TEST_DATABASE_URL must be a PostgreSQL URL")
+	}
+	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminSQL, err := admin.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "ph_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := admin.Exec(`CREATE SCHEMA "` + schema + `"`).Error; err != nil {
+		adminSQL.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec(`DROP SCHEMA IF EXISTS "` + schema + `" CASCADE`).Error; err != nil {
+			t.Errorf("drop schema: %v", err)
+		}
+		if err := adminSQL.Close(); err != nil {
+			t.Errorf("close admin: %v", err)
+		}
+	})
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	db, err := gorm.Open(postgres.Open(u.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
+	store, err := idempotency.NewGormStore(db, idempotency.GormStoreOptions{CleanupInterval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	for _, stmt := range []string{
+		`CREATE TABLE stock (id uuid PRIMARY KEY, organization_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, warehouse_id uuid NOT NULL, quantity numeric NOT NULL, reserved numeric NOT NULL, outgoing_transit numeric NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+		`CREATE TABLE stock_holds (id uuid PRIMARY KEY, organization_id uuid NOT NULL, cart_id uuid NOT NULL, checkout_session_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, physical_stock_cell_id uuid NOT NULL, quantity numeric NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	org := uuid.New()
+	s := stockguard.Snapshot{ID: uuid.NewString(), ProductID: uuid.NewString(), VariantID: uuid.NewString(), WarehouseID: uuid.NewString(), OnHandMilli: 6000}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	h := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: s.ProductID, VariantID: s.VariantID, StockCellID: s.ID, QuantityMilli: 5000, Status: "active", ExpiresAt: now.Add(time.Hour)}
+	if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 6, 0, 0)`, s.ID, org, s.ProductID, s.VariantID, s.WarehouseID).Error; err != nil {
+		t.Fatal(err)
+	}
+	bus, _, _ := captureBus(t, "inventory.*")
+	inv := testInvocation(db, bus, org, multiWriteEnforcer("stock", "stock_holds"), nil)
+	request := func(key string, mutations []stockguard.Mutation) []byte {
+		b, err := json.Marshal(map[string]any{"operation_key": key, "mutations": mutations})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	read := func(wantReserved, wantStatus string, wantCount int64) {
+		t.Helper()
+		var reserved, status string
+		var n int64
+		if err := db.Raw(`SELECT reserved::text FROM stock WHERE id = ?`, s.ID).Scan(&reserved).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, h.ID).Scan(&status).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Table("stock_holds").Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		if reserved != wantReserved || status != wantStatus || n != wantCount {
+			t.Fatalf("reserved=%s status=%s holds=%d", reserved, status, n)
+		}
+	}
+	create, err := stockguard.CreateHold(s, h, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createReq := request("create:"+h.ID, create)
+	for i := 0; i < 2; i++ {
+		out := executeDataBatch(context.Background(), inv, createReq)
+		if e := unmarshalBatch(t, out); !e.Success {
+			t.Fatalf("create/replay: %s", out)
+		}
+	}
+	read("5.000", "active", 1)
+	s.ReservedMilli = 5000
+	if _, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now); !errors.Is(err, stockguard.ErrNotExpired) {
+		t.Fatalf("early expiry: %v", err)
+	}
+	expire, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel, err := stockguard.ReleaseHold(s, h, stockguard.Cancel, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := [][]byte{request("expire:"+h.ID, expire), request("cancel:"+h.ID, cancel)}
+	start := make(chan struct{})
+	results := make(chan struct {
+		index int
+		out   []byte
+	}, 2)
+	for i := range reqs {
+		go func(i int) {
+			<-start
+			results <- struct {
+				index int
+				out   []byte
+			}{i, executeDataBatch(context.Background(), inv, reqs[i])}
+		}(i)
+	}
+	close(start)
+	winner, failed := -1, 0
+	for range reqs {
+		r := <-results
+		e := unmarshalBatch(t, r.out)
+		if e.Success {
+			if winner != -1 {
+				t.Fatal("both release operations won")
+			}
+			winner = r.index
+		} else if e.Error.Code == "condition_failed" {
+			failed++
+		} else {
+			t.Fatalf("release: %s", r.out)
+		}
+	}
+	if winner < 0 || failed != 1 {
+		t.Fatalf("winner=%d failed=%d", winner, failed)
+	}
+	read("0.000", "released", 1)
+	if out := executeDataBatch(context.Background(), inv, reqs[winner]); !unmarshalBatch(t, out).Success {
+		t.Fatalf("release replay: %s", out)
+	}
+	read("0.000", "released", 1)
+
+	// A concurrent voucher extension invalidates the old expiry snapshot; the
+	// counter update rolls back when the hold's expiry precondition fails.
+	s.ReservedMilli = 0
+	h.ID = uuid.NewString()
+	create, err = stockguard.CreateHold(s, h, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := executeDataBatch(context.Background(), inv, request("create:"+h.ID, create)); !unmarshalBatch(t, out).Success {
+		t.Fatalf("second create: %s", out)
+	}
+	s.ReservedMilli = 5000
+	stale, err := stockguard.ReleaseHold(s, h, stockguard.Expire, now.Add(2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newExpiry := h.ExpiresAt.Add(3 * time.Hour)
+	if err := db.Exec(`UPDATE stock_holds SET expires_at = ? WHERE id = ?`, newExpiry, h.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := executeDataBatch(context.Background(), inv, request("stale:"+h.ID, stale))
+	if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "condition_failed" {
+		t.Fatalf("stale expiry: %s", out)
+	}
+	read("5.000", "active", 2)
+	h.ExpiresAt = newExpiry
+	cancel, err = stockguard.ReleaseHold(s, h, stockguard.Cancel, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Conversion wins a race against a cancellation built from an old read.
+	// A failed hold CAS must roll back the already attempted counter update.
+	if err := db.Exec(`UPDATE stock_holds SET status = 'converted' WHERE id = ?`, h.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	out = executeDataBatch(context.Background(), inv, request("converted:"+h.ID, cancel))
+	if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "condition_failed" {
+		t.Fatalf("converted hold: %s", out)
+	}
+	read("5.000", "converted", 2)
+	// Restore this fixture to exercise successful cancellation separately.
+	if err := db.Exec(`UPDATE stock_holds SET status = 'active' WHERE id = ?`, h.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if out := executeDataBatch(context.Background(), inv, request("cancel:"+h.ID, cancel)); !unmarshalBatch(t, out).Success {
+		t.Fatalf("cancel: %s", out)
+	}
+	read("0.000", "released", 2)
+
+	// Both clients start from the same last-unit snapshot. The physical CAS
+	// and StockHold insertion commit together, so only one hold is created.
+	last := stockguard.Snapshot{ID: uuid.NewString(), ProductID: s.ProductID, VariantID: uuid.NewString(), WarehouseID: s.WarehouseID, OnHandMilli: 1000}
+	if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 1, 0, 0)`, last.ID, org, last.ProductID, last.VariantID, last.WarehouseID).Error; err != nil {
+		t.Fatal(err)
+	}
+	lastReqs := make([][]byte, 2)
+	for i := range lastReqs {
+		candidate := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: last.ProductID, VariantID: last.VariantID, StockCellID: last.ID, QuantityMilli: 1000, Status: "active", ExpiresAt: now.Add(time.Hour)}
+		mutations, err := stockguard.CreateHold(last, candidate, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lastReqs[i] = request("last:"+candidate.ID, mutations)
+	}
+	start3 := make(chan struct{})
+	results3 := make(chan []byte, 2)
+	for i := range lastReqs {
+		go func(i int) { <-start3; results3 <- executeDataBatch(context.Background(), inv, lastReqs[i]) }(i)
+	}
+	close(start3)
+	wins, losses := 0, 0
+	for range lastReqs {
+		out := <-results3
+		e := unmarshalBatch(t, out)
+		if e.Success {
+			wins++
+		} else if e.Error.Code == "condition_failed" {
+			losses++
+		} else {
+			t.Fatalf("last unit: %s", out)
+		}
+	}
+	var lastReserved string
+	var lastHolds int64
+	if err := db.Raw(`SELECT reserved::text FROM stock WHERE id = ?`, last.ID).Scan(&lastReserved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("stock_holds").Where("physical_stock_cell_id = ? AND status = ?", last.ID, "active").Count(&lastHolds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if wins != 1 || losses != 1 || lastReserved != "1.000" || lastHolds != 1 {
+		t.Fatalf("last unit wins=%d losses=%d reserved=%s holds=%d", wins, losses, lastReserved, lastHolds)
+	}
+}

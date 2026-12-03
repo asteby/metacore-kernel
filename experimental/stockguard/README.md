@@ -1,0 +1,80 @@
+# Experimental: compare-and-set of one variant stock cell
+
+This package is an unconnected building block. It does not enable launch sales
+or change the behavior of any addon. `StrictVariant` builds one kernel
+`data_batch` update for an existing exact `(product, variant, warehouse)`
+stock row. It rejects the entire quantity unless
+`quantity - reserved - outgoing_transit` covers it. The host's `expect`
+checks those counters and the cell identity while holding the row lock; a
+concurrent change fails the batch with `condition_failed`. The caller must
+reread and rebuild after a conflict, then recheck capacity.
+
+Submit the mutation in the **same** `data_batch` as a durable reservation or
+claim with a stable ID. The caller must ensure the claim refers to the same
+tenant, cell, product, variant, warehouse and quantity as the guarded update;
+this helper does not validate the other mutations. For safe replay, use a stable `operation_key` and the
+exact same serialized request on an uncertain outcome; a confirmed conflict
+may be re-read and rebuilt. Require the host capabilities `expect` and
+`operation_key` before attempting it. Numeric preconditions and the new
+reserved value are decimal strings, avoiding conversion through the host's
+JSON floating-point decoder. Callers must parse database quantities exactly
+into thousandths and reject unknown values and nonzero extra precision.
+
+This is not a complete stock invariant. It does not protect against existing
+writers that bypass this guard, aggregate availability across warehouses,
+product-level pools, existing checkout holds, quarantine or lot eligibility,
+nor payment, handoff or fulfillment. The experimental release builder below
+also requires every participant to follow its ownership contract. It
+must not be used to advertise a no-oversell guarantee until all competing
+writers and the complete reservation lifecycle share a compatible protocol.
+The guard relies on the kernel's tenant-scoped PostgreSQL execution and does
+not provide that guarantee on other storage backends.
+
+`runtime/wasm/stockguard_variant_pg_test.go` uses the actual kernel batch host
+and an isolated temporary schema in `TEST_DATABASE_URL`. It tests two
+concurrent claims against one unit, rollback of the losing reservation,
+concurrent idempotent replay, a changed transit counter, variant and tenant
+isolation, operation-key conflicts, and a 5-of-6 physical claim. It also
+reproduces the missing stock-write grant and the fact that the current soft
+hold expiry mutation does not release a physical reservation. It does not exercise real addon
+manifests or the full checkout-to-fulfillment path.
+
+## Experimental physical hold lifecycle
+
+`CreateHold` builds a single batch containing the stock CAS and an active hold
+whose proposed `physical_stock_cell_id` identifies the exact cell. The hold is
+already included in `stock.reserved`; it must not be subtracted a second time.
+The field is not installed in the storefront schema or read by its adapters.
+One hold corresponds to one cell; a multi-cell allocation needs a separate,
+atomic design.
+
+`ReleaseHold` builds a batch that decreases that cell's `reserved` and changes
+the same hold from `active` to `released`. It conditions the stock update on
+cell identity and the observed counter, and conditions the hold update on its
+identity, amount, status and exact expiration. A simultaneous expiry, cancel,
+extension, conversion or stock-counter change causes a conflict and rolls back
+both writes. Expiry is rejected before `expires_at` according to the trusted
+caller clock; no database-clock assertion is implemented. Cancel does not
+require expiry. Expired holds still occupy the physical counter until release
+commits.
+
+Both builders require the kernel's `expect` and `operation_key` capabilities.
+Use a stable key and the exact same request for uncertain retries. A replay of
+that operation is idempotent; two different release operations race, so the
+loser receives `condition_failed` and must reread and reconcile. A hold seen
+as `released` or `converted` alone does not prove who changed the counter.
+All counter writers and the hold marker must respect the same ownership
+invariant; checking a shared counter cannot prove that a particular reservation
+was not already released by some uncoordinated writer.
+
+The PostgreSQL `TestPhysicalHoldLifecyclePostgres` uses the real host with a
+temporary schema representing the proposed field. It covers a 5-of-6 claim,
+same-key replay, concurrent cancel/expiry, an extended expiry and a converted
+hold, and competing claims for the last unit. The schema is a test fixture,
+not a migration or an installed storefront model.
+
+This is not a payment or warehouse handoff: warehouse currently makes its own
+reservation, and a late payment can arrive after expiry. Neither can be
+connected until ownership transfer, recovery and reconciliation are defined
+and tested end to end. Stock lots, quarantine, aggregate cells, clock skew,
+other channels and nonparticipating stock writers are also outside its proof.
