@@ -80,8 +80,8 @@ unsupported reservations fail closed. The stock update also asserts its
 product, variant and selected warehouse inside the transaction. A new partial backorder is refused before
 the reservation batch because it is not yet atomic with that batch. The guard
 does not adopt an existing cart hold. When the gate is requested, warehouse
-reassignment and dispatch that would reassign or pick lines fail before their
-first mutation; the default path is unchanged. Atomic reassignment and dispatch,
+reassignment, picking, and dispatch that would reassign or pick lines fail before their
+first stock mutation; the default path is unchanged. Atomic reassignment and dispatch,
 backorder promotion and stock-reduction writers remain unintegrated. This
 invocation setting is not a durable policy and cannot safely enable checkout.
 
@@ -125,3 +125,42 @@ SQL. A caller-controlled transaction setting or capability probe alone cannot
 enforce that boundary. Role separation or an equivalently enforced database
 interface, an audited migration of existing claims, and atomic order/payment
 handoff must be designed and verified before any policy can be activated.
+
+### Evidence and required database boundary
+
+This is a deployment-architecture limitation, not an assertion about the
+privileges of a particular production database:
+
+* `host/app.go` passes the same `cfg.DB` to the migration runner and dynamic
+  CRUD. `runtime/wasm/wasm.go` takes a caller-provided DB, and `dbexec.go`
+  executes capability-authorized DML through that handle. In the reviewed Ops
+  checkout, `backend/services/dispatch_wire.go` passes its `db` to WASM and
+  points SQL execution at `public`; `backend/handlers/dynamic_create_kernel.go`
+  passes `db` to dynamic CRUD. The actual deployed roles, inherited grants,
+  external connections, and topology have not been audited here.
+* `TestPhysicalRealManifestPostgres/legacy_writer_bypass_evidence` installs
+  actual addon schemas and grants, then commits a guarded logical hold for the
+  last unit. A concurrent warehouse `data_mutate` waits for the stock row lock,
+  resumes after that commit and increments `reserved` without consulting the
+  hold. Both claims commit for one unit. This is an intentionally adversarial
+  regression demonstration in a disposable database, not a successful
+  no-oversell test. A later enforced boundary must invert this expectation.
+* A PostgreSQL table owner can change its triggers and grants; superusers and
+  applicable role memberships can bypass a purported application boundary.
+  A guest-set transaction variable or a capability probe is not a credential.
+  An unconditional revoke in the current migration would also remove the
+  privileges needed by existing CRUD, addon migrations and legacy channels.
+
+The safe transition needs a separately provisioned migration/owner role and a
+runtime role that cannot own or alter protected objects, inherit their owner,
+disable triggers, assume a privileged role or bypass the write interface.
+An independently owned, schema-qualified interface must validate tenant,
+product/variant, quantity and lifecycle ownership under a shared transaction
+lock; all effective direct grants (including inherited and PUBLIC grants)
+must be audited. Its durable policy and protected writes must be serialized
+with activation, in-flight old writers and reconciliation. Installation must
+fail closed when the role/trigger/function state or schema is ambiguous, and
+must preserve unprotected products and ordinary deployments. Only after each
+writer, external integration and payment/warehouse handoff is adapted and
+tested under the restricted role can the policy permit protected sales. No
+such migration, privilege transition or activation is implemented here.

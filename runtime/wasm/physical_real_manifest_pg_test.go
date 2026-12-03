@@ -306,8 +306,85 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	t.Run("warehouse guarded reservation", func(t *testing.T) { testProtectedWarehouseReservation(t, db, warehouseManifest) })
 	t.Run("warehouse actual allocation guest", func(t *testing.T) { testWarehouseAllocationGuest(t, db, root, warehouseManifest) })
 	t.Run("warehouse versus cart actual guests", func(t *testing.T) { testWarehouseCartRace(t, db, root, warehouseManifest, cartManifest) })
+	t.Run("legacy writer bypass evidence", func(t *testing.T) { testLegacyWriterBypass(t, db, warehouseManifest, cartManifest) })
 	t.Run("real checkout guest logical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, false) })
 	t.Run("real checkout guest physical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, true) })
+}
+
+// Documents why the opt-in protocol is not an enforcement boundary. The old
+// host's ordinary mutation waits for the row lock, then commits without ever
+// checking the logical hold. This intentionally reproduces an unsafe state in
+// a disposable database; remove or invert it once the DB boundary is enforced.
+func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest) {
+	org := uuid.New()
+	p, v, w, cell := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if err := db.Exec(`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'LEG','Legacy test','stock')`, w, org).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,1,0,0)`, cell, org, p, v, w).Error; err != nil {
+		t.Fatal(err)
+	}
+	bus, _, _ := captureBus(t, "no-events-match-this")
+	ctx := context.Background()
+	guarded := testInvocation(db, bus, org, enforcerWithCaps("storefront_cart", cm.Capabilities), nil)
+	guarded.addonKey = "storefront_cart"
+	tx := db.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	guarded.tx = tx
+	hold := uuid.NewString()
+	req, _ := json.Marshal(map[string]any{
+		"commerce_reservation_v1": map[string]any{"product_id": p, "variant_id": v},
+		"mutations":               []any{map[string]any{"op": "create", "table": "stock_holds", "model": "StockHold", "id": hold, "require_future": "expires_at", "data": map[string]any{"cart_id": uuid.NewString(), "checkout_session_id": uuid.NewString(), "product_id": p, "variant_id": v, "quantity": 1, "status": "active", "expires_at": "2099-01-01T00:00:00Z"}}},
+	})
+	if out := executeDataBatch(ctx, guarded, req); !unmarshalBatch(t, out).Success {
+		t.Fatalf("guarded hold: %s", out)
+	}
+	var pid int
+	if err := tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+		t.Fatal(err)
+	}
+	legacy := testInvocation(db, bus, org, enforcerWithCaps("warehouse", wm.Capabilities), nil)
+	legacy.addonKey = "warehouse"
+	mutation, _ := json.Marshal(map[string]any{"op": "update", "table": "stock", "model": "Stock", "id": cell, "inc": map[string]any{"reserved": 1}})
+	done := make(chan []byte, 1)
+	go func() { done <- executeDataMutate(ctx, legacy, mutation) }()
+	waiting := false
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		var n int64
+		if db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))`, pid).Scan(&n).Error == nil && n > 0 {
+			waiting = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !waiting {
+		t.Fatal("legacy mutation did not wait for the guarded row")
+	}
+	if err := tx.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-done:
+		var result struct {
+			Success bool `json:"success"`
+		}
+		if json.Unmarshal(out, &result) != nil || !result.Success {
+			t.Fatalf("legacy mutation did not commit: %s", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("legacy mutation timed out")
+	}
+	var holds int64
+	var reserved string
+	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND id=? AND status='active'`, org, hold).Scan(&holds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Raw(`SELECT reserved::text FROM stock WHERE organization_id=? AND id=?`, org, cell).Scan(&reserved).Error; err != nil || holds != 1 || reserved != "1.0000" {
+		t.Fatalf("expected competing claims on one unit: holds=%d reserved=%s err=%v", holds, reserved, err)
+	}
 }
 
 // Both contestants are their actual WASM entry points with the installed
@@ -611,8 +688,9 @@ func testWarehouseAllocationGuest(t *testing.T, db *gorm.DB, root string, wm man
 	orderID := uuid.NewString()
 	invoke("handle_WarehouseOrder_dispatch", map[string]any{"id": orderID, "payload": map[string]any{"pick": false, "lines": []any{map[string]any{"id": reservation.ID, "warehouse_id": otherWH}}}}, false)
 	invoke("handle_WarehouseOrder_dispatch", map[string]any{"id": orderID, "payload": map[string]any{"pick": true}}, false)
-	var state struct{ WarehouseID, Status, OldReserved, NewReserved string }
-	if err := db.Raw(`SELECT r.warehouse_id, r.status, s.reserved::text old_reserved, d.reserved::text new_reserved FROM stock_reservations r JOIN stock s ON s.id=? JOIN stock d ON d.id=? WHERE r.id=?`, cell, otherCell, reservation.ID).Scan(&state).Error; err != nil || state.WarehouseID != w || state.Status != "reserved" || state.OldReserved != "6.0000" || state.NewReserved != "0.0000" {
+	invoke("handle_StockReservation_pick", map[string]any{"id": reservation.ID}, false)
+	var state struct{ WarehouseID, Status, OldReserved, NewReserved, OldQuantity string }
+	if err := db.Raw(`SELECT r.warehouse_id, r.status, s.reserved::text old_reserved, d.reserved::text new_reserved, s.quantity::text old_quantity FROM stock_reservations r JOIN stock s ON s.id=? JOIN stock d ON d.id=? WHERE r.id=?`, cell, otherCell, reservation.ID).Scan(&state).Error; err != nil || state.WarehouseID != w || state.Status != "reserved" || state.OldReserved != "6.0000" || state.NewReserved != "0.0000" || state.OldQuantity != "6.0000" {
 		t.Fatalf("protected reassignment or dispatch changed state: %+v %v", state, err)
 	}
 }
