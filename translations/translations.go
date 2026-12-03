@@ -61,11 +61,11 @@ type Options struct {
 	// (v3.Model.TranslatableFields()).
 	Fields []string
 	// Locales are the languages the destination offers, in any BCP-47 form;
-	// they are normalized with Language. Patching needs at least one
-	// language besides Source.
+	// they are normalized with Language. An explicitly supplied Source need
+	// not be offered by the destination.
 	Locales []string
-	// Source is the language of the source columns. Empty = Locales[0]
-	// (the OPS convention: default language first).
+	// Source is the stable language of the source columns. Empty = Locales[0]
+	// for compatibility with callers using the original convention.
 	Source string
 }
 
@@ -135,21 +135,17 @@ func (o Options) AllowedLocales() []string {
 	if src == "" && len(o.Locales) > 0 {
 		src = Language(o.Locales[0])
 	}
+	// An empty default is not a source language. In particular, an empty
+	// entry in Locales must not make an otherwise invalid policy patchable.
+	if src == "" {
+		return nil
+	}
 	var out []string
-	srcOffered := false
 	for _, l := range o.Locales {
 		l = Language(l)
-		if l == src {
-			srcOffered = true
-		}
 		if l != "" && l != src && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
-	}
-	// Fail closed: a source language the destination does not offer is an
-	// inconsistent policy, so nothing is patchable.
-	if !srcOffered {
-		return nil
 	}
 	return out
 }
@@ -189,6 +185,12 @@ func Apply(current []byte, patches []Patch, opts Options) (Result, error) {
 
 	bag := map[string]json.RawMessage{}
 	if t := strings.TrimSpace(string(current)); t != "" && t != "null" {
+		// Legacy JSONB may contain the JSON object encoded as a string.
+		// Unwrap exactly one layer; unrelated keys remain raw JSON.
+		var legacy string
+		if json.Unmarshal([]byte(t), &legacy) == nil {
+			t = strings.TrimSpace(legacy)
+		}
 		if err := json.Unmarshal([]byte(t), &bag); err != nil {
 			return Result{}, fmt.Errorf("%w: %v", ErrInvalidStored, err)
 		}

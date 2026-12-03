@@ -92,6 +92,11 @@ func (s *Service) checkAccess(ctx context.Context, user modelbase.AuthUser, mode
 // authorize is the single gate of every dynamic operation: the model's
 // AccessPolicy (which can only narrow) AND the capability check.
 func (s *Service) authorize(ctx context.Context, user modelbase.AuthUser, model string, instance any, action modelbase.AccessAction) error {
+	if scope := inlineScope(ctx); scope != nil && scope.authorize != nil {
+		if err := scope.authorize(ctx, user, model, action); err != nil {
+			return err
+		}
+	}
 	if err := s.checkAccess(ctx, user, model, instance, action); err != nil {
 		return err
 	}
@@ -123,7 +128,7 @@ func (s *Service) isSingleton(model string, instance any, meta *modelbase.TableM
 // findSingletonID returns the id of the organization's row of a singleton
 // model, "" when there is none. Soft-deleted rows do not count.
 func (s *Service) findSingletonID(ctx context.Context, user modelbase.AuthUser, tableName string, instance any) (string, error) {
-	q := s.scope.ScopeQuery(s.db.WithContext(ctx).Table(tableName), user)
+	q := s.scope.ScopeQuery(s.queryDB(ctx).WithContext(ctx).Table(tableName), user)
 	q = scopeSoftDelete(q, instance)
 	var ids []string
 	if err := q.Limit(1).Pluck("id", &ids).Error; err != nil {

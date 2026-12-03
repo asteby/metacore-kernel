@@ -404,8 +404,8 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			BranchID:      dynamic.EventBranchID(ctx, res.before, res.after),
 			AddonKey:      eventAddon,
 			CorrelationID: dynamic.CorrelationIDFromContext(ctx),
-			Before:        res.before,
-			After:         res.after,
+			Before:        projectEventRow(inv, m.Table, res.before),
+			After:         projectEventRow(inv, m.Table, res.after),
 		}
 		if err := inv.bus.Publish(dynamic.WithoutStageAuthority(ctx), "kernel", event, orgID, payload); err != nil && inv.logger != nil {
 			inv.logger.Printf("metacore.wasm data_batch publish_error addon=%s event=%s err=%v",

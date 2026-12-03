@@ -129,7 +129,8 @@ type invocation struct {
 	// (Host.WithMutationGuard) run after every data_mutate/data_batch create
 	// or update, inside the transaction, against the post-mutation row keyed
 	// by LOGICAL table. non-nil error → rollback + constraint_violation.
-	mutationGuard func(ctx context.Context, logicalTable string, row map[string]any) error
+	eventRowProjector func(logicalTable string, row map[string]any) map[string]any
+	mutationGuard     func(ctx context.Context, logicalTable string, row map[string]any) error
 	// mutationCompute is the embedder-injected declarative COMPUTE pass
 	// (Host.WithMutationCompute): after every data_mutate/data_batch create,
 	// update AND delete it maintains the manifest-declared aggregates over the
