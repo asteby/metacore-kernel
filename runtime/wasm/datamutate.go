@@ -321,8 +321,8 @@ func executeDataMutate(ctx context.Context, inv *invocation, reqJSON []byte) []b
 		BranchID:      dynamic.EventBranchID(ctx, before, after),
 		AddonKey:      eventAddon,
 		CorrelationID: dynamic.CorrelationIDFromContext(ctx),
-		Before:        before,
-		After:         after,
+		Before:        projectEventRow(inv, req.Table, before),
+		After:         projectEventRow(inv, req.Table, after),
 	}
 	if err := inv.bus.Publish(dynamic.WithoutStageAuthority(ctx), "kernel", event, orgID, payload); err != nil && inv.logger != nil {
 		inv.logger.Printf("metacore.wasm data_mutate publish_error addon=%s event=%s err=%v",
@@ -1164,4 +1164,12 @@ func beginMutationScope(inv *invocation, execCtx context.Context) (work *gorm.DB
 		return nil, nil, nil, work.Error
 	}
 	return work, func() { _ = work.Rollback() }, func() error { return work.Commit().Error }, nil
+}
+
+// projectEventRow protects the event bus without altering the response or DB row.
+func projectEventRow(inv *invocation, table string, row map[string]any) map[string]any {
+	if row == nil || inv.eventRowProjector == nil {
+		return row
+	}
+	return inv.eventRowProjector(table, row)
 }
