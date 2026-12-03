@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/asteby/metacore-kernel/lifecycle"
 	"github.com/asteby/metacore-kernel/manifest"
 	v3 "github.com/asteby/metacore-kernel/manifest/v3"
+	"github.com/asteby/metacore-kernel/security"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -91,7 +93,7 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	inst := (&installer.Installer{DB: db, KernelVersion: "3.99.0", RuntimeVersion: "99.0.0", AllowUnsigned: true, Lifecycles: lifecycle.NewRegistry(), Broadcaster: installer.NoopBroadcaster{}}).WithMigrationSchema(func(string) string { return "public" }).WithModelMaterializer(materialize)
 	org := uuid.New()
 	var cartManifest manifest.Manifest
-	for _, name := range []string{"products", "inventory", "warehouse", "storefront_cart"} {
+	for _, name := range []string{"products", "inventory", "warehouse", "storefront_cart", "storefront_api", "customers", "locations", "region_mx"} {
 		dir := filepath.Join(root, "packages", name)
 		raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 		if err != nil {
@@ -128,6 +130,11 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	}
 	if err := actualCartCaps.CheckCapability("storefront_cart", "db:write", "stock"); err == nil {
 		t.Fatal("cart manifest unexpectedly grants stock writes")
+	}
+	for _, table := range []string{"carts", "cart_lines", "checkout_sessions", "stock_holds", "store_state"} {
+		if err := actualCartCaps.CheckCapability("storefront_cart", "db:write", table); err != nil {
+			t.Fatalf("cart logical table grant %s: %v", table, err)
+		}
 	}
 	for _, p := range [][2]string{{"stock", "variant_id"}, {"warehouses", "kind"}, {"stock_holds", "physical_stock_cell_id"}, {"checkout_sessions", "physical_stock_required"}, {"stock_reservations", "warehouse_id"}} {
 		var count int64
@@ -291,6 +298,208 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	}
 	t.Run("physical checkout creation", func(t *testing.T) { testPhysicalCreationRealManifest(t, db, org) })
 	t.Run("common reservation race", func(t *testing.T) { testCommonReservationRealManifest(t, db) })
+	t.Run("real checkout guest logical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, false) })
+	t.Run("real checkout guest physical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, true) })
+}
+
+// Compiles and invokes the actual guest route on tables installed from the
+// source manifests. No fake cart host or reconstructed logical wire is used.
+func testLogicalCheckoutGuest(t *testing.T, db *gorm.DB, root string, cartManifest manifest.Manifest, physicalFirst bool) {
+	path := filepath.Join(t.TempDir(), "storefront_cart.wasm")
+	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-trimpath", "-o", path, ".")
+	cmd.Dir = filepath.Join(root, "packages", "storefront_cart", "backend", "wasm")
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "GOOS=") && !strings.HasPrefix(e, "GOARCH=") && !strings.HasPrefix(e, "GOWORK=") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GOOS=wasip1", "GOARCH=wasm", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build actual guest: %v %s", err, out)
+	}
+	guestBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := uuid.New()
+	product, variant, warehouse, cell, pickup, cart := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	physicalCart, physicalSession := uuid.NewString(), uuid.NewString()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO products (id,organization_id,name,sku,unit_price,track_inventory,is_active,published) VALUES (?,?,'Real product','REAL',10,true,true,true)`, []any{product, org}},
+		{`INSERT INTO product_variants (id,organization_id,product_id,name,sku,is_active) VALUES (?,?,?,'Variant','REAL-V',true)`, []any{variant, org, product}},
+		{`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'E2E','Warehouse','stock')`, []any{warehouse, org}},
+		{`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,6,5,0)`, []any{cell, org, product, variant, warehouse}},
+		{`INSERT INTO storefront_settings (id,organization_id,name,currency_code,stock_policy) VALUES (?,?, 'Shop','MXN','enforce')`, []any{uuid.NewString(), org}},
+		{`INSERT INTO storefront_pickup_points (id,organization_id,name,warehouse_id,is_active) VALUES (?,?,'Pickup',?,true)`, []any{pickup, org, warehouse}},
+		{`INSERT INTO store_state (id,organization_id,store_open) VALUES (?,?,true)`, []any{uuid.NewString(), org}},
+		{`INSERT INTO carts (id,organization_id,currency_code,status,buyer_email,delivery_method,delivery_branch_id) VALUES (?,?,'MXN','active','a@example.com','pickup',?)`, []any{cart, org, pickup}},
+		{`INSERT INTO carts (id,organization_id,currency_code,status) VALUES (?,?,'MXN','active')`, []any{physicalCart, org}},
+		{`INSERT INTO cart_lines (id,organization_id,cart_id,product_id,variant_id,quantity,sku,title) VALUES (?,?,?,?,?,1,'REAL-V','Real product')`, []any{uuid.NewString(), org, cart, product, variant}},
+	} {
+		if err := db.Exec(q.sql, q.args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := idempotency.NewGormStore(db, idempotency.GormStoreOptions{CleanupInterval: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx := context.Background()
+	bus, _, _ := captureBus(t, "storefront_cart.StockHold.created")
+	host, err := NewHost(ctx, security.Compile("storefront_cart", cartManifest.Capabilities), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close(ctx) })
+	host.WithDurableEmits(false).WithBus(bus).WithDB(db).WithEnforcer(enforcerWithCaps("storefront_cart", cartManifest.Capabilities))
+	if cartManifest.Backend == nil {
+		t.Fatal("manifest has no backend")
+	}
+	if err := host.Load(ctx, "storefront_cart", guestBytes, cartManifest.Backend); err != nil {
+		t.Fatal(err)
+	}
+	if !physicalFirst {
+		// Ordinary product without a variant retains the default checkout path.
+		normalProduct, normalCell, normalCart := uuid.NewString(), uuid.NewString(), uuid.NewString()
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO products (id,organization_id,name,sku,unit_price,track_inventory,is_active,published) VALUES (?,?,'Normal product','NORMAL',10,true,true,true)`, []any{normalProduct, org}},
+			{`INSERT INTO stock (id,organization_id,product_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,1,0,0)`, []any{normalCell, org, normalProduct, warehouse}},
+			{`INSERT INTO carts (id,organization_id,currency_code,status,buyer_email,delivery_method,delivery_branch_id) VALUES (?,?,'MXN','active','a@example.com','pickup',?)`, []any{normalCart, org, pickup}},
+			{`INSERT INTO cart_lines (id,organization_id,cart_id,product_id,quantity,sku,title) VALUES (?,?,?,?,1,'NORMAL','Normal product')`, []any{uuid.NewString(), org, normalCart, normalProduct}},
+		} {
+			if err := db.Exec(q.sql, q.args...).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		normalReq, _ := json.Marshal(map[string]any{"addon": "storefront_cart", "route": "cart_checkout", "method": "POST", "params": map[string]string{"id": normalCart}, "body": map[string]any{"payment_method": "manual", "return_url": "https://tienda.mx/gracias"}, "org": org.String()})
+		normalOut, err := host.InvokeFor(ctx, org, uuid.New(), "storefront_cart", "cart_checkout", normalReq, map[string]string{"payment_methods": "manual"})
+		var result struct {
+			Status int `json:"status"`
+		}
+		if err != nil || json.Unmarshal(normalOut, &result) != nil || result.Status != 201 {
+			t.Fatalf("normal checkout changed: %s %v", normalOut, err)
+		}
+	}
+	req, _ := json.Marshal(map[string]any{"addon": "storefront_cart", "route": "cart_checkout", "method": "POST", "params": map[string]string{"id": cart}, "headers": map[string]string{"idempotency-key": "e2e-logical"}, "body": map[string]any{"payment_method": "manual", "return_url": "https://tienda.mx/gracias"}, "org": org.String()})
+	settings := map[string]string{"logical_reservation_barrier_v1": "true", "payment_methods": "manual"}
+	// Physical checkout is deliberately not exposed by a route. Use the exact
+	// pinned wire produced by its private builder and the real batch host, with
+	// a test-only stock-write grant. The logical side runs the actual WASM API.
+	physicalRaw, err := os.ReadFile("testdata/physical_checkout_reservation_batch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	physicalText := string(physicalRaw)
+	for _, pair := range [][2]string{{"10000000-0000-4000-8000-000000000003", product}, {"10000000-0000-4000-8000-000000000031", variant}, {"50000000-0000-4000-8000-000000000001", warehouse}, {"40000000-0000-4000-8000-000000000001", cell}, {"82000000-0000-4000-8000-000000000001", physicalCart}, {"81000000-0000-4000-8000-000000000001", physicalSession}, {"851d6a80-05c2-584c-a79b-579230ff1eef", uuid.NewString()}, {"606dea86-4265-523a-8f92-d8f2e95c938b", uuid.NewString()}} {
+		physicalText = strings.ReplaceAll(physicalText, pair[0], pair[1])
+	}
+	physicalCaps := append([]manifest.Capability(nil), cartManifest.Capabilities...)
+	physicalCaps = append(physicalCaps, manifest.Capability{Kind: "db:write", Target: "stock"})
+	physicalInv := testInvocation(db, bus, org, enforcerWithCaps("storefront_cart", physicalCaps), nil)
+	physicalInv.addonKey = "storefront_cart"
+	blocker := db.Begin()
+	if err := blocker.Exec(`SELECT pg_advisory_xact_lock(hashtextextended('commerce-reservation-v1:' || ?::text || ':' || ?::text,0))`, org, product).Error; err != nil {
+		blocker.Rollback()
+		t.Fatal(err)
+	}
+	var pid int
+	if err := blocker.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
+		blocker.Rollback()
+		t.Fatal(err)
+	}
+	type invokeResult struct {
+		raw []byte
+		err error
+	}
+	logicalDone := make(chan invokeResult, 1)
+	startLogical := func() {
+		go func() {
+			raw, e := host.InvokeFor(ctx, org, uuid.New(), "storefront_cart", "cart_checkout", req, settings)
+			logicalDone <- invokeResult{raw, e}
+		}()
+	}
+	physicalDone := make(chan []byte, 1)
+	startPhysical := func() { go func() { physicalDone <- executeDataBatch(ctx, physicalInv, []byte(physicalText)) }() }
+	waitFor := func(target int64) bool {
+		for deadline := time.Now().Add(7 * time.Second); time.Now().Before(deadline); {
+			var n int64
+			if db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' AND ?=ANY(pg_blocking_pids(pid))`, pid).Scan(&n).Error == nil && n >= target {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	if physicalFirst {
+		startPhysical()
+	} else {
+		startLogical()
+	}
+	if !waitFor(1) {
+		blocker.Rollback()
+		select {
+		case result := <-logicalDone:
+			t.Fatalf("logical checkout did not wait: %s %v", result.raw, result.err)
+		default:
+			t.Fatal("first reservation did not reach product lock")
+		}
+	}
+	if physicalFirst {
+		startLogical()
+	} else {
+		startPhysical()
+	}
+	if !waitFor(2) {
+		blocker.Rollback()
+		t.Fatal("physical reservation did not reach product lock")
+	}
+	if err := blocker.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	var logical invokeResult
+	select {
+	case logical = <-logicalDone:
+	case <-time.After(12 * time.Second):
+		t.Fatal("logical checkout timed out")
+	}
+	var physical []byte
+	select {
+	case physical = <-physicalDone:
+	case <-time.After(12 * time.Second):
+		t.Fatal("physical reservation timed out")
+	}
+	if logical.err != nil {
+		t.Fatal(logical.err)
+	}
+	var envelope struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal(logical.raw, &envelope); err != nil {
+		t.Fatalf("real checkout response: %s %v", logical.raw, err)
+	}
+	physicalResult := unmarshalBatch(t, physical)
+	var logicalHolds, physicalHolds int64
+	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active' AND physical_stock_cell_id IS NULL`, org, cart).Scan(&logicalHolds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND cart_id=? AND status='active' AND physical_stock_cell_id=?`, org, physicalCart, cell).Scan(&physicalHolds).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !physicalFirst && envelope.Status == 201 && !physicalResult.Success && logicalHolds == 1 && physicalHolds == 0 {
+		return
+	}
+	if physicalFirst && envelope.Status == 503 && physicalResult.Success && logicalHolds == 0 && physicalHolds == 1 {
+		return
+	}
+	t.Fatalf("real route race inconsistent: checkout=%s physical=%s logical_holds=%d physical_holds=%d", logical.raw, physical, logicalHolds, physicalHolds)
 }
 
 func testCommonReservationRealManifest(t *testing.T, db *gorm.DB) {

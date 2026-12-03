@@ -49,6 +49,19 @@ this contract. In particular the current cart manifest does not grant stock
 write access. The private cart physical-creation adapter negotiates the barrier,
 but no production checkout calls it.
 
+The existing logical checkout has an internal, off-by-default invocation gate
+`logical_reservation_barrier_v1`. When explicitly supplied it submits a single
+variant hold through this barrier and rejects unsupported tracked carts without
+creating a checkout. Untracked-only carts and the default mode keep their
+existing path. This gate is not declared as an operator setting and is not a
+production activation mechanism: an omitted setting selects the legacy path,
+and the host settings resolver falls back to the caller-supplied base on error.
+A durable, downgrade-resistant policy is required before this can enforce
+participation across instances. Do not enable a physical route on this basis.
+The legacy post-write verification reads holds without trusting physical
+markers; it can double-count a physical reservation and reject a valid logical
+checkout. Integrate an authoritative snapshot before mixing the two routes.
+
 ## Writer inventory in the reviewed addon checkout
 
 The paths below identify families and shared mutation builders, rather than
@@ -57,7 +70,7 @@ All remain outside this opt-in contract unless explicitly noted.
 
 | Writer | Relevant paths | Integration work |
 | --- | --- | --- |
-| Cart checkout | `storefront_cart/backend/wasm/cartsvc/checkout.go`, `stockhold.go` | Logical holds currently use an ordinary batch and post-write verification; support multi-line, pooled and preorder policies before migration. |
+| Cart checkout | `storefront_cart/backend/wasm/cartsvc/checkout.go`, `logical_reservation.go`, `stockhold.go` | The protected single-variant path is integrated behind an internal off-by-default gate; support multi-line, pooled and preorder policies, plus durable enforcement, before migration. |
 | Late payment/refund | `cartsvc/refund.go`, `pay.go`, `physical_payment_review.go` | Late holds and payment review need lifecycle-safe decisions and explicit reconciliation; never recreate an unprotected hold. |
 | Cart release/conversion | `cartsvc/admin.go`, `stockhold.go`, `quota.go`, `cancel.go` | Existing logical and physical lifecycle guards need the same lock ordering and atomic handoff; preserve idempotence and expiry rules. |
 | Warehouse allocation and reassignment | `warehouse/backend/wasm/allocate.go`, `stock_cells.go`, `reservation_policy.go`, `warehouse_plan.go` | `bumpReserved` uses an unbounded standalone increment and can create a cell; other reservation/reassignment batches also modify `reserved`. Scope, permissions, backorder and whole-order atomicity must be resolved. |
