@@ -880,7 +880,10 @@ func (s *Service) fetchRows(ctx context.Context, user modelbase.AuthUser, model,
 	if err != nil {
 		return nil, err
 	}
-	db, err := s.scopeOrDeny(s.tableDB(ctx, s.db.WithContext(ctx), table, instance), instance, user)
+	// Internal callers may already hold the parent's transaction. Reading the
+	// children through the pool would miss uncommitted rows and can deadlock a
+	// one-connection pool; queryDB keeps the read on that transaction.
+	db, err := s.scopeOrDeny(s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), table, instance), instance, user)
 	if err != nil {
 		return nil, err
 	}

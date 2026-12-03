@@ -12,7 +12,7 @@ import (
 
 // Update con `_children` (inline_children_update.go): cada relación nombrada se
 // sincroniza con las filas enviadas — con `id` actualiza, sin `id` crea, lo que
-// falta se borra — y todo es atómico con el padre. Arnés de inline_children_test.go
+// falta se borra — con compensación si un hijo falla. Arnés de inline_children_test.go
 // (IcRule/IcTier/IcNote/IcSecret y, de otro addon, IcProduct/IcPrice/IcGhost).
 
 func icPriceByMarket(t *testing.T, db *gorm.DB, productID string) map[string]map[string]any {
