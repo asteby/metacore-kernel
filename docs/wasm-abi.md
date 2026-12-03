@@ -2240,6 +2240,21 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 
 ### 16.2 Request contract
 
+#### Capability discovery for conditional and idempotent batches
+
+Before relying on `expect` or `operation_key`, call the existing `data_batch`
+import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
+The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
+"capabilities":{"expect":true,"operation_key":true}}}` without opening a
+transaction or executing mutations. `expect` covers both `data_mutate` and
+`data_batch`. A host predating the probe rejects the empty batch. A missing,
+malformed or unsuccessful response, missing marker, or absent/false required
+capability must stop the dependent operation. `guest.RequireDataBatchCapabilities`
+implements this check; pass it the raw response and the capabilities required.
+Probe the host serving the invocation, not a different instance. This indicates
+implementation support, not configuration readiness: a keyed call still fails
+if its idempotency table is unavailable. Ordinary batches remain compatible.
+
 ```json
 {
   "mutations": [
@@ -2256,6 +2271,81 @@ host-stamped columns rejected, `inc` numeric-only, uuid ids, soft-delete aware).
 invocation context, never from the guest. Mutations run in array order, so a row
 created earlier in the batch is visible to a later mutation in the same
 transaction.
+
+An update may include `"expect":{"status":"active"}` to require equality
+before changing the row. All entries must match; values are JSON strings,
+numbers, booleans or null (`IS NULL`), and keys are ordinary base-table column
+identifiers (not host-stamped, owner, or extension columns; `deleted_at` is
+allowed for an `IS NULL` live-row check). The object must
+be nonempty and is only valid on updates. The predicate is part of the SQL
+UPDATE, scoped to the same organization and owner; a mismatch returns
+`condition_failed` and rolls back the entire batch without publishing events.
+A missing or inaccessible row returns `not_found`. PostgreSQL locks the row
+before evaluating update policies. The same `expect` field is accepted by
+`data_mutate`. Existing requests without it retain their previous behavior.
+
+For a hold, both confirmation and release must use `expect` against the same
+current state, and all related quota changes must be in the same batch. Deploy
+the upgraded host before enabling this field: older hosts ignore unknown JSON
+fields and therefore cannot enforce the condition. Callers must not treat an
+older host as safe for conditional writes.
+
+`data_batch` also accepts an optional top-level `operation_key` (nonblank,
+at most 200 bytes). The key is scoped by organization and addon. The first
+successful batch stores its complete response in the same database transaction
+as its writes. A retry with the same JSON content (object key order and
+whitespace do not matter) and the same actor, branch, owner and entity scope
+returns that response without repeating writes or events. A changed request or
+security context returns `idempotency_conflict`. Failed batches do not reserve
+the key; they may be retried. Records do not expire automatically. The host
+must provision `metacore_idempotency_keys` using `idempotency.GormStore.Migrate`
+before using this option; without the table, keyed calls fail closed. The key
+is optional and calls without it keep their prior behavior. Deploy the host
+upgrade before using the field: older hosts silently ignore it. Event delivery
+remains best effort, not a durable outbox. When the host invokes a guest inside
+an outer transaction, its eventual commit or rollback also governs the saved
+result and writes.
+
+#### Inventory feed `BatchSnapshot` integration
+
+For each existing stock cell, attach the snapshot to its stock update, for
+example `{"op":"update","table":"stock","model":"Stock","id":"<stock_row_id>","expect":{"product_id":"<product_id>","warehouse_id":"<warehouse_id>","variant_id":null,"quantity":12,"deleted_at":null},"inc":{"quantity":-2}}`.
+Use the variant UUID instead of null for a variant cell. The ID selects the
+same physical row; the four other predicates verify the cell identity,
+balance and live status at update time. Include every stock update and its
+corresponding movement creates in the same batch. A missing, inaccessible,
+changed, replaced or soft-deleted row aborts the batch (`not_found` or
+`condition_failed`); the caller must replan rather than apply a stale delta.
+
+For a snapshot of an absent cell, create the stock row in the same batch as
+its movement, with the exact product, warehouse and variant identity. This is
+safe against concurrent inserts only when the live stock table has an enforced
+unique constraint on `(organization_id, product_id, warehouse_id, variant_id)`
+that treats null variants as equal and excludes soft-deleted rows. Inventory
+migration 017 can skip its index when duplicates exist, so the integration must
+verify the actual live index before allowing absent-cell creates; fail closed
+if it is missing. An insert uniqueness error means replan. A zero-balance
+existing row must use the guarded update, never the absent-cell create path.
+These rules require one stock mutation per expected cell and depend on every
+writer respecting the database constraint. `expect` alone cannot lock absence.
+The addon host must translate `BatchSnapshot` into these mutations; the kernel
+does not automatically translate the addon's in-memory `snapshotPrecondition`.
+
+To audit the deployed schema, resolve the physical stock relation through the
+same table resolver used for the write, then inspect its `pg_index` rows joined
+to `pg_class`/`pg_namespace` and `pg_get_indexdef(indexrelid)`, including
+`indisunique`, `indisvalid`, `indisready`, `indislive`, and
+`pg_get_expr(indpred, indrelid)`. Check the actual key expressions and predicate,
+not the index name or migration version. Migration 017 uses a `COALESCE` UUID
+sentinel expression and `WHERE deleted_at IS NULL`; earlier migration 009 can
+also provide uniqueness through two complementary partial indexes. Verify all
+identity columns and NULL semantics, including nullable non-variant columns,
+against the actual schema. A catalog snapshot alone is not a durable runtime
+guarantee: DDL could drop an index between inspection and insertion. Runtime
+enforcement must validate under a lock that prevents relevant DDL through commit,
+or rely on an operational invariant preventing index changes; reject an absent
+cell if that guarantee cannot be established. The generic ABI does not expose
+catalog inspection to guests and does not assert this inventory-specific rule.
 
 ### 16.3 Security
 

@@ -34,12 +34,13 @@ const DataMutateEnvelopeVersion = 1
 // is deliberately absent: tenant scope ALWAYS comes from the invocation
 // context (same rule as event_emit), never from the guest.
 type dataMutateRequest struct {
-	Op        string                     `json:"op"`    // create | update | delete
-	Table     string                     `json:"table"` // logical, unqualified
-	Model     string                     `json:"model"` // canonical ModelKey → CanonicalEvent.Model
-	ID        string                     `json:"id"`    // required for update/delete; optional on create
-	Data      map[string]json.RawMessage `json:"data"`  // create: columns; update: absolute SETs
-	Inc       map[string]json.RawMessage `json:"inc"`   // update only: SET col = col + delta (atomic)
+	Op        string                     `json:"op"`     // create | update | delete
+	Table     string                     `json:"table"`  // logical, unqualified
+	Model     string                     `json:"model"`  // canonical ModelKey → CanonicalEvent.Model
+	ID        string                     `json:"id"`     // required for update/delete; optional on create
+	Data      map[string]json.RawMessage `json:"data"`   // create: columns; update: absolute SETs
+	Inc       map[string]json.RawMessage `json:"inc"`    // update only: SET col = col + delta (atomic)
+	Expect    map[string]json.RawMessage `json:"expect"` // update only: atomic equality preconditions
 	Returning *bool                      `json:"returning"`
 }
 
@@ -523,8 +524,12 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if err != nil {
 			return nil, "db_error", err
 		}
+		selectStmt := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2"))
+		if len(req.Expect) > 0 && work.Dialector.Name() == "postgres" {
+			selectStmt += " FOR UPDATE"
+		}
 		before, err := queryOneRow(work,
-			fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2")),
+			selectStmt,
 			out.rowID, orgID)
 		if err != nil {
 			return nil, "db_error", err
@@ -532,6 +537,29 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if before == nil {
 			return nil, "not_found",
 				fmt.Errorf("row %s not found in %s for this organization", out.rowID, req.Table)
+		}
+		if len(req.Expect) > 0 {
+			expected, e := decodeDataMutateCols(req.Expect)
+			if e != nil {
+				return nil, "invalid_request", e
+			}
+			check := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2"))
+			args := []any{out.rowID, orgID}
+			for _, col := range sortedRawCols(req.Expect) {
+				if expected[col] == nil {
+					check += " AND " + quoteIdent(col) + " IS NULL"
+				} else {
+					args = append(args, expected[col])
+					check += fmt.Sprintf(" AND %s = $%d", quoteIdent(col), len(args))
+				}
+			}
+			matched, e := queryOneRow(work, check, args...)
+			if e != nil {
+				return nil, "db_error", e
+			}
+			if matched == nil {
+				return nil, "condition_failed", fmt.Errorf("update precondition did not match")
+			}
 		}
 		out.before = before
 		if err := own.guardOwnerInput(work, tbl, columns, data, inc, before); err != nil {
@@ -577,14 +605,31 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 			sets = append(sets, fmt.Sprintf(`"updated_by_id" = $%d`, n))
 			args = append(args, dynamic.ActorOrSystem(actorID))
 		}
-		stmt := fmt.Sprintf("UPDATE %s SET %s WHERE id = $%d AND %s RETURNING *",
+		stmt := fmt.Sprintf("UPDATE %s SET %s WHERE id = $%d AND %s",
 			tbl, strings.Join(sets, ", "), n+1, scope.predicate(fmt.Sprintf("$%d", n+2)))
 		args = append(args, out.rowID, orgID)
+		expected, err := decodeDataMutateCols(req.Expect)
+		if err != nil {
+			return nil, "invalid_request", err
+		}
+		for _, col := range sortedRawCols(req.Expect) {
+			value := expected[col]
+			if value == nil {
+				stmt += " AND " + quoteIdent(col) + " IS NULL"
+			} else {
+				args = append(args, value)
+				stmt += fmt.Sprintf(" AND %s = $%d", quoteIdent(col), len(args))
+			}
+		}
+		stmt += " RETURNING *"
 		after, err := queryOneRow(work, stmt, args...)
 		if err != nil {
 			return nil, "db_error", err
 		}
 		if after == nil {
+			if len(req.Expect) > 0 {
+				return nil, "condition_failed", fmt.Errorf("update precondition did not match")
+			}
 			return nil, "not_found",
 				fmt.Errorf("row %s vanished during update in %s", out.rowID, req.Table)
 		}
@@ -674,6 +719,25 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 // the data/inc field matrix per op. Reserved (host-stamped) columns are
 // rejected so the tenant boundary and the timestamps stay host-owned.
 func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionTable) error {
+	if req.Expect != nil {
+		if req.Op != "update" || len(req.Expect) == 0 {
+			return fmt.Errorf("expect requires a non-empty object on update")
+		}
+		for col, raw := range req.Expect {
+			if !dataMutateIdentRe.MatchString(col) || (dataMutateReservedCols[col] && col != "deleted_at") || col == ownerColumn {
+				return fmt.Errorf("invalid expect column %q", col)
+			}
+			var value any
+			if err := json.Unmarshal(raw, &value); err != nil {
+				return fmt.Errorf("invalid expect value for %q", col)
+			}
+			switch value.(type) {
+			case nil, string, bool, float64:
+			default:
+				return fmt.Errorf("expect.%s must be a scalar or null", col)
+			}
+		}
+	}
 	switch req.Op {
 	case "create", "update", "delete":
 	default:
@@ -721,6 +785,15 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 	}
 	return nil
+}
+
+func sortedRawCols(cols map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(cols))
+	for key := range cols {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // liftGuestCreateID moves data.id onto the top-level request id on create.
