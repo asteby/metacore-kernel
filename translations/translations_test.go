@@ -19,6 +19,15 @@ func del(loc, field string, exp *string) Patch {
 	return Patch{Locale: loc, Field: field, Expected: exp, Delete: true}
 }
 
+func TestApplyRejectsEmptySource(t *testing.T) {
+	for _, locales := range [][]string{{"", "en"}, {"  ", "es", "en"}} {
+		_, err := Apply(nil, []Patch{upd("en", "name", nil, s("Name"))}, Options{Fields: []string{"name"}, Locales: locales})
+		if !errors.Is(err, ErrNotMultilingual) {
+			t.Fatalf("locales %v: got %v, want ErrNotMultilingual", locales, err)
+		}
+	}
+}
+
 // htmlEscaped mirrors encoding/json: <, > and & inside stored strings are written as unicode escapes.
 func htmlEscaped(s string) string {
 	bs := string(rune(92))
@@ -207,8 +216,6 @@ func TestApplyNotMultilingual(t *testing.T) {
 		"source twice":         {Fields: opts.Fields, Locales: []string{"es", "es-MX", "ES"}},
 		"blank entries":        {Fields: opts.Fields, Locales: []string{"es", " ", ""}},
 		"explicit source only": {Fields: opts.Fields, Locales: []string{"en", "en-US"}, Source: "en"},
-		"source not offered":   {Fields: opts.Fields, Locales: []string{"en"}, Source: "es"},
-		"source not offered 2": {Fields: opts.Fields, Locales: []string{"en", "fr"}, Source: "es"},
 	} {
 		_, err := Apply([]byte(`{}`), []Patch{upd("en", "name", nil, s("x"))}, o)
 		if !errors.Is(err, ErrNotMultilingual) {
@@ -225,6 +232,35 @@ func TestApplySourceLocaleNeverPatchable(t *testing.T) {
 	var le *LocaleNotAllowedError
 	if !errors.As(err, &le) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestApplySourceIsIndependentOfDestination(t *testing.T) {
+	us := Options{Fields: []string{"name"}, Source: "es", Locales: []string{"en-US"}}
+	result, err := Apply([]byte(`{"fr":{"name":"Chemise"}}`), []Patch{upd("en", "name", nil, s("Shirt"))}, us)
+	if err != nil || result.New != `{"en":{"name":"Shirt"},"fr":{"name":"Chemise"}}` {
+		t.Fatalf("US translation: %s, %v", result.New, err)
+	}
+	_, err = Apply([]byte(result.New), []Patch{upd("en", "name", nil, s("Other"))}, us)
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("stale patch: %v", err)
+	}
+	_, err = Apply(nil, []Patch{upd("es", "name", nil, s("Camisa"))}, us)
+	var locale *LocaleNotAllowedError
+	if !errors.As(err, &locale) {
+		t.Fatalf("source patch: %v", err)
+	}
+	_, err = Apply(nil, []Patch{upd("en", "name", nil, s("Shirt"))}, Options{Fields: us.Fields, Source: "es", Locales: []string{"es-MX"}})
+	if !errors.Is(err, ErrNotMultilingual) {
+		t.Fatalf("MX only offers source: %v", err)
+	}
+}
+
+func TestApplyLegacyJSONString(t *testing.T) {
+	result, err := Apply([]byte(`"{\"fr\":{\"name\":\"Chemise\"}}"`), []Patch{upd("en", "name", nil, s("Shirt"))}, opts)
+	if err != nil || result.New != `{"en":{"name":"Shirt"},"fr":{"name":"Chemise"}}` {
+		t.Fatalf("legacy JSONB: %s, %v", result.New, err)
 	}
 }
 

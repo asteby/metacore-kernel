@@ -32,12 +32,12 @@ res, err := translations.Apply(currentJSON, []translations.Patch{
     {Locale: "en", Field: "description", Expected: &d, Delete: true}, // borrar
 }, translations.Options{
     Fields:  def.TranslationFields,     // del manifest
-    Locales: []string{"es-MX", "en-US"}, // politica de idiomas que inyecta el host
-    Source:  "es",                       // vacio = Locales[0]
+    Locales: []string{"en-US"}, // idiomas que ofrece el destino
+    Source:  "es",               // idioma estable de las columnas fuente
 })
 ```
 
-El paquete no lee mercados, sucursales ni base de datos: la politica de idiomas (derivada del pais de la sucursal) la calcula el host y la pasa en `Options`.
+El paquete no lee mercados, sucursales ni base de datos: el host pasa los idiomas ofrecidos por el destino y el idioma fuente estable del contenido. El destino no tiene que ofrecer el idioma fuente: un mercado US puede ofrecer solo `en` y editar una traduccion inglesa de columnas fuente en `es`.
 
 Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translations.go`:
 
@@ -51,6 +51,7 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 - Errores de politica (el host responde 422), se validan antes de mezclar: `*LocaleNotAllowedError` (`translation_locale_not_allowed`), `*FieldNotTranslatableError` (`translation_field_not_translatable`), `ErrNotMultilingual` (menos de dos idiomas efectivos), `ErrInvalidPatch` (lista vacia o de mas de 256, par repetido, actualizacion sin valor).
 - `ErrInvalidStored`: el JSON guardado no tiene la forma `{idioma: {campo: texto}}` en lo que se toca. Lo que no se toca (idiomas y campos desconocidos, el idioma fuente) se conserva tal cual.
 - Entrada vacia, `null` y `{}` equivalen a "sin traducciones".
+- Un objeto JSONB antiguo guardado como cadena JSON se lee y se escribe como objeto; las claves no tocadas se conservan. La guarda optimista del host debe comparar el valor original real, pues `Result.Old` contiene el objeto normalizado.
 - `Result.Old` es el JSON canonico (claves ordenadas) previo, util como guarda optimista en el UPDATE; `Result.New` el resultante.
 
 ### Idiomas
@@ -61,7 +62,7 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 
 - Los idiomas se normalizan a lengua (OPS comparaba el texto tal cual).
 - El idioma fuente se excluye por valor, no por posicion: en OPS un perfil con el idioma fuente repetido (`["es","es","en"]`) habria permitido parchear el fuente.
-- Si `Source` no esta entre los `Locales` del destino, el paquete falla cerrado con `ErrNotMultilingual` (OPS exigia al menos 2 idiomas).
+- Si `Source` se indica explicitamente no necesita estar entre `Locales`; los idiomas ofrecidos distintos de la fuente son editables. El `Source` vacio conserva la convencion anterior `Locales[0]`.
 - Borrar exige `Delete: true`; un parche sin `Value` ni `Delete` es `ErrInvalidPatch`. El host que migre desde OPS debe mapear `value: null` a `Delete: true`.
 - La validacion de forma del cuerpo HTTP (los cuatro claves `locale/field/expected/value`, distinguir clave ausente de `null`) sigue siendo del host; el paquete recibe parches ya tipados.
 
