@@ -11,6 +11,7 @@ import (
 	"github.com/asteby/metacore-kernel/metadata"
 	"github.com/asteby/metacore-kernel/modelbase"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // A failed child must not leave any parent field, including fiscal_data JSONB,
@@ -77,10 +78,11 @@ func TestInlineAtomic_PostgresRollbackFiscalJSON(t *testing.T) {
 	if err := db.Exec(`INSERT INTO `+items+` (id,organization_id,product_id,market,price) VALUES (?,?,?,?,?)`, item, user.orgID, product, "us", 42).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.Update(context.Background(), "PriceAtomicProduct", user, product, map[string]any{
+	guard := &WriteGuard{Field: "name", Stale: func(any) (bool, error) { return false, nil }}
+	_, err := svc.UpdateGuardedWithTx(context.Background(), "PriceAtomicProduct", user, product, map[string]any{
 		"name": "after", "fiscal_data": map[string]any{"tax": "after"},
 		"_children": map[string]any{"prices": []any{map[string]any{"id": item.String(), "market": "us", "price": 49.99}}},
-	})
+	}, guard, func(context.Context, *gorm.DB) error { return nil })
 	if !errors.Is(err, childFailure) {
 		t.Fatalf("expected forced child failure, got %v", err)
 	}

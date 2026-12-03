@@ -57,8 +57,8 @@ var ErrStaleWrite = errors.New("dynamic: guarded write is stale")
 // that does not yet participate in its transaction.
 var ErrAtomicRelatedWritesUnsupported = errors.New("dynamic: atomic companion write does not support related rows")
 
-// SupportsAtomicInlineChildren identifies kernels whose guarded updates include
-// supported flat inline children in the parent transaction.
+// SupportsAtomicInlineChildren identifies kernels whose explicit companion
+// APIs include supported flat inline children in the parent transaction.
 func (s *Service) SupportsAtomicInlineChildren() bool { return true }
 
 // IsAtomicInlineUnsupported allows hosts compiled against older kernel
@@ -291,7 +291,8 @@ func lockBySelect(tx *gorm.DB) bool {
 // row yields ErrStaleWrite with nothing written or published. ErrRecordNotFound
 // means the row is gone (deleted since the caller read it). Hooks, validation,
 // the canonical "updated" event and audit stamps are exactly Update's. g is
-// required.
+// required. Inline children use Update's legacy compensation boundary; only
+// UpdateGuardedWithTx and UpdateGuardedWithTxAndInlineAuth make them atomic.
 func (s *Service) UpdateGuarded(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID, input map[string]any, g *WriteGuard) (map[string]any, error) {
 	if err := g.check(); err != nil {
 		return nil, err

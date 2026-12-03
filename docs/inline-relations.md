@@ -223,9 +223,16 @@ An `id` that is not a child of this parent (or is repeated) is a field error
 `_children.<relation>.<i>.id` / `not_found`. The sync reads up to 1000 existing
 children per relation.
 
-Updates use one transaction for the parent, existing-child plan and flat child
-CRUD, including an `UpdateGuardedWithTx` companion. Shape, identity, permission,
-validation or child-write failures roll it all back, including JSON columns.
+Ordinary `Update` and `UpdateGuarded` use the historical flow: the parent is
+saved before child CRUD, with best-effort compensation after a child failure.
+This is not atomic: compensation skips JSON values and cannot retract events or
+other post-commit effects. A guard on the parent does not extend its transaction
+to children.
+
+The opt-in `UpdateGuardedWithTx` and `UpdateGuardedWithTxAndInlineAuth` APIs use
+one transaction for the parent, existing-child plan, flat child CRUD and the
+host companion. Shape, identity, permission, validation or child-write failures
+roll it all back, including JSON columns.
 Events and after hooks run after commit; before hooks receive the transaction and
 may veto the operation. In-memory post-commit callbacks are not a durable outbox,
 and external effects of before hooks cannot be rolled back. Existing children

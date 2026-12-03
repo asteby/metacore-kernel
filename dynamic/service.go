@@ -1400,8 +1400,10 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	if err := s.refuseIfRowCondition(ctx, model, "update", user, id); err != nil {
 		return nil, err
 	}
-	inlineRaw, atomicInline := input[InlineChildrenKey]
-	atomicInline = atomicInline && inlineScope(ctx) == nil && !o.deleting()
+	inlineRaw, inlineSent := input[InlineChildrenKey]
+	// Only the explicit companion APIs opt in to strict atomic child writes.
+	// Ordinary Update and UpdateGuarded retain their historical inline path.
+	atomicInline := inlineSent && o != nil && o.companion != nil && inlineScope(ctx) == nil && !o.deleting()
 	if atomicInline {
 		delete(input, InlineChildrenKey)
 	}
@@ -1488,6 +1490,20 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	}
 	if err := s.checkDocumentLines(ctx, user, model, docLines, id.String()); err != nil {
 		return nil, err
+	}
+
+	// The compatibility path plans before saving the parent and applies the
+	// regular child CRUD after it. Its rollback is best-effort compensation.
+	var inlineSync *inlineSyncPlan
+	if !atomicInline && !o.deleting() {
+		var inlineVE *ValidationError
+		inlineSync, inlineVE, err = s.planInlineChildrenUpdate(ctx, model, user, id.String(), input)
+		if err != nil {
+			return nil, err
+		}
+		if inlineVE != nil {
+			return nil, inlineVE
+		}
 	}
 
 	// core runs the load/evaluate/save against execDB. inTx reports whether it
@@ -1806,7 +1822,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 							}
 						}
 					}
-					if err := s.applyInlineChildrenUpdate(withOwnerInherit(tctx, ownerOf(before)), user, plan, id.String()); err != nil {
+					if err := s.applyInlineChildrenUpdateAtomic(withOwnerInherit(tctx, ownerOf(before)), user, plan, id.String()); err != nil {
 						return err
 					}
 				}
@@ -1898,6 +1914,17 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	// served totals carry the line rollups.
 	if docLines != nil {
 		if err := s.replaceDocumentLines(ctx, user, docLines, id.String()); err != nil {
+			return nil, err
+		}
+		if err := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance).First(instance, "id = ?", id).Error; err == nil {
+			after = toMap(instance)
+		}
+	}
+	if inlineSync != nil {
+		undo, err := s.applyInlineChildrenUpdateLegacy(withOwnerInherit(ctx, ownerOf(before)), user, inlineSync, id.String())
+		if err != nil {
+			s.undoInlineChildrenUpdate(ctx, undo)
+			s.revertParentUpdate(ctx, tableName, id.String(), before, input)
 			return nil, err
 		}
 		if err := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance).First(instance, "id = ?", id).Error; err == nil {
