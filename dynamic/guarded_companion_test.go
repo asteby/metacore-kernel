@@ -58,9 +58,9 @@ func TestGuardedCompanionCommitsAndRollsBack(t *testing.T) {
 		if !errors.Is(err, ErrAtomicRelatedWritesUnsupported) || called != 2 {
 			t.Fatalf("pivot not refused: %d, %v", called, err)
 		}
-		_, err = fx.svc.UpdateGuardedWithTx(ctx, "gw_items", fx.user, id, map[string]any{"_children": map[string]any{}}, gwNever, write(nil))
-		if !errors.Is(err, ErrAtomicRelatedWritesUnsupported) || called != 2 {
-			t.Fatalf("children not refused: %d, %v", called, err)
+		_, err = fx.svc.UpdateGuardedWithTx(ctx, "gw_items", fx.user, id, map[string]any{"_children": map[string]any{}}, gwNever, func(context.Context, *gorm.DB) error { called++; return nil })
+		if err != nil || called != 3 {
+			t.Fatalf("empty children: %d, %v", called, err)
 		}
 	})
 }

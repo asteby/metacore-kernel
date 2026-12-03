@@ -43,6 +43,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	"github.com/asteby/metacore-kernel/manifest"
 	"github.com/asteby/metacore-kernel/modelbase"
@@ -888,10 +889,22 @@ func (s *Service) fetchRows(ctx context.Context, user modelbase.AuthUser, model,
 		return nil, err
 	}
 	results := reflect.New(reflect.SliceOf(reflect.TypeOf(instance))).Interface()
-	if err := db.Where(quoteIdent(col)+" IN ?", vals).Limit(1000).Find(results).Error; err != nil {
+	limit := 1000
+	lock, _ := ctx.Value(inlinePlanLockKey{}).(bool)
+	if lock {
+		// Lock existing children in a stable order before planning mutations.
+		// The extra row detects truncation instead of silently deleting a subset.
+		db = db.Clauses(clause.Locking{Strength: "UPDATE"}).Order("id")
+		limit++
+	}
+	if err := db.Where(quoteIdent(col)+" IN ?", vals).Limit(limit).Find(results).Error; err != nil {
 		return nil, fmt.Errorf("dynamic: %s lines: %w", model, err)
 	}
-	return toMapSlice(results), nil
+	rows := toMapSlice(results)
+	if lock && len(rows) > 1000 {
+		return nil, fmt.Errorf("%w: inline relation exceeds 1000 children", ErrAtomicRelatedWritesUnsupported)
+	}
+	return rows, nil
 }
 
 func rowIDs(rows []map[string]any) []any {

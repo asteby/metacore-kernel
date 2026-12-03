@@ -17,16 +17,10 @@ package dynamic
 // own validation, hooks, permissions and organization scope); the foreign key,
 // the relation's Scope and the id of a new child are runtime-owned.
 //
-// Everything that can be refused is refused BEFORE the parent is written: the
-// shape, `min`, unknown ids, a missing child model (addon not installed) and the
-// caller's permission on each child model (create / update / delete as needed).
-// What can only fail while writing (a child's own validation, a hook) is
-// compensated: the children already written are undone (created rows hard
-// deleted, updated rows restored from their snapshot, deleted rows revived) and
-// the parent's columns are put back. The compensation is best effort, like the
-// one of Create: it writes straight to the tables (no hooks, no events), skips
-// columns that hold JSON values, and does not undo the side effects of other
-// post-commit steps (pivots, extensions, document lines).
+// Update plans and writes supported flat children in the parent's transaction.
+// Validation, permissions and before hooks may reject the entire transaction;
+// after hooks and canonical events run only after commit. Unsupported child
+// features are rejected rather than compensated.
 
 import (
 	"context"
@@ -66,21 +60,6 @@ type inlineSyncPlan struct {
 	rels []inlineRelSync
 }
 
-// inlineRestore is an updated child to put back: the columns the update wrote,
-// with their previous values.
-type inlineRestore struct {
-	model string
-	id    string
-	set   map[string]any
-}
-
-// inlineSyncUndo is what applyInlineChildrenUpdate wrote, for compensation.
-type inlineSyncUndo struct {
-	created []inlineWritten
-	updated []inlineRestore
-	removed []inlineWritten
-}
-
 // planInlineChildrenUpdate takes `_children` out of an update input and turns it
 // into a plan. nil, nil, nil when the payload does not carry the key. A shape,
 // `min`, unknown-id or missing-model problem comes back as a *ValidationError
@@ -108,7 +87,11 @@ func (s *Service) planInlineChildrenUpdate(ctx context.Context, model string, us
 			return nil, nil, err
 		}
 
-		existing, err := s.fetchRows(ctx, user, b.rel.Model, b.rel.ForeignKey, []any{parentID}, false)
+		readCtx := ctx
+		if inlineScope(ctx) != nil {
+			readCtx = context.WithValue(ctx, inlinePlanLockKey{}, true)
+		}
+		existing, err := s.fetchRows(readCtx, user, b.rel.Model, b.rel.ForeignKey, []any{parentID}, false)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -178,141 +161,42 @@ func (s *Service) planInlineChildrenUpdate(ctx context.Context, model string, us
 	return plan, nil, nil
 }
 
-// applyInlineChildrenUpdate writes the plan through the regular Create / Update /
-// Delete of each child model. It always returns what it wrote so far, the failing
-// relation's partial work included, so the caller can undo it; the error is the
-// child's, keyed under `_children.<relation>.<index>.<field>` when it is a
-// validation one.
-func (s *Service) applyInlineChildrenUpdate(ctx context.Context, user modelbase.AuthUser, plan *inlineSyncPlan, parentID string) (*inlineSyncUndo, error) {
-	undo := &inlineSyncUndo{}
-	if plan == nil {
-		return undo, nil
-	}
+// applyInlineChildrenUpdate writes each child through its normal CRUD on the
+// caller's transaction. Any error causes the outer transaction to roll back.
+func (s *Service) applyInlineChildrenUpdate(ctx context.Context, user modelbase.AuthUser, plan *inlineSyncPlan, parentID string) error {
 	for _, rp := range plan.rels {
 		rel := rp.rel
 		field := InlineChildrenKey + "." + rel.Name
-
 		for _, u := range rp.update {
 			row := stampChild(u.row, rel, parentID)
 			delete(row, "id")
-			set := make(map[string]any, len(row)+2)
-			for k := range row {
-				if v, ok := u.before[k]; ok && !isJSONValue(v) {
-					set[k] = v
-				}
-			}
-			for _, k := range []string{ColUpdatedAt, ColUpdatedByID} {
-				if v, ok := u.before[k]; ok && !isJSONValue(v) {
-					set[k] = v
-				}
-			}
 			uid, err := uuid.Parse(u.id)
 			if err != nil {
-				return undo, lineError(field, u.index, u.index, fmt.Errorf("%w: id %q", ErrInvalidInput, u.id))
+				return lineError(field, u.index, u.index, fmt.Errorf("%w: id %q", ErrInvalidInput, u.id))
 			}
 			if _, err := s.Update(ctx, rel.Model, user, uid, row); err != nil {
-				// The failed update may have written before failing: restore it too.
-				undo.updated = append(undo.updated, inlineRestore{model: rel.Model, id: u.id, set: set})
-				return undo, lineError(field, u.index, u.index, err)
+				return lineError(field, u.index, u.index, err)
 			}
-			undo.updated = append(undo.updated, inlineRestore{model: rel.Model, id: u.id, set: set})
 		}
-
-		w := inlineWritten{model: rel.Model}
 		for _, c := range rp.create {
 			row := stampChild(c.row, rel, parentID)
-			id := uuid.NewString()
-			row["id"] = id
+			row["id"] = uuid.NewString()
 			if _, err := s.Create(ctx, rel.Model, user, row); err != nil {
-				undo.created = append(undo.created, w)
-				return undo, lineError(field, c.index, c.index, err)
+				return lineError(field, c.index, c.index, err)
 			}
-			w.ids = append(w.ids, id)
 		}
-		undo.created = append(undo.created, w)
-
-		rm := inlineWritten{model: rel.Model}
 		for i, old := range rp.remove {
 			id := fmt.Sprint(old["id"])
 			uid, err := uuid.Parse(id)
 			if err != nil {
-				return undo, lineError(field, i, i, fmt.Errorf("%w: id %q", ErrInvalidInput, id))
+				return lineError(field, i, i, fmt.Errorf("%w: id %q", ErrInvalidInput, id))
 			}
 			if err := s.Delete(ctx, rel.Model, user, uid); err != nil {
-				undo.removed = append(undo.removed, rm)
-				return undo, lineError(field, i, i, err)
+				return lineError(field, i, i, err)
 			}
-			rm.ids = append(rm.ids, id)
-		}
-		undo.removed = append(undo.removed, rm)
-	}
-	return undo, nil
-}
-
-// undoInlineChildrenUpdate puts the children back as they were: created rows are
-// hard deleted, updated rows get their previous column values and deleted rows
-// are revived. Best effort, straight to the tables (no hooks, no events).
-func (s *Service) undoInlineChildrenUpdate(ctx context.Context, undo *inlineSyncUndo) {
-	if undo == nil {
-		return
-	}
-	s.undoInlineChildren(ctx, undo.created)
-	for _, r := range undo.updated {
-		if len(r.set) == 0 {
-			continue
-		}
-		inst, ok := s.lookupModel(ctx, r.model)
-		if !ok {
-			continue
-		}
-		table, err := s.tableNameFor(ctx, r.model, inst)
-		if err != nil {
-			continue
-		}
-		_ = s.db.WithContext(ctx).Table(table).Where("id = ?", r.id).Updates(r.set).Error
-	}
-	for _, w := range undo.removed {
-		if len(w.ids) == 0 {
-			continue
-		}
-		inst, ok := s.lookupModel(ctx, w.model)
-		if !ok {
-			continue
-		}
-		table, err := s.tableNameFor(ctx, w.model, inst)
-		if err != nil {
-			continue
-		}
-		revive := map[string]any{ColDeletedAt: nil}
-		if s.hasLiveColumn(ctx, table, ColDeletedByID) {
-			revive[ColDeletedByID] = nil
-		}
-		_ = s.db.WithContext(ctx).Table(table).Where("id IN ?", w.ids).Updates(revive).Error
-	}
-}
-
-// revertParentUpdate puts back the parent columns an update wrote, from the row
-// as it was loaded: the parent must not keep a change whose children could not
-// be written. Only the keys of the input (plus the audit stamps) are restored.
-func (s *Service) revertParentUpdate(ctx context.Context, table, id string, before, input map[string]any) {
-	if len(before) == 0 {
-		return
-	}
-	restore := make(map[string]any, len(input)+2)
-	for k := range input {
-		if v, ok := before[k]; ok && k != "id" && !isJSONValue(v) {
-			restore[k] = v
 		}
 	}
-	for _, k := range []string{ColUpdatedAt, ColUpdatedByID} {
-		if v, ok := before[k]; ok && !isJSONValue(v) {
-			restore[k] = v
-		}
-	}
-	if len(restore) == 0 {
-		return
-	}
-	_ = s.db.WithContext(ctx).Table(table).Where("id = ?", id).Updates(restore).Error
+	return nil
 }
 
 // stampChild copies a posted child row and stamps what the runtime owns: the
@@ -348,15 +232,4 @@ func matchesScope(row map[string]any, scope map[string]string) bool {
 		}
 	}
 	return true
-}
-
-// isJSONValue reports whether v is a decoded JSON object or array: those columns
-// are not restored by the compensation (a nested value cannot be written back
-// through a plain column update).
-func isJSONValue(v any) bool {
-	switch v.(type) {
-	case map[string]any, []any:
-		return true
-	}
-	return false
 }

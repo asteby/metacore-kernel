@@ -53,8 +53,8 @@ import (
 // written and no event was published.
 var ErrStaleWrite = errors.New("dynamic: guarded write is stale")
 
-// ErrAtomicRelatedWritesUnsupported means a guarded companion transaction
-// was requested with a relation that is currently written after commit.
+// ErrAtomicRelatedWritesUnsupported means an atomic write requested a feature
+// that does not yet participate in its transaction.
 var ErrAtomicRelatedWritesUnsupported = errors.New("dynamic: atomic companion write does not support related rows")
 
 // WriteGuard decides whether a guarded write must be skipped.
@@ -108,6 +108,23 @@ func (o *updateOpts) deleting() bool { return o != nil && o.then != nil }
 // txCtxKey keys the transaction handle a guarded write puts in the context it
 // hands to the code that runs inside the transaction.
 type txCtxKey struct{}
+
+// inlineTxScope belongs to the outermost inline update. Its callbacks are
+// discarded on rollback and run, in order, only after the transaction commits.
+type inlineTxScope struct {
+	postCtx context.Context
+	after   []func(context.Context)
+}
+type inlineTxScopeKey struct{}
+
+func inlineScope(ctx context.Context) *inlineTxScope {
+	scope, _ := ctx.Value(inlineTxScopeKey{}).(*inlineTxScope)
+	return scope
+}
+
+func (scope *inlineTxScope) enqueue(fn func(context.Context)) {
+	scope.after = append(scope.after, fn)
+}
 
 // withTxHandle returns ctx carrying tx as the handle of the open transaction.
 func withTxHandle(ctx context.Context, tx *gorm.DB) context.Context {
@@ -275,8 +292,8 @@ func (s *Service) UpdateGuarded(ctx context.Context, model string, user modelbas
 // transaction, before commit; an error rolls both back and is returned as-is.
 // The callback must use only tx for database work, and must not send external
 // messages or retain tx. Normal parent events and after-hooks run after commit.
-// Inline children, document lines, extensions and many-to-many replacements
-// are refused: their existing write paths run outside this transaction.
+// Flat inline children join the transaction; unsupported child features,
+// document lines, extensions and many-to-many replacements are refused.
 func (s *Service) UpdateGuardedWithTx(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID, input map[string]any, g *WriteGuard, companion func(context.Context, *gorm.DB) error) (map[string]any, error) {
 	if err := g.check(); err != nil {
 		return nil, err

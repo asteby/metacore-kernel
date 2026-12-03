@@ -123,7 +123,7 @@ func (s *Service) isSingleton(model string, instance any, meta *modelbase.TableM
 // findSingletonID returns the id of the organization's row of a singleton
 // model, "" when there is none. Soft-deleted rows do not count.
 func (s *Service) findSingletonID(ctx context.Context, user modelbase.AuthUser, tableName string, instance any) (string, error) {
-	q := s.scope.ScopeQuery(s.db.WithContext(ctx).Table(tableName), user)
+	q := s.scope.ScopeQuery(s.queryDB(ctx).WithContext(ctx).Table(tableName), user)
 	q = scopeSoftDelete(q, instance)
 	var ids []string
 	if err := q.Limit(1).Pluck("id", &ids).Error; err != nil {
