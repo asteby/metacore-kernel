@@ -1379,6 +1379,18 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	if err := s.refuseIfRowCondition(ctx, model, "update", user, id); err != nil {
 		return nil, err
 	}
+	if o != nil && o.companion != nil {
+		if _, present := input[InlineChildrenKey]; present {
+			return nil, ErrAtomicRelatedWritesUnsupported
+		}
+		for _, rel := range s.resolveRelations(ctx, model) {
+			if rel.isM2M() && rel.valid() {
+				if _, present := relationInputPresent(rel, input); present {
+					return nil, ErrAtomicRelatedWritesUnsupported
+				}
+			}
+		}
+	}
 
 	tableName, err := s.tableNameFor(ctx, model, instance)
 	if err != nil {
@@ -1421,6 +1433,9 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 
 	exts := s.resolveExtensions(ctx, model)
 	extIn := splitExtensionInput(exts, input)
+	if o != nil && o.companion != nil && len(extIn) > 0 {
+		return nil, ErrAtomicRelatedWritesUnsupported
+	}
 
 	// Approval parking (approvals.go): the caller's original input is what a
 	// replay re-issues; pendingCE/pendingBefore carry the guard that asked for
@@ -1435,6 +1450,9 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	docLines, err := s.takeDocumentLines(ctx, model, input)
 	if err != nil {
 		return nil, err
+	}
+	if o != nil && o.companion != nil && docLines != nil {
+		return nil, ErrAtomicRelatedWritesUnsupported
 	}
 	if err := s.checkDocumentSources(ctx, user, model, input, nil, id.String()); err != nil {
 		return nil, err
@@ -1737,6 +1755,11 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		coreErr = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := core(tx, true); err != nil {
 				return err
+			}
+			if o != nil && o.companion != nil {
+				if err := o.companion(withTxHandle(ctx, tx), tx); err != nil {
+					return err
+				}
 			}
 			if o != nil && o.then != nil {
 				return o.then(withTxHandle(ctx, tx), tx)

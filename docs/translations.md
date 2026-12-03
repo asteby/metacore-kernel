@@ -67,3 +67,9 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 - La validacion de forma del cuerpo HTTP (los cuatro claves `locale/field/expected/value`, distinguir clave ausente de `null`) sigue siendo del host; el paquete recibe parches ya tipados.
 
 OPS migrara a este paquete en un PR aparte.
+
+## Escrituras acompañantes protegidas
+
+`dynamic.Service.UpdateGuardedWithTx` permite al host escribir campos propios en la transacción del padre protegido mediante un callback `(context.Context, *gorm.DB) error`. El callback recibe el mismo handle bajo el bloqueo; su error revierte ambas escrituras. El callback debe usar ese handle y no realizar efectos externos. Un conflicto del guard ocurre antes de ejecutarlo; los eventos y hooks posteriores del padre siguen al commit.
+
+Esta API **no** hace atómicas las relaciones inline, líneas de documento, extensiones del kernel ni reemplazos many-to-many: si se envían, falla cerrado con `ErrAtomicRelatedWritesUnsupported`. Para precios por mercado falta mover la planificación y CRUD de hijos a la misma transacción, diferir sus eventos y hooks posteriores hasta el commit y cubrir la ruta heredada de OPS. El kernel publicado que OPS fija todavía no incluye esta API.

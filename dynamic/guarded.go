@@ -53,6 +53,10 @@ import (
 // written and no event was published.
 var ErrStaleWrite = errors.New("dynamic: guarded write is stale")
 
+// ErrAtomicRelatedWritesUnsupported means a guarded companion transaction
+// was requested with a relation that is currently written after commit.
+var ErrAtomicRelatedWritesUnsupported = errors.New("dynamic: atomic companion write does not support related rows")
+
 // WriteGuard decides whether a guarded write must be skipped.
 type WriteGuard struct {
 	// Field is the guarded column (its json/column name). It must be a column
@@ -75,6 +79,8 @@ func (g *WriteGuard) check() error {
 // updateOpts tunes update() (service.go). A nil *updateOpts is a plain Update.
 type updateOpts struct {
 	guard *WriteGuard
+	// companion is a host-owned database write that joins the guarded update.
+	companion func(context.Context, *gorm.DB) error
 	// then runs on the same transaction right after the save (DeleteSealed's
 	// soft delete): it commits or rolls back together with the update. Its ctx
 	// carries the transaction, so a helper that asks "which handle?" gets tx
@@ -91,7 +97,9 @@ func (o *updateOpts) writeGuard() *WriteGuard {
 	return o.guard
 }
 
-func (o *updateOpts) needsTx() bool { return o != nil && (o.guard != nil || o.then != nil) }
+func (o *updateOpts) needsTx() bool {
+	return o != nil && (o.guard != nil || o.then != nil || o.companion != nil)
+}
 
 // deleting reports that the update is DeleteSealed's seal: the row ends the
 // transaction tombstoned, so update() publishes no "updated" for it.
@@ -260,6 +268,23 @@ func (s *Service) UpdateGuarded(ctx context.Context, model string, user modelbas
 		return nil, err
 	}
 	return s.update(ctx, model, user, id, input, &updateOpts{guard: g})
+}
+
+// UpdateGuardedWithTx joins a host-owned database write to a guarded parent
+// update. The callback runs after the parent save under the same row lock and
+// transaction, before commit; an error rolls both back and is returned as-is.
+// The callback must use only tx for database work, and must not send external
+// messages or retain tx. Normal parent events and after-hooks run after commit.
+// Inline children, document lines, extensions and many-to-many replacements
+// are refused: their existing write paths run outside this transaction.
+func (s *Service) UpdateGuardedWithTx(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID, input map[string]any, g *WriteGuard, companion func(context.Context, *gorm.DB) error) (map[string]any, error) {
+	if err := g.check(); err != nil {
+		return nil, err
+	}
+	if companion == nil {
+		return nil, fmt.Errorf("%w: companion callback is required", ErrInvalidInput)
+	}
+	return s.update(ctx, model, user, id, input, &updateOpts{guard: g, companion: companion})
 }
 
 // DeleteSealed soft-deletes a row after stamping it with seal (typically the
