@@ -17,16 +17,9 @@ package dynamic
 // own validation, hooks, permissions and organization scope); the foreign key,
 // the relation's Scope and the id of a new child are runtime-owned.
 //
-// Everything that can be refused is refused BEFORE the parent is written: the
-// shape, `min`, unknown ids, a missing child model (addon not installed) and the
-// caller's permission on each child model (create / update / delete as needed).
-// What can only fail while writing (a child's own validation, a hook) is
-// compensated: the children already written are undone (created rows hard
-// deleted, updated rows restored from their snapshot, deleted rows revived) and
-// the parent's columns are put back. The compensation is best effort, like the
-// one of Create: it writes straight to the tables (no hooks, no events), skips
-// columns that hold JSON values, and does not undo the side effects of other
-// post-commit steps (pivots, extensions, document lines).
+// Update and UpdateGuarded use the historical best-effort compensation path.
+// UpdateGuardedWithTx and its authorization variant opt in to the strict
+// transaction and reject related features that cannot join that transaction.
 
 import (
 	"context"
@@ -108,7 +101,11 @@ func (s *Service) planInlineChildrenUpdate(ctx context.Context, model string, us
 			return nil, nil, err
 		}
 
-		existing, err := s.fetchRows(ctx, user, b.rel.Model, b.rel.ForeignKey, []any{parentID}, false)
+		readCtx := ctx
+		if inlineScope(ctx) != nil {
+			readCtx = context.WithValue(ctx, inlinePlanLockKey{}, true)
+		}
+		existing, err := s.fetchRows(readCtx, user, b.rel.Model, b.rel.ForeignKey, []any{parentID}, false)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -178,12 +175,50 @@ func (s *Service) planInlineChildrenUpdate(ctx context.Context, model string, us
 	return plan, nil, nil
 }
 
-// applyInlineChildrenUpdate writes the plan through the regular Create / Update /
+// applyInlineChildrenUpdateAtomic writes each child through its normal CRUD on the
+// caller's transaction. Any error causes the outer transaction to roll back.
+func (s *Service) applyInlineChildrenUpdateAtomic(ctx context.Context, user modelbase.AuthUser, plan *inlineSyncPlan, parentID string) error {
+	for _, rp := range plan.rels {
+		rel := rp.rel
+		field := InlineChildrenKey + "." + rel.Name
+		for _, u := range rp.update {
+			row := stampChild(u.row, rel, parentID)
+			delete(row, "id")
+			uid, err := uuid.Parse(u.id)
+			if err != nil {
+				return lineError(field, u.index, u.index, fmt.Errorf("%w: id %q", ErrInvalidInput, u.id))
+			}
+			if _, err := s.Update(ctx, rel.Model, user, uid, row); err != nil {
+				return lineError(field, u.index, u.index, err)
+			}
+		}
+		for _, c := range rp.create {
+			row := stampChild(c.row, rel, parentID)
+			row["id"] = uuid.NewString()
+			if _, err := s.Create(ctx, rel.Model, user, row); err != nil {
+				return lineError(field, c.index, c.index, err)
+			}
+		}
+		for i, old := range rp.remove {
+			id := fmt.Sprint(old["id"])
+			uid, err := uuid.Parse(id)
+			if err != nil {
+				return lineError(field, i, i, fmt.Errorf("%w: id %q", ErrInvalidInput, id))
+			}
+			if err := s.Delete(ctx, rel.Model, user, uid); err != nil {
+				return lineError(field, i, i, err)
+			}
+		}
+	}
+	return nil
+}
+
+// applyInlineChildrenUpdateLegacy writes the plan through the regular Create / Update /
 // Delete of each child model. It always returns what it wrote so far, the failing
 // relation's partial work included, so the caller can undo it; the error is the
 // child's, keyed under `_children.<relation>.<index>.<field>` when it is a
 // validation one.
-func (s *Service) applyInlineChildrenUpdate(ctx context.Context, user modelbase.AuthUser, plan *inlineSyncPlan, parentID string) (*inlineSyncUndo, error) {
+func (s *Service) applyInlineChildrenUpdateLegacy(ctx context.Context, user modelbase.AuthUser, plan *inlineSyncPlan, parentID string) (*inlineSyncUndo, error) {
 	undo := &inlineSyncUndo{}
 	if plan == nil {
 		return undo, nil

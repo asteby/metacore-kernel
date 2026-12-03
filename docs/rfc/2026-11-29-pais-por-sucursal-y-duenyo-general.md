@@ -2,6 +2,8 @@
 
 **Estado propuesto para revisión.** 29 de noviembre de 2026. **Enmienda** a [Tenancy de sucursal y datos compartidos por contrato](2026-11-28-tenancy-de-sucursal-y-datos-compartidos.md) (en adelante «el RFC del 28») y, en lo que toca al mercado, a [RFC 0006 · merchant](0006-merchant-comercio-por-pais.md). Dirigido a Kernel, SDK, Ops, addons de comercio, POS y storefront.
 
+**Corrección posterior sobre traducciones de catálogo:** las propuestas de §2.3 y §5 que vinculan el idioma fuente del contenido o los idiomas editables al perfil de la sucursal quedan sustituidas para catálogos compartidos. El idioma fuente debe ser estable para el contenido; los idiomas de edición pueden proceder de la organización aunque el destino no los ofrezca. `translations.Options.Source` explícito no tiene que figurar en `Locales`. El idioma del destinatario de una operación sigue siendo parte del snapshot `destination` y es otro concepto. Las referencias históricas de este RFC se conservan como propuesta, no como contrato implementado.
+
 Este addendum no repite el RFC del 28: lo que no se sustituye aquí sigue vigente (instalación lógica, membresía, contrato de addon completo, selección de proveedor, experiencia del operador, criterio contra duplicación). Lo que todavía no existe se marca como **propuesto**.
 
 **Cómo se cita el código.** Cada referencia nombra repositorio, archivo y **símbolo** (función, tipo, constante, restricción, trigger o sección), no números de línea, porque las ramas de los PR siguen moviéndose. La revisión exacta de cada cita es la **cabeza verificada** del PR que figura en el mapa de §10, o la cabeza de `main` indicada abajo. Si un PR avanza después de esa cabeza, las citas de ese PR se vuelven a comprobar antes de aprobar este addendum.

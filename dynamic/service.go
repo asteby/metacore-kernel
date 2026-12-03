@@ -885,7 +885,7 @@ func (s *Service) List(ctx context.Context, model string, user modelbase.AuthUse
 	if err != nil {
 		return nil, query.PageMeta{}, err
 	}
-	db := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance)
+	db := s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance)
 	db, err = s.scopeRead(db, instance, user)
 	if err != nil {
 		return nil, query.PageMeta{}, err
@@ -910,7 +910,7 @@ func (s *Service) List(ctx context.Context, model string, user modelbase.AuthUse
 
 	var total int64
 	if !params.SkipCount {
-		total, err = builder.Count(s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance).Scopes(func(d *gorm.DB) *gorm.DB {
+		total, err = builder.Count(s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance).Scopes(func(d *gorm.DB) *gorm.DB {
 			// Count must NOT carry the ORDER BY (applySort) — a COUNT(*) ordered by a
 			// non-grouped column 42803s. Apply only the WHERE-shaping clauses.
 			// scopeSoftDelete: Find's dest schema hides soft-deleted rows; a bare
@@ -1013,7 +1013,7 @@ func (s *Service) getRow(ctx context.Context, model string, user modelbase.AuthU
 	if err != nil {
 		return nil, err
 	}
-	db := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance)
+	db := s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance)
 	db, err = s.scopeRead(db, instance, user)
 	if err != nil {
 		return nil, err
@@ -1034,6 +1034,11 @@ func (s *Service) getRow(ctx context.Context, model string, user modelbase.AuthU
 
 // Create inserts a record from a map[string]any input.
 func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthUser, input map[string]any) (map[string]any, error) {
+	if inlineScope(ctx) != nil {
+		if err := s.atomicInlineChildSupported(ctx, model, input); err != nil {
+			return nil, err
+		}
+	}
 	instance, tableMeta, err := s.resolveModel(ctx, model)
 	if err != nil {
 		return nil, err
@@ -1153,12 +1158,12 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 	// formulas (before-create hooks) and guards that read them.
 	// Grants are only VALIDATED here (the guards read their flag); they are
 	// spent with the INSERT, after every guard passed.
-	pendingGrants, err := s.StampCreatePrepare(ctx, s.db, orgIDFromUser(user), user.GetID(), model, input)
+	pendingGrants, err := s.StampCreatePrepare(ctx, s.queryDB(ctx), orgIDFromUser(user), user.GetID(), model, input)
 	if err != nil {
 		return nil, err
 	}
 
-	hc := HookContext{Model: model, User: user, DB: s.db}
+	hc := HookContext{Model: model, User: user, DB: s.queryDB(ctx)}
 	if err := s.hooks.runBeforeCreate(ctx, hc, input); err != nil {
 		return nil, err
 	}
@@ -1288,13 +1293,24 @@ func (s *Service) Create(ctx context.Context, model string, user modelbase.AuthU
 		if err := prepare(ctx); err != nil {
 			return nil, err
 		}
-		if err := insertRow(ctx, nil); err != nil {
+		var outer *gorm.DB
+		if inlineScope(ctx) != nil {
+			outer = s.queryDB(ctx)
+		}
+		if err := insertRow(ctx, outer); err != nil {
 			return nil, err
 		}
 	}
 
 	after := toMap(instance)
 	idStr, _ := after["id"].(string)
+	if scope := inlineScope(ctx); scope != nil {
+		scope.enqueue(func(postCtx context.Context) {
+			s.publishCanonical(postCtx, model, "created", user, idStr, nil, after)
+			_ = s.hooks.runAfterCreate(postCtx, HookContext{Model: model, User: user, DB: s.db}, instance)
+		})
+		return s.redactFor(ctx, model, user, after)
+	}
 
 	// Many-to-many associations: set the pivot rows for every declared relation
 	// whose IDs the caller supplied. Runs after the owner INSERT (the pivot needs
@@ -1363,6 +1379,11 @@ func (s *Service) Update(ctx context.Context, model string, user modelbase.AuthU
 // options of guarded.go: a row-lock claim plus stale check at the start of the
 // transaction, and a step that runs in the same transaction after the save.
 func (s *Service) update(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID, input map[string]any, o *updateOpts) (map[string]any, error) {
+	if inlineScope(ctx) != nil {
+		if err := s.atomicInlineChildSupported(ctx, model, input); err != nil {
+			return nil, err
+		}
+	}
 	instance, tableMeta, err := s.resolveModel(ctx, model)
 	if err != nil {
 		return nil, err
@@ -1378,6 +1399,22 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	}
 	if err := s.refuseIfRowCondition(ctx, model, "update", user, id); err != nil {
 		return nil, err
+	}
+	inlineRaw, inlineSent := input[InlineChildrenKey]
+	// Only the explicit companion APIs opt in to strict atomic child writes.
+	// Ordinary Update and UpdateGuarded retain their historical inline path.
+	atomicInline := inlineSent && o != nil && o.companion != nil && inlineScope(ctx) == nil && !o.deleting()
+	if atomicInline {
+		delete(input, InlineChildrenKey)
+	}
+	if atomicInline || (o != nil && o.companion != nil) {
+		for _, rel := range s.resolveRelations(ctx, model) {
+			if rel.isM2M() && rel.valid() {
+				if _, present := relationInputPresent(rel, input); present {
+					return nil, ErrAtomicRelatedWritesUnsupported
+				}
+			}
+		}
 	}
 
 	tableName, err := s.tableNameFor(ctx, model, instance)
@@ -1410,6 +1447,9 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	lockRows := mc.locksRows()
 
 	sm := s.resolveStageMachine(ctx, model)
+	if atomicInline && sm != nil {
+		return nil, fmt.Errorf("%w: inline parent %s: stage machine", ErrAtomicRelatedWritesUnsupported, model)
+	}
 	var before, after map[string]any
 	// movedFrom/movedTo/moved record the stage move for the post-commit
 	// "transitioned" event; set inside core once the move is validated.
@@ -1421,12 +1461,18 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 
 	exts := s.resolveExtensions(ctx, model)
 	extIn := splitExtensionInput(exts, input)
+	if (atomicInline || (o != nil && o.companion != nil)) && len(extIn) > 0 {
+		return nil, ErrAtomicRelatedWritesUnsupported
+	}
 
 	// Approval parking (approvals.go): the caller's original input is what a
 	// replay re-issues; pendingCE/pendingBefore carry the guard that asked for
 	// a supervisor out of the (rolled-back) transaction so the request row is
 	// written on the standalone handle AFTER the business mutation is undone.
 	orig := cloneMap(input)
+	if atomicInline {
+		orig[InlineChildrenKey] = inlineRaw
+	}
 	var pendingCE *ConstraintError
 	var pendingBefore map[string]any
 
@@ -1436,6 +1482,9 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 	if err != nil {
 		return nil, err
 	}
+	if (atomicInline || (o != nil && o.companion != nil)) && docLines != nil {
+		return nil, ErrAtomicRelatedWritesUnsupported
+	}
 	if err := s.checkDocumentSources(ctx, user, model, input, nil, id.String()); err != nil {
 		return nil, err
 	}
@@ -1443,12 +1492,10 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		return nil, err
 	}
 
-	// Inline children (`_children`, create_inline relations): the relations named
-	// are synchronised with the posted rows after the parent is saved. Everything
-	// that can be refused is refused here, before the parent is written; see
-	// inline_children_update.go.
+	// The compatibility path plans before saving the parent and applies the
+	// regular child CRUD after it. Its rollback is best-effort compensation.
 	var inlineSync *inlineSyncPlan
-	if !o.deleting() {
+	if !atomicInline && !o.deleting() {
 		var inlineVE *ValidationError
 		inlineSync, inlineVE, err = s.planInlineChildrenUpdate(ctx, model, user, id.String(), input)
 		if err != nil {
@@ -1470,7 +1517,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		// (queryDB). The shadow is local to core: what runs after the commit
 		// keeps the plain ctx. Plain Update/Delete never take this branch.
 		ctx := ctx
-		if inTx && (o.needsTx() || seqTx) {
+		if inTx && (o.needsTx() || seqTx || atomicInline || inlineScope(ctx) != nil) {
 			ctx = withTxHandle(ctx, execDB)
 		}
 		if g := o.writeGuard(); g != nil {
@@ -1482,7 +1529,7 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 			}
 		}
 		load := s.scope.ScopeQuery(s.tableDB(ctx, execDB.WithContext(ctx), tableName, instance), user)
-		if inTx && lockRows {
+		if inTx && (lockRows || atomicInline) {
 			load = load.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
 		if err := load.First(instance, "id = ?", id).Error; err != nil {
@@ -1733,10 +1780,57 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 			return nil, err
 		}
 	}
-	if lockRows || hasRules || o.needsTx() || seqTx {
+	var effects *inlineTxScope
+	if atomicInline {
+		effects = &inlineTxScope{postCtx: ctx}
+		if o != nil {
+			effects.authorize = o.inlineAuthorize
+		}
+	}
+	if inlineScope(ctx) != nil {
+		coreErr = core(s.queryDB(ctx), true)
+	} else if lockRows || hasRules || o.needsTx() || seqTx || atomicInline {
 		coreErr = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			tctx := withTxHandle(ctx, tx)
+			if effects != nil {
+				tctx = context.WithValue(tctx, inlineTxScopeKey{}, effects)
+			}
 			if err := core(tx, true); err != nil {
 				return err
+			}
+			if atomicInline {
+				plan, ve, err := s.planInlineChildrenUpdate(tctx, model, user, id.String(), map[string]any{InlineChildrenKey: inlineRaw})
+				if err != nil {
+					return err
+				}
+				if ve != nil {
+					return ve
+				}
+				if plan != nil {
+					for _, rel := range plan.rels {
+						if err := s.atomicInlineChildSupported(tctx, rel.rel.Model, nil); err != nil {
+							return err
+						}
+						for _, row := range rel.update {
+							if err := s.atomicInlineChildSupported(tctx, rel.rel.Model, row.row); err != nil {
+								return err
+							}
+						}
+						for _, row := range rel.create {
+							if err := s.atomicInlineChildSupported(tctx, rel.rel.Model, row.row); err != nil {
+								return err
+							}
+						}
+					}
+					if err := s.applyInlineChildrenUpdateAtomic(withOwnerInherit(tctx, ownerOf(before)), user, plan, id.String()); err != nil {
+						return err
+					}
+				}
+			}
+			if o != nil && o.companion != nil {
+				if err := o.companion(tctx, tx); err != nil {
+					return err
+				}
 			}
 			if o != nil && o.then != nil {
 				return o.then(withTxHandle(ctx, tx), tx)
@@ -1759,8 +1853,25 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		}
 		return nil, coreErr
 	}
+	if effects != nil {
+		for _, fn := range effects.after {
+			fn(effects.postCtx)
+		}
+	}
 	if o != nil && o.after != nil {
 		*o.after = after
+	}
+	if scope := inlineScope(ctx); scope != nil {
+		scope.enqueue(func(postCtx context.Context) {
+			if s.fileDeleter != nil {
+				if orphaned := collectOrphanedFromUpdate(before, after, tableMeta); len(orphaned) > 0 {
+					s.fileDeleter(postCtx, model, orphaned)
+				}
+			}
+			s.publishCanonical(postCtx, model, "updated", user, id.String(), before, after)
+			_ = s.hooks.runAfterUpdate(postCtx, HookContext{Model: model, User: user, DB: s.db}, instance)
+		})
+		return s.redactFor(ctx, model, user, after)
 	}
 
 	// Orphaned-file cleanup: any file/image column whose value changed leaves
@@ -1809,10 +1920,8 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 			after = toMap(instance)
 		}
 	}
-	// Inline children: synchronised on the same boundary. A child that cannot be
-	// written takes the children already written and the parent's change back.
 	if inlineSync != nil {
-		undo, err := s.applyInlineChildrenUpdate(withOwnerInherit(ctx, ownerOf(before)), user, inlineSync, id.String())
+		undo, err := s.applyInlineChildrenUpdateLegacy(withOwnerInherit(ctx, ownerOf(before)), user, inlineSync, id.String())
 		if err != nil {
 			s.undoInlineChildrenUpdate(ctx, undo)
 			s.revertParentUpdate(ctx, tableName, id.String(), before, input)
@@ -1865,6 +1974,11 @@ func (s *Service) sealPostCommit(ctx context.Context, model string, id uuid.UUID
 
 // Delete soft-deletes a record by ID.
 func (s *Service) Delete(ctx context.Context, model string, user modelbase.AuthUser, id uuid.UUID) error {
+	if inlineScope(ctx) != nil {
+		if err := s.atomicInlineChildSupported(ctx, model, nil); err != nil {
+			return err
+		}
+	}
 	instance, tableMeta, err := s.resolveModel(ctx, model)
 	if err != nil {
 		return err
@@ -1890,7 +2004,7 @@ func (s *Service) Delete(ctx context.Context, model string, user modelbase.AuthU
 		return err
 	}
 
-	hc := HookContext{Model: model, User: user, DB: s.db}
+	hc := HookContext{Model: model, User: user, DB: s.queryDB(ctx)}
 	if err := s.hooks.runBeforeDelete(ctx, hc, id.String()); err != nil {
 		return err
 	}
@@ -1907,7 +2021,7 @@ func (s *Service) Delete(ctx context.Context, model string, user modelbase.AuthU
 	// bus OR a file deleter is wired — either consumer needs the pre-delete row.
 	var before map[string]any
 	if s.bus != nil || s.fileDeleter != nil {
-		loadDB := s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance)
+		loadDB := s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance)
 		loadDB = s.scope.ScopeQuery(loadDB, user)
 		if err := loadDB.First(instance, "id = ?", id).Error; err == nil {
 			before = toMap(instance)
@@ -1916,6 +2030,12 @@ func (s *Service) Delete(ctx context.Context, model string, user modelbase.AuthU
 
 	if err := s.softDelete(ctx, tableName, instance, user, id); err != nil {
 		return fmt.Errorf("dynamic: delete: %w", err)
+	}
+	if scope := inlineScope(ctx); scope != nil {
+		scope.enqueue(func(postCtx context.Context) {
+			_ = s.afterDelete(postCtx, model, tableMeta, user, id, before, HookContext{Model: model, User: user, DB: s.db})
+		})
+		return nil
 	}
 	return s.afterDelete(ctx, model, tableMeta, user, id, before, hc)
 }
@@ -1926,7 +2046,7 @@ func (s *Service) checkDeletable(ctx context.Context, model, tableName string, i
 	// A row in a `locked` stage cannot be deleted (a posted journal entry).
 	if sm := s.resolveStageMachine(ctx, model); sm.active() {
 		row := map[string]any{}
-		loadDB := s.scope.ScopeQuery(s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance), user)
+		loadDB := s.scope.ScopeQuery(s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance), user)
 		if err := loadDB.Where("id = ?", id).Take(&row).Error; err == nil {
 			if err := CheckStageLockDelete(sm, row); err != nil {
 				return err
@@ -1939,9 +2059,9 @@ func (s *Service) checkDeletable(ctx context.Context, model, tableName string, i
 	// an accepted quote). Evaluated against the pre-delete row.
 	if mc := s.resolveConstraints(ctx, model); mc != nil && len(deleteGuardRules(mc.Rules)) > 0 {
 		row := map[string]any{}
-		loadDB := s.scope.ScopeQuery(s.tableDB(ctx, s.db.WithContext(ctx), tableName, instance), user)
+		loadDB := s.scope.ScopeQuery(s.tableDB(ctx, s.queryDB(ctx).WithContext(ctx), tableName, instance), user)
 		if err := loadDB.Where("id = ?", id).Take(&row).Error; err == nil {
-			if err := EvalCrossRecordDeleteRules(ctx, s.db, mc.Rules, tableName, user.GetOrganizationID(), row, s.parentTableFn(ctx)); err != nil {
+			if err := EvalCrossRecordDeleteRules(ctx, s.queryDB(ctx), mc.Rules, tableName, user.GetOrganizationID(), row, s.parentTableFn(ctx)); err != nil {
 				return err
 			}
 		}
@@ -1983,6 +2103,9 @@ func (s *Service) afterDelete(ctx context.Context, model string, tableMeta *mode
 // transaction. The caller's tenant scope applies to both statements.
 func (s *Service) softDelete(ctx context.Context, tableName string, instance any, user modelbase.AuthUser, id uuid.UUID) error {
 	hasBy := s.stampsDeletedBy(ctx, tableName, instance)
+	if inlineScope(ctx) != nil {
+		return s.softDeleteIn(ctx, s.queryDB(ctx), tableName, instance, user, id, hasBy)
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return s.softDeleteIn(ctx, tx, tableName, instance, user, id, hasBy)
 	})

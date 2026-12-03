@@ -32,12 +32,12 @@ res, err := translations.Apply(currentJSON, []translations.Patch{
     {Locale: "en", Field: "description", Expected: &d, Delete: true}, // borrar
 }, translations.Options{
     Fields:  def.TranslationFields,     // del manifest
-    Locales: []string{"es-MX", "en-US"}, // politica de idiomas que inyecta el host
-    Source:  "es",                       // vacio = Locales[0]
+    Locales: []string{"en-US"}, // idiomas que ofrece el destino
+    Source:  "es",               // idioma estable de las columnas fuente
 })
 ```
 
-El paquete no lee mercados, sucursales ni base de datos: la politica de idiomas (derivada del pais de la sucursal) la calcula el host y la pasa en `Options`.
+El paquete no lee mercados, sucursales ni base de datos: el host pasa los idiomas ofrecidos por el destino y el idioma fuente estable del contenido. El destino no tiene que ofrecer el idioma fuente: un mercado US puede ofrecer solo `en` y editar una traduccion inglesa de columnas fuente en `es`.
 
 Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translations.go`:
 
@@ -51,6 +51,7 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 - Errores de politica (el host responde 422), se validan antes de mezclar: `*LocaleNotAllowedError` (`translation_locale_not_allowed`), `*FieldNotTranslatableError` (`translation_field_not_translatable`), `ErrNotMultilingual` (menos de dos idiomas efectivos), `ErrInvalidPatch` (lista vacia o de mas de 256, par repetido, actualizacion sin valor).
 - `ErrInvalidStored`: el JSON guardado no tiene la forma `{idioma: {campo: texto}}` en lo que se toca. Lo que no se toca (idiomas y campos desconocidos, el idioma fuente) se conserva tal cual.
 - Entrada vacia, `null` y `{}` equivalen a "sin traducciones".
+- Un objeto JSONB antiguo guardado como cadena JSON se lee y se escribe como objeto; las claves no tocadas se conservan. La guarda optimista del host debe comparar el valor original real, pues `Result.Old` contiene el objeto normalizado.
 - `Result.Old` es el JSON canonico (claves ordenadas) previo, util como guarda optimista en el UPDATE; `Result.New` el resultante.
 
 ### Idiomas
@@ -61,8 +62,18 @@ Semantica por par (idioma, campo), port fiel de OPS `handlers/record_translation
 
 - Los idiomas se normalizan a lengua (OPS comparaba el texto tal cual).
 - El idioma fuente se excluye por valor, no por posicion: en OPS un perfil con el idioma fuente repetido (`["es","es","en"]`) habria permitido parchear el fuente.
-- Si `Source` no esta entre los `Locales` del destino, el paquete falla cerrado con `ErrNotMultilingual` (OPS exigia al menos 2 idiomas).
+- Si `Source` se indica explicitamente no necesita estar entre `Locales`; los idiomas ofrecidos distintos de la fuente son editables. El `Source` vacio conserva la convencion anterior `Locales[0]`.
 - Borrar exige `Delete: true`; un parche sin `Value` ni `Delete` es `ErrInvalidPatch`. El host que migre desde OPS debe mapear `value: null` a `Delete: true`.
 - La validacion de forma del cuerpo HTTP (los cuatro claves `locale/field/expected/value`, distinguir clave ausente de `null`) sigue siendo del host; el paquete recibe parches ya tipados.
 
 OPS migrara a este paquete en un PR aparte.
+
+## Escrituras acompañantes protegidas
+
+`dynamic.Service.UpdateGuardedWithTx` permite al host escribir campos propios en la transacción del padre protegido mediante un callback `(context.Context, *gorm.DB) error`. El callback recibe el mismo handle bajo el bloqueo; su error revierte ambas escrituras. El callback debe usar ese handle y no realizar efectos externos. Un conflicto del guard ocurre antes de ejecutarlo; los eventos y hooks posteriores del padre siguen al commit.
+
+En `UpdateGuardedWithTx` y `UpdateGuardedWithTxAndInlineAuth`, los `_children` planos comparten la transacción del padre y del callback. La planificación bloquea los hijos existentes y conserva su alcance de organización; el CRUD respeta sus permisos, validaciones y hooks previos. Se rechazan hijos con secuencias, estados, restricciones, stamps, extensiones o relaciones many-to-many, así como líneas de documento, hijos anidados y relaciones de más de 1000 filas. También se rechazan las líneas, extensiones y reemplazos many-to-many enviados junto con el padre, y padres con máquina de estados. El error es `ErrAtomicRelatedWritesUnsupported` para capacidades no soportadas; los hijos anidados son un error de validación.
+
+`Update` y `UpdateGuarded` conservan la sincronización anterior de hijos y su compensación limitada: no son atómicos con el padre, la compensación no restaura columnas JSON y no revierte eventos u otros efectos externos.
+
+En las APIs protegidas con callback, los eventos y hooks posteriores se ejecutan después del commit; la cola es en memoria y no garantiza entrega si el proceso termina tras el commit. Los hooks previos siguen pudiendo modificar datos o rechazar la operación, reciben el handle transaccional y deben usarlo para sus escrituras; la transacción no puede revertir sus efectos externos. Los bloqueos cubren los hijos existentes, pero un escritor independiente que inserte nuevos hijos sin coordinarse con el padre puede competir con la sincronización. La ruta heredada de OPS, la creación de padres con hijos y el kernel publicado que OPS fija aún no ofrecen esta garantía.
