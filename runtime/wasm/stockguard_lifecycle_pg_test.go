@@ -2,6 +2,7 @@ package wasm
 
 import (
 	"context"
+	"crypto/sha1"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,6 +73,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 		`CREATE TABLE stock (id uuid PRIMARY KEY, organization_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, warehouse_id uuid NOT NULL, quantity numeric NOT NULL, reserved numeric NOT NULL, outgoing_transit numeric NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE stock_holds (id uuid PRIMARY KEY, organization_id uuid NOT NULL, cart_id uuid NOT NULL, checkout_session_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, physical_stock_cell_id uuid NOT NULL, quantity integer NOT NULL, status text NOT NULL, expires_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 		`CREATE TABLE stock_reservations (id uuid PRIMARY KEY, organization_id uuid NOT NULL, sales_order_id uuid NOT NULL, sales_order_item_id uuid NOT NULL, warehouse_order_id uuid NOT NULL, warehouse_id uuid NOT NULL, product_id uuid NOT NULL, variant_id uuid NOT NULL, quantity numeric NOT NULL, status text NOT NULL, reserved_at timestamptz NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
+		`CREATE TABLE physical_order_publications (id uuid PRIMARY KEY, organization_id uuid NOT NULL, checkout_id uuid NOT NULL, hold_id uuid NOT NULL, sales_order_id uuid NOT NULL, sales_order_item_id uuid NOT NULL, warehouse_order_id uuid NOT NULL, reservation_id uuid NOT NULL, payload_text text NOT NULL, payload_sha256 text NOT NULL, state text NOT NULL, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now())`,
 	} {
 		if err := db.Exec(stmt).Error; err != nil {
 			t.Fatal(err)
@@ -85,7 +87,7 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	bus, _, _ := captureBus(t, "inventory.*")
-	inv := testInvocation(db, bus, org, multiWriteEnforcer("stock", "stock_holds", "stock_reservations"), nil)
+	inv := testInvocation(db, bus, org, multiWriteEnforcer("stock", "stock_holds", "stock_reservations", "physical_order_publications"), nil)
 	request := func(key string, mutations []stockguard.Mutation) []byte {
 		b, err := json.Marshal(map[string]any{"operation_key": key, "mutations": mutations})
 		if err != nil {
@@ -410,6 +412,196 @@ func TestPhysicalHoldLifecyclePostgres(t *testing.T) {
 			if otherStatus != "active" || otherReserved != "1" {
 				t.Fatalf("duplicate line left state: %s %s", otherStatus, otherReserved)
 			}
+		}
+	}
+
+	// Document the missing database-time guard: a batch built before expiry can
+	// still adopt after expiry if the sweeper has not changed the hold. This is
+	// a negative integration finding, not a guarantee of safe late payments.
+	{
+		var dbNow time.Time
+		if err := db.Raw(`SELECT clock_timestamp()`).Scan(&dbNow).Error; err != nil {
+			t.Fatal(err)
+		}
+		cell := stockguard.Snapshot{ID: uuid.NewString(), ProductID: uuid.NewString(), VariantID: uuid.NewString(), WarehouseID: uuid.NewString(), OnHandMilli: 6000, ReservedMilli: 5000}
+		hold := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: cell.ProductID, VariantID: cell.VariantID, StockCellID: cell.ID, QuantityMilli: 5000, Status: "active", ExpiresAt: dbNow.Add(-time.Hour)}
+		sum := sha1.Sum([]byte("sales-order-from-channel\x00web|" + hold.SessionID))
+		var order uuid.UUID
+		copy(order[:], sum[:16])
+		order[6] = order[6]&0x0f | 0x50
+		order[8] = order[8]&0x3f | 0x80
+		dst := stockguard.WarehouseHandoff{SalesOrderID: order.String(), SalesOrderItemID: uuid.NewSHA1(order, []byte("channel-line:0:"+cell.ProductID)).String(), WarehouseOrderID: uuid.NewSHA1(order, []byte("warehouse:order")).String()}
+		payload, err := json.Marshal(map[string]any{"channel": "web", "external_order_id": hold.SessionID, "source": map[string]any{"addon": "storefront_cart", "cart_id": hold.CartID}, "payment": map[string]any{"status": "paid", "external_id": "verified-payment"}, "lines": []any{map[string]any{"product_id": cell.ProductID, "variant_id": cell.VariantID, "qty": 5}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 6, 5, 0)`, cell.ID, org, cell.ProductID, cell.VariantID, cell.WarehouseID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO stock_holds (id, organization_id, cart_id, checkout_session_id, product_id, variant_id, physical_stock_cell_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 5, 'active', ?)`, hold.ID, org, hold.CartID, hold.SessionID, hold.ProductID, hold.VariantID, hold.StockCellID, hold.ExpiresAt).Error; err != nil {
+			t.Fatal(err)
+		}
+		beforeExpiry := hold.ExpiresAt.Add(-time.Minute)
+		intent, create, err := stockguard.PreparePublication(cell, hold, dst, payload, beforeExpiry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out := executeDataBatch(context.Background(), inv, request("expired-intent:"+intent.ID, []stockguard.Mutation{create})); !unmarshalBatch(t, out).Success {
+			t.Fatalf("intent: %s", out)
+		}
+		batch, err := stockguard.QueueAfterAdoption(cell, hold, dst, intent, beforeExpiry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out := executeDataBatch(context.Background(), inv, request("expired-adoption:"+intent.ID, batch)); !unmarshalBatch(t, out).Success {
+			t.Fatalf("expected to reproduce missing expiry guard: %s", out)
+		}
+		var adoptedAfterExpiry bool
+		if err := db.Raw(`SELECT status = 'converted' AND expires_at <= clock_timestamp() FROM stock_holds WHERE id = ?`, hold.ID).Scan(&adoptedAfterExpiry).Error; err != nil || !adoptedAfterExpiry {
+			t.Fatalf("expired hold not adopted: %v %v", adoptedAfterExpiry, err)
+		}
+	}
+
+	// An intent becomes ready only in the batch that transfers the hold. The
+	// result of each operation is durable under its key; no event is emitted.
+	for n := 0; n < 11; n++ {
+		cell := stockguard.Snapshot{ID: uuid.NewString(), ProductID: uuid.NewString(), VariantID: uuid.NewString(), WarehouseID: uuid.NewString(), OnHandMilli: 6000, ReservedMilli: 5000}
+		hold := stockguard.PhysicalHold{ID: uuid.NewString(), CartID: uuid.NewString(), SessionID: uuid.NewString(), ProductID: cell.ProductID, VariantID: cell.VariantID, StockCellID: cell.ID, QuantityMilli: 5000, Status: "active", ExpiresAt: now.Add(time.Hour)}
+		sum := sha1.Sum([]byte("sales-order-from-channel\x00web|" + hold.SessionID))
+		var order uuid.UUID
+		copy(order[:], sum[:16])
+		order[6] = order[6]&0x0f | 0x50
+		order[8] = order[8]&0x3f | 0x80
+		dst := stockguard.WarehouseHandoff{SalesOrderID: order.String(), SalesOrderItemID: uuid.NewSHA1(order, []byte("channel-line:0:"+cell.ProductID)).String(), WarehouseOrderID: uuid.NewSHA1(order, []byte("warehouse:order")).String()}
+		payload, err := json.Marshal(map[string]any{"channel": "web", "external_order_id": hold.SessionID, "source": map[string]any{"addon": "storefront_cart", "cart_id": hold.CartID}, "payment": map[string]any{"status": "paid", "external_id": "verified-payment"}, "lines": []any{map[string]any{"product_id": cell.ProductID, "variant_id": cell.VariantID, "qty": 5}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO stock (id, organization_id, product_id, variant_id, warehouse_id, quantity, reserved, outgoing_transit) VALUES (?, ?, ?, ?, ?, 6, 5, 0)`, cell.ID, org, cell.ProductID, cell.VariantID, cell.WarehouseID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(`INSERT INTO stock_holds (id, organization_id, cart_id, checkout_session_id, product_id, variant_id, physical_stock_cell_id, quantity, status, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 5, 'active', ?)`, hold.ID, org, hold.CartID, hold.SessionID, hold.ProductID, hold.VariantID, hold.StockCellID, hold.ExpiresAt).Error; err != nil {
+			t.Fatal(err)
+		}
+		intent, createIntent, err := stockguard.PreparePublication(cell, hold, dst, payload, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		intentReq := request("prepare-publication:"+intent.ID, []stockguard.Mutation{createIntent})
+		for j := 0; j < 2; j++ {
+			if out := executeDataBatch(context.Background(), inv, intentReq); !unmarshalBatch(t, out).Success {
+				t.Fatalf("intent create/replay: %s", out)
+			}
+		}
+		queue, err := stockguard.QueueAfterAdoption(cell, hold, dst, intent, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		queueReq := request("queue-publication:"+intent.ID, queue)
+		if n == 0 {
+			if err := db.Exec(`UPDATE physical_order_publications SET payload_sha256 = 'changed' WHERE id = ?`, intent.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			out := executeDataBatch(context.Background(), inv, request("stale-publication:"+intent.ID, queue))
+			if e := unmarshalBatch(t, out); e.Success || e.Error.Code != "condition_failed" {
+				t.Fatalf("stale intent: %s", out)
+			}
+			var st string
+			var cnt int64
+			if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, hold.ID).Scan(&st).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Table("stock_reservations").Where("id = ?", intent.ReservationID).Count(&cnt).Error; err != nil {
+				t.Fatal(err)
+			}
+			if st != "active" || cnt != 0 {
+				t.Fatalf("stale intent caused partial adoption: %s %d", st, cnt)
+			}
+			if err := db.Exec(`UPDATE physical_order_publications SET payload_sha256 = ? WHERE id = ?`, intent.PayloadHash, intent.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		cancel, err := stockguard.ReleaseHold(cell, hold, stockguard.Cancel, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqs := [][]byte{queueReq, request("cancel-publication:"+intent.ID, cancel)}
+		if n >= 6 {
+			review, err := stockguard.ReviewUnavailableHold(hold, dst, intent, hold.ExpiresAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reqs[1] = request("review-publication:"+intent.ID, []stockguard.Mutation{review})
+		}
+		type pubResult struct {
+			index  int
+			output []byte
+		}
+		results := make(chan pubResult, 2)
+		if n < 2 || n == 6 || n == 7 {
+			first := n
+			if n == 6 {
+				first = 1
+			}
+			if n == 7 {
+				first = 0
+			}
+			results <- pubResult{first, executeDataBatch(context.Background(), inv, reqs[first])}
+			results <- pubResult{1 - first, executeDataBatch(context.Background(), inv, reqs[1-first])}
+		} else {
+			start := make(chan struct{})
+			for j := range reqs {
+				go func(j int) { <-start; results <- pubResult{j, executeDataBatch(context.Background(), inv, reqs[j])} }(j)
+			}
+			close(start)
+		}
+		winner := -1
+		for range reqs {
+			r := <-results
+			e := unmarshalBatch(t, r.output)
+			if e.Success {
+				if winner >= 0 {
+					t.Fatal("queue and release both succeeded")
+				}
+				winner = r.index
+			} else if e.Error.Code != "condition_failed" {
+				t.Fatalf("queue race: %s", r.output)
+			}
+		}
+		if winner < 0 {
+			t.Fatal("neither queue nor release succeeded")
+		}
+		if out := executeDataBatch(context.Background(), inv, reqs[winner]); !unmarshalBatch(t, out).Success {
+			t.Fatalf("queue/release replay: %s", out)
+		}
+		var state, storedPayload, holdStatus, reserved string
+		var count int64
+		if err := db.Raw(`SELECT state FROM physical_order_publications WHERE id = ?`, intent.ID).Scan(&state).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT payload_text FROM physical_order_publications WHERE id = ?`, intent.ID).Scan(&storedPayload).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT status FROM stock_holds WHERE id = ?`, hold.ID).Scan(&holdStatus).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Raw(`SELECT reserved::text FROM stock WHERE id = ?`, cell.ID).Scan(&reserved).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Table("stock_reservations").Where("id = ?", intent.ReservationID).Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if storedPayload != string(payload) {
+			t.Fatal("frozen payload changed")
+		}
+		if winner == 0 && (state != stockguard.PublicationTransferred || holdStatus != "converted" || reserved != "5" || count != 1) {
+			t.Fatalf("adopt/queue state=%s hold=%s reserved=%s rows=%d", state, holdStatus, reserved, count)
+		}
+		if winner == 1 && n < 6 && (state != stockguard.PublicationAwaitingTransfer || holdStatus != "released" || reserved != "0.000" || count != 0) {
+			t.Fatalf("cancel state=%s hold=%s reserved=%s rows=%d", state, holdStatus, reserved, count)
+		}
+		if winner == 1 && n >= 6 && (state != stockguard.PublicationReviewRequired || holdStatus != "active" || reserved != "5" || count != 0) {
+			t.Fatalf("review state=%s hold=%s reserved=%s rows=%d", state, holdStatus, reserved, count)
 		}
 	}
 

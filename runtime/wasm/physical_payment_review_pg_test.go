@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asteby/metacore-kernel/dynamic"
 	"github.com/asteby/metacore-kernel/idempotency"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
@@ -109,6 +110,10 @@ func TestPhysicalPaymentReviewPostgres(t *testing.T) {
 	}
 	if count != 1 || !needsReview {
 		t.Fatalf("reviews=%d needs_review=%v", count, needsReview)
+	}
+	actorCtx := dynamic.WithActorID(context.Background(), uuid.NewString())
+	if out := executeDataBatch(actorCtx, inv, req); unmarshalBatch(t, out).Success || unmarshalBatch(t, out).Error.Code != "idempotency_conflict" {
+		t.Fatalf("different actor must conflict before the scoped reread: %s", out)
 	}
 	second := uuid.NewString()
 	if out := executeDataBatch(context.Background(), inv, request("review:"+second, second, "payment-2")); !unmarshalBatch(t, out).Success {

@@ -112,3 +112,48 @@ This helper neither records the payment nor sends refunds. The current cart
 can emit an order before converting holds, and warehouse may run before this
 batch: those flows, stable ownership evidence and crash recovery need an
 integrated design and end-to-end tests before any production activation.
+
+## Experimental durable publication intent
+
+`PreparePublication` creates an `awaiting_transfer` intent with an immutable,
+single-line order payload bounded to 8 KiB and a hash. The whole serialized
+batch must still fit the host's 64 KiB limit. It verifies the storefront session,
+cart, variant, quantity and the actual channel/customer order and line ID
+algorithms. The input and payment evidence must still come from trusted server
+state. `QueueAfterAdoption` converts the hold, creates the warehouse reservation
+and moves the intent to `transfer_recorded` in one conditional batch. It does not
+change `stock.reserved`. A stale intent or failed reservation rolls back all
+three writes. `ReviewUnavailableHold` instead moves the same prior state to
+`review_required` on a released or expired hold, with no refund or event. The
+verified payment itself must also be recorded for review by the caller.
+
+Intent creation, adoption and review require the host's `operation_key` and
+`expect`. For an uncertain outcome, replay exactly the originally serialized
+batch and key; after a confirmed conflict, reread and reconcile. Actor, branch
+and authorization scopes are part of the host fingerprint, so a change of
+context can conflict even on identical bytes. Do not interpret a conflict as
+success without verifying the resulting records and ownership.
+
+The publication table and workers exist only as PostgreSQL test fixtures: no
+migration, capabilities, checkout route or dispatcher are installed. Payloads
+may include buyer data and require strict tenant/role access and retention rules.
+`transfer_recorded` is a local precondition, not proof of event publication or
+consumer completion. An event retry/ack protocol is still missing. Kernel
+`event_emit` normally uses an outbox, but its buffer is flushed at invocation
+completion and does not always share the earlier `data_batch` transaction; its
+availability also depends on host configuration and the relay. A durable
+handoff-to-outbox transaction or an explicit recovery and acknowledgement
+contract is necessary before integrating the workflow.
+
+An order can currently be materialized only after `order_placed` crosses the
+channel pipeline, whereas the adoption helper requires the order line already
+to exist. That cycle remains unresolved. The experimental expiry check uses a
+caller clock: an old batch submitted or replayed after expiry can still commit
+if the hold remains active. Before activation, enforce the expiry boundary in
+the database transaction or define an equivalent safe linearization, and prove
+payment verification, cancellation, physical release, multi-line orders and
+other writers end to end. No no-oversell guarantee follows from these builders.
+The PostgreSQL host test explicitly reproduces adoption of an active hold after
+`clock_timestamp()` has passed its expiry using a batch built with an earlier
+caller time. This expected reproduction records the missing guard; it does not
+prove late-payment safety.
