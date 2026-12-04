@@ -23,6 +23,8 @@ import (
 // Fetch -> decode -> dataload plan (dry-run) -> Sink.Plan -> evaluate guards ->
 // (apply | review | stop) -> RunStore ledger.
 type Runner struct {
+	// Recovery enables explicit, bounded reconciliation for opted-in sinks.
+	Recovery *RecoveryConfig
 	Store    RunStore
 	Profiles ProfileResolver
 	// Captors overrides LookupCaptor when non-nil (useful in tests / scoped hosts).
@@ -91,7 +93,14 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 	}
 	defer release()
 	if !opts.DryRun {
-		if err := r.checkUnresolved(ctx, org, spec.Key); err != nil {
+		if r.Recovery != nil && r.Recovery.Journal != nil && r.Recovery.Authorize != nil {
+			recoveryCtx, cancel := r.recoveryContext(ctx)
+			err := r.reconcileUnresolvedLocked(recoveryCtx, org, spec)
+			cancel()
+			if err != nil {
+				return FeedRun{}, err
+			}
+		} else if err := r.checkUnresolved(ctx, org, spec.Key); err != nil {
 			return FeedRun{}, err
 		}
 	}
@@ -371,13 +380,18 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 		}
 	}
 
+	// Bind the immutable intent before recording the run and before side effects.
+	applyCtx, err := r.prepareRecovery(ctx, run, spec, sink)
+	if err != nil {
+		return FeedRun{}, err
+	}
 	// Record intent before the side effect. A leftover running record requires
 	// reconciliation by the host before another execution is allowed.
 	if err := r.Store.Save(ctx, run); err != nil {
 		return FeedRun{}, err
 	}
 	// 9. Apply sink plan.
-	sinkRes, err := sink.Apply(ctx, org, run.ID, spec, sinkPlan)
+	sinkRes, err := sink.Apply(applyCtx, org, run.ID, spec, sinkPlan)
 	if err != nil {
 		feedErr := wrapErr(err, CodeSinkApplyFailed, "kind", spec.Sink.Kind)
 		// Apply may have partially succeeded; require reconciliation.
@@ -390,6 +404,14 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 		return run, feedErr
 	}
 
+	if r.Recovery != nil {
+		if sinkRes.Failed != 0 {
+			return run, errors.New("feeds: sink reported incomplete effects; reconcile before retry")
+		}
+		if err := r.completeRecovery(applyCtx, run, spec, sinkRes); err != nil {
+			return run, fmt.Errorf("feeds: sink applied but recovery receipt failed: %w", err)
+		}
+	}
 	run.Result = &sinkRes
 	run.State = RunStateApplied
 	run.FinishedAt = r.now()
@@ -438,6 +460,7 @@ func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec
 		}
 		return run, nil
 	}
+
 	// A review may remain open while a newer artifact is applied. Do not let
 	// an old review silently overwrite it, or apply an already-applied input.
 	if _, found, err := r.Store.FindAppliedByKey(ctx, org, run.IdempotencyKey); err != nil {
@@ -465,9 +488,31 @@ func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec
 	if savedHash == "" || decision.PlanHash != savedHash || computedHash != savedHash || specHash != run.Plan.SpecHash {
 		return FeedRun{}, newErr(CodeSpecInvalid, "key", spec.Key)
 	}
-	if err := r.checkUnresolved(ctx, org, run.FeedKey); err != nil {
+	if r.Recovery != nil && r.Recovery.Journal != nil && r.Recovery.Authorize != nil {
+		recoveryCtx, cancel := r.recoveryContext(ctx)
+		err := r.reconcileUnresolvedLocked(recoveryCtx, org, spec)
+		cancel()
+		if err != nil {
+			return FeedRun{}, err
+		}
+	} else if err := r.checkUnresolved(ctx, org, run.FeedKey); err != nil {
 		return FeedRun{}, err
 	}
+	if r.Recovery != nil {
+		// A review may remain open while a newer artifact is applied. Do not let
+		// an old review silently overwrite it, or apply an already-applied input.
+		if _, found, err := r.Store.FindAppliedByKey(ctx, org, run.IdempotencyKey); err != nil {
+			return FeedRun{}, err
+		} else if found {
+			return FeedRun{}, newErr(CodeSpecInvalid, "key", spec.Key)
+		}
+		if latest, found, err := r.Store.LatestApplied(ctx, org, run.FeedKey); err != nil {
+			return FeedRun{}, err
+		} else if found && !latest.ArtifactAt.IsZero() && run.ArtifactAt.Before(latest.ArtifactAt) {
+			return FeedRun{}, newErr(CodeArtifactStale, "name", run.ArtifactName, "received_at", run.ArtifactAt.UTC().Format(time.RFC3339), "latest_at", latest.ArtifactAt.UTC().Format(time.RFC3339))
+		}
+	}
+
 	sink, ok := r.lookupSink(spec.Sink.Kind)
 	if !ok {
 		return FeedRun{}, newErr(CodeSinkNotFound, "kind", spec.Sink.Kind)
@@ -478,10 +523,14 @@ func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec
 	}
 	run.State = RunStateRunning
 	run.FinishedAt = time.Time{}
+	applyCtx, err := r.prepareRecovery(ctx, run, spec, sink)
+	if err != nil {
+		return FeedRun{}, err
+	}
 	if err := r.Store.Save(ctx, run); err != nil {
 		return FeedRun{}, err
 	}
-	res, err := sink.Apply(ctx, org, run.ID, spec, sinkPlan)
+	res, err := sink.Apply(applyCtx, org, run.ID, spec, sinkPlan)
 	if err != nil {
 		feedErr := wrapErr(err, CodeSinkApplyFailed, "kind", spec.Sink.Kind)
 		// Apply may have partially succeeded; require reconciliation.
@@ -492,6 +541,14 @@ func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec
 			return run, errors.Join(feedErr, err)
 		}
 		return run, feedErr
+	}
+	if r.Recovery != nil {
+		if res.Failed != 0 {
+			return run, errors.New("feeds: sink reported incomplete effects; reconcile before retry")
+		}
+		if err := r.completeRecovery(applyCtx, run, spec, res); err != nil {
+			return run, fmt.Errorf("feeds: sink applied but recovery receipt failed: %w", err)
+		}
 	}
 	run.Result = &res
 	run.State = RunStateApplied
