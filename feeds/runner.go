@@ -81,6 +81,11 @@ func (r *Runner) DryRun(ctx context.Context, org string, spec v3.FeedSpec, opts 
 
 // Run executes a feed according to spec and opts.
 func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts RunOptions) (FeedRun, error) {
+	if r.Recovery != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = r.executionContext(ctx)
+		defer cancel()
+	}
 	if strings.TrimSpace(org) == "" || strings.TrimSpace(spec.Key) == "" || r.Store == nil {
 		return FeedRun{}, newErr(CodeRequestIncomplete)
 	}
@@ -424,6 +429,11 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 // Decide approves or rejects a FeedRun currently in RunStateReview.
 // Approving applies the saved SinkPlan; rejecting transitions to RunStateRejected.
 func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec, decision ReviewDecision) (FeedRun, error) {
+	if r.Recovery != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = r.executionContext(ctx)
+		defer cancel()
+	}
 	if strings.TrimSpace(org) == "" || strings.TrimSpace(runID) == "" || r.Store == nil {
 		return FeedRun{}, newErr(CodeRequestIncomplete)
 	}

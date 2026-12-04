@@ -19,9 +19,12 @@ A host enabling recovery must provide all of the following:
   the caller and supply the current trusted feed configuration to `Reconcile`.
 * A cross-process `RunStore.LockFeed`, and bounded, cancellation-aware database
   and sink operations. `Reconcile` bounds lock acquisition and cooperative work
-  using `RecoveryConfig.Timeout` (30 seconds by default). `Run` relies on its
-  caller's context for lock acquisition. Never release a lock while an
-  uncooperative sink continues to write in another goroutine.
+  using `RecoveryConfig.Timeout` (30 seconds by default). Recovery-enabled
+  `Run` and `Decide` use `ExecutionTimeout` (five minutes by default) for the
+  complete operation, including lock acquisition; shorter caller deadlines
+  still apply. The lock must remain held until its release callback even if
+  the context expires. Never release a lock while an uncooperative sink
+  continues to write in another goroutine.
 
 The journal records the original organization, actor, run ID, fingerprint,
 idempotency key, complete configuration, plan and review decision before any

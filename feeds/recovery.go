@@ -55,12 +55,23 @@ type RecoveryConfig struct {
 	// Timeout bounds lock acquisition and cooperative host/sink operations.
 	// A sink must itself honor cancellation and bound its own transactions.
 	Timeout time.Duration
+	// ExecutionTimeout bounds a Run or Decide with recovery enabled, including
+	// acquisition of the feed lock. Zero defaults to five minutes.
+	ExecutionTimeout time.Duration
 }
 
 func (r *Runner) recoveryContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	d := r.Recovery.Timeout
 	if d <= 0 {
 		d = 30 * time.Second
+	}
+	return context.WithTimeout(ctx, d)
+}
+
+func (r *Runner) executionContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	d := r.Recovery.ExecutionTimeout
+	if d <= 0 {
+		d = 5 * time.Minute
 	}
 	return context.WithTimeout(ctx, d)
 }

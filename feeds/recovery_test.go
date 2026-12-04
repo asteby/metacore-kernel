@@ -243,3 +243,22 @@ func TestApprovalChecksReplayAfterReconciliation(t *testing.T) {
 		t.Fatalf("unexpected applications: %d %d", sink.calls.Load(), sink.resumes.Load())
 	}
 }
+func TestRecoveryEnabledDecisionBoundsLockWait(t *testing.T) {
+	runner, _, _, run, spec := recoveryFixture(t)
+	ctx := context.Background()
+	review := run
+	review.ID = "waiting"
+	review.State = RunStateReview
+	if err := runner.Store.Save(ctx, review); err != nil {
+		t.Fatal(err)
+	}
+	release, err := runner.Store.LockFeed(ctx, run.Org, run.FeedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	runner.Recovery.ExecutionTimeout = 20 * time.Millisecond
+	if _, err := runner.Decide(ctx, run.Org, review.ID, spec, ReviewDecision{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unbounded decision lock: %v", err)
+	}
+}
