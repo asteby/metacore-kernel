@@ -1,5 +1,14 @@
 # Experimental: compare-and-set of one variant stock cell
 
+`AuditDirectStockAccess` is a read-only PostgreSQL diagnostic for planning a
+separate runtime role. It checks an ordinary stock table for ownership, direct
+or inherited table/column writes, PUBLIC grants, and membership in privileged
+roles. Missing roles or tables and unsupported relation kinds fail closed.
+It does not install a barrier or authorize activation: callable functions,
+schema privileges, other connections and roles, future grants, triggers,
+role changes, and transaction races still need an independent audit. Its
+result is only a point-in-time observation, not proof of safe operation.
+
 This package is an unconnected building block. It does not enable launch sales
 or change the behavior of any addon. `StrictVariant` builds one kernel
 `data_batch` update for an existing exact `(product, variant, warehouse)`
