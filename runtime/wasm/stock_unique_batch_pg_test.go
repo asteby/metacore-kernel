@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/asteby/metacore-kernel/idempotency"
 	"github.com/google/uuid"
@@ -199,4 +200,62 @@ func TestUniqueStockBatchPostgres(t *testing.T) {
 	conn.ExecContext(context.Background(), "RESET lock_timeout")
 	conn.Close()
 	tx.Rollback()
+}
+
+// The schema lock is per physical table, not per organization. Normal writers
+// do not acquire this lock; their row-exclusive locks remain compatible.
+func TestUniqueStockBatchPostgresLockScope(t *testing.T) {
+	db := openSourcePG(t)
+	suffix := uuid.NewString()[:8]
+	table := "snapshot_lock_" + suffix
+	if err := db.Exec(fmt.Sprintf(`CREATE TABLE %s (organization_id uuid NOT NULL,product_id uuid NOT NULL,warehouse_id uuid NOT NULL,variant_id uuid,quantity int,deleted_at timestamptz)`, table)).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Exec("DROP TABLE IF EXISTS " + table) })
+	if err := db.Exec(fmt.Sprintf(`CREATE UNIQUE INDEX %s ON %s (organization_id,product_id,warehouse_id,COALESCE(variant_id,'00000000-0000-0000-0000-000000000000'::uuid)) WHERE deleted_at IS NULL`, "snapshot_lock_uq_"+suffix, table)).Error; err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+	if err := requireUniqueStockCells(tx, `"`+table+`"`); err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	other := db.Begin()
+	if err := other.Exec("SET LOCAL lock_timeout = '200ms'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := requireUniqueStockCells(other, `"`+table+`"`); err == nil {
+		other.Rollback()
+		tx.Rollback()
+		t.Fatal("another guarded batch bypassed the table lock")
+	}
+	other.Rollback()
+	writer := db.Begin()
+	if err := writer.Exec("SET LOCAL lock_timeout = '200ms'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Exec("INSERT INTO "+table+" (organization_id,product_id,warehouse_id,quantity) VALUES (?,?,?,1)", uuid.New(), uuid.New(), uuid.New()).Error; err != nil {
+		writer.Rollback()
+		tx.Rollback()
+		t.Fatalf("normal writer blocked: %v", err)
+	}
+	if err := writer.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	tx.Rollback()
+	// Illustrative local cost only; includes a transaction, lock and catalog
+	// verification, not a full batch, network, contention or production load.
+	start := time.Now()
+	const samples = 30
+	for i := 0; i < samples; i++ {
+		one := db.Begin()
+		if err := requireUniqueStockCells(one, `"`+table+`"`); err != nil {
+			one.Rollback()
+			t.Fatal(err)
+		}
+		if err := one.Rollback().Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%d uncontended lock+catalog transactions: total=%s average=%s", samples, time.Since(start), time.Since(start)/samples)
 }

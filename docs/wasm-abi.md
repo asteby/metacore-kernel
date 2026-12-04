@@ -2364,6 +2364,18 @@ implementation, not a guarantee that any particular table qualifies. A
 uniqueness conflict aborts the entire batch; retry from a newly validated plan.
 An exact successful retry with the same operation key returns its saved result.
 This does not establish the business meaning or freshness of source stock.
+The lock is per physical relation, not per organization: all guarded batches
+using the same stock table serialize, including batches for different tenants.
+Ordinary row writers remain compatible, while schema maintenance and another
+guarded batch must wait; an enclosing transaction holds the lock until its own
+commit or rollback. The batch has a ten-second deadline, so contention or a
+long outer transaction can cause timeouts. As an illustration only, on one local
+PostgreSQL 18 test, 30 uncontended begin/lock/catalog-check/rollback operations
+averaged 1.04 ms each. This excludes actual writes, network latency, queueing,
+other workloads and outer transactions. It is not a production capacity claim.
+For 10,210 changed cells in batches of 40, up to 256 guarded batches would be
+needed. Acceptability requires workload-specific throughput and tail-latency
+tests, including multiple tenants, and monitoring before any deployment.
 Other unique indexes can be stricter than the verified live-cell index. For
 example, a product-level index with `WHERE variant_id IS NULL` also covers
 soft-deleted rows: a create can still fail with a uniqueness violation when
