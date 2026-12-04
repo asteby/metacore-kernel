@@ -16,6 +16,9 @@ SNAPSHOT_CONTENTION_BENCH=1 SNAPSHOT_BENCH_CONFIRM_DISPOSABLE=1 SNAPSHOT_BENCH_R
   go test ./runtime/wasm -run '^TestStockContentionBenchmark$' -count=3 -v
 ```
 
+Set `SNAPSHOT_BENCH_WAREHOUSES=2` to create two cells for each synthetic
+product instead of one.
+
 ## Method
 
 Two separate OS processes, each representing a different organization, execute
@@ -54,6 +57,24 @@ noise, so neither a precise overhead multiplier nor a service-level objective
 can be inferred from these samples. The slowest observed guarded batch p99 was
 approximately 1.16 s, below the host's 10 s batch deadline in this experiment;
 that does not rule out production timeouts or longer enclosing transactions.
+
+### Two synthetic warehouses
+
+The same test also ran with two cells per product: 10,210 cells and 256
+batches per organization, or 20,420 cells total. Two pairs ran guard first and
+two ran control first; each included the separate ordinary writer.
+
+| Order | Guarded wall time | Control wall time | Guarded batch p95 (both workers) | Control batch p95 (both workers) |
+| --- | ---: | ---: | ---: | ---: |
+| Guard first | 23.06 s | 11.42 s | 206–207 ms | 58–62 ms |
+| Guard first | 26.05 s | 20.89 s | 167–169 ms | 163–165 ms |
+| Control first | 13.82 s | 11.85 s | 76 ms | 75–76 ms |
+| Control first | 13.20 s | 9.05 s | 70–73 ms | 49–50 ms |
+
+All four pairs completed with no batch or writer errors. The ordinary writer's
+p95 ranged from 1.7–9.3 ms guarded and 3.1–9.4 ms in the control. The same
+shared-host and incomplete-path limitations apply; these are synthetic counts,
+not observations of any installation.
 
 ## Decision and remaining work
 

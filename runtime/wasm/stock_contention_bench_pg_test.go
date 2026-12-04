@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,19 @@ type stockBenchResult struct {
 	Errors     int       `json:"errors"`
 	DurationMS float64   `json:"duration_ms"`
 	Latencies  []float64 `json:"latencies_ms"`
+}
+
+func stockBenchWarehouses(t *testing.T) int {
+	t.Helper()
+	raw := os.Getenv("SNAPSHOT_BENCH_WAREHOUSES")
+	if raw == "" {
+		return 1
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || (n != 1 && n != 2) {
+		t.Fatal("benchmark supports one or two warehouses")
+	}
+	return n
 }
 
 func stockBenchDB(t *testing.T, app string) *gorm.DB {
@@ -114,8 +128,16 @@ func TestStockContentionWorker(t *testing.T) {
 		bus := events.NewBus(nil).WithLogger(log.New(io.Discard, "", 0))
 		inv := testInvocation(db, bus, oid, multiWriteEnforcer("stock", "inventory_movements"), func(s string) string { return schema + "." + s })
 		guarded := os.Getenv("SNAPSHOT_BENCH_GUARDED") == "1"
-		warehouse := uuid.NewString()
-		const cells = 5105
+		warehouseCount := stockBenchWarehouses(t)
+		warehouses := make([]string, warehouseCount)
+		for i := range warehouses {
+			warehouses[i] = uuid.NewString()
+		}
+		products := make([]string, 5105)
+		for i := range products {
+			products[i] = uuid.NewString()
+		}
+		cells := len(products) * warehouseCount
 		for offset := 0; offset < cells; offset += 40 {
 			end := offset + 40
 			if end > cells {
@@ -123,7 +145,8 @@ func TestStockContentionWorker(t *testing.T) {
 			}
 			mutations := make([]map[string]any, 0, (end-offset)*2)
 			for j := offset; j < end; j++ {
-				product := uuid.NewString()
+				product := products[j/warehouseCount]
+				warehouse := warehouses[j%warehouseCount]
 				mutations = append(mutations,
 					map[string]any{"op": "create", "table": "stock", "model": "Stock", "id": uuid.NewString(), "data": map[string]any{"product_id": product, "warehouse_id": warehouse, "quantity": 4, "reserved": 0}},
 					map[string]any{"op": "create", "table": "inventory_movements", "model": "InventoryMovement", "id": uuid.NewString(), "data": map[string]any{"product_id": product, "warehouse_id": warehouse, "delta": 4}},
@@ -171,8 +194,9 @@ func benchPercentiles(in []float64) (float64, float64, float64) {
 	return at(.5), at(.95), at(.99)
 }
 
-// Opt-in: two separate batch processes (5,105 cells each) plus a separate
-// ordinary stock/ledger writer. The unguarded control is deliberately limited
+// Opt-in: two separate batch processes (5,105 products each, one or two
+// warehouses) plus a separate ordinary stock/ledger writer. The control is
+// deliberately limited
 // to this disposable experiment, where schema DDL is not concurrent: it is
 // not a safe deployment configuration.
 func TestStockContentionBenchmark(t *testing.T) {
@@ -308,23 +332,24 @@ func TestStockContentionBenchmark(t *testing.T) {
 				}
 				results = append(results, result)
 			}
+			cellsPerOrg := 5105 * stockBenchWarehouses(t)
 			for _, r := range results {
 				p50, p95, p99 := benchPercentiles(r.Latencies)
 				t.Logf("scenario=%s role=%s cells=%d batches=%d errors=%d wall_ms=%.1f p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f", name, r.Role, r.Cells, r.Batches, r.Errors, r.DurationMS, p50, p95, p99)
 				if r.Errors != 0 {
 					t.Fatal("writer failures")
 				}
-				if r.Role != "writer" && r.Cells != 5105 {
+				if r.Role != "writer" && r.Cells != cellsPerOrg {
 					t.Fatal("incomplete feed")
 				}
 			}
 			var cellCount, movementCount int64
 			db.Table(schema + ".stock").Count(&cellCount)
 			db.Table(schema + ".inventory_movements").Count(&movementCount)
-			if cellCount != 10211 || movementCount != int64(10210+results[2].Batches) {
+			if cellCount != int64(2*cellsPerOrg+1) || movementCount != int64(2*cellsPerOrg+results[2].Batches) {
 				t.Fatalf("unexpected totals: cells=%d movements=%d", cellCount, movementCount)
 			}
-			t.Logf("scenario=%s elapsed_ms=%.1f feed_cells_per_s=%.1f", name, float64(elapsed.Microseconds())/1000, 10210/elapsed.Seconds())
+			t.Logf("scenario=%s warehouses=%d elapsed_ms=%.1f feed_cells_per_s=%.1f", name, stockBenchWarehouses(t), float64(elapsed.Microseconds())/1000, float64(2*cellsPerOrg)/elapsed.Seconds())
 		})
 	}
 }
