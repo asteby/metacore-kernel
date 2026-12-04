@@ -78,13 +78,16 @@ not observations of any installation.
 
 ## Decision and remaining work
 
-Retain the fail-closed guard for the draft: removing it solely for performance
-would allow the required unique index to change between validation and commit.
-This is a safety decision, not a conclusion that table-wide serialization is
-acceptable for a deployment. Establish throughput and tail-latency objectives,
-run repeated contention tests on representative isolated hardware and data,
-and measure the complete guest, authorization and durable-store path before
-enabling. Consider chunk scheduling and fairness across organizations.
+Retain the fail-closed guard as a temporary tradeoff for the draft: removing it
+solely for performance would allow the required unique index to change between
+validation and commit. Guarded batches on the same physical stock table serialize
+across organizations, and long transactions or competing schema changes can delay
+other batches or reach the host deadline. Ordinary row writers remain compatible.
+This known limitation does not block review or integration testing, but these local
+results do not establish deployment capacity. Before enabling, compare the complete
+path and contention against the target deployment’s throughput and tail-latency
+needs. Consider chunk scheduling and fairness across organizations. A replacement
+guard is future work only when its safety is demonstrated.
 
 An opt-in research probe tested a PostgreSQL `INSERT ... ON CONFLICT` with index
 inference: different organizations inserted concurrently while one transaction
