@@ -297,6 +297,26 @@ func ReadReviewedBatch(ctx context.Context, org, actor, id string, ordinal int, 
 	return ReviewedBatchSummary{ID: id, Hash: env.Hash, Rows: env.Manifest.Rows, Batches: len(pages)}, page, nil
 }
 
+// ReadReviewedBatches returns all authorized pages of the frozen manifest.
+// It verifies the entire manifest once, excludes target tokens, and never
+// performs a new target lookup. Values in the returned pages are untrusted
+// copies and must not be accepted back as authority for an application.
+func ReadReviewedBatches(ctx context.Context, org, actor, id string, store ReviewedBatchStore) (ReviewedBatchSummary, []ReviewedPlanSummary, error) {
+	env, stage, pages, err := loadReviewedManifest(ctx, org, actor, id, store)
+	if err != nil {
+		return ReviewedBatchSummary{}, nil, err
+	}
+	out := make([]ReviewedPlanSummary, 0, len(pages))
+	for _, page := range pages {
+		view, err := ReadReviewedPlan(ctx, org, actor, page.Payload.ID, stage)
+		if err != nil {
+			return ReviewedBatchSummary{}, nil, err
+		}
+		out = append(out, view)
+	}
+	return ReviewedBatchSummary{ID: id, Hash: env.Hash, Rows: env.Manifest.Rows, Batches: len(pages)}, out, nil
+}
+
 type fencedPageTarget struct {
 	FencedConditionalTarget
 	planID, planHash, owner string

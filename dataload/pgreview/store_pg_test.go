@@ -234,6 +234,10 @@ func TestPostgresReviewedBatchesRecoveryAndReplay(t *testing.T) {
 	if page.Preview[0].PreviewSource["note"] != "another synthetic observation" {
 		t.Fatal("missing reviewed annotation")
 	}
+	allSummary, allPages, err := dataload.ReadReviewedBatches(ctx, "org-a", "actor", plan.ID, store)
+	if err != nil || allSummary.Hash != plan.Hash || len(allPages) != 27 || allPages[26].Preview[0].PreviewSource["note"] != "another synthetic observation" {
+		t.Fatalf("all reviewed pages: %v", err)
+	}
 	store.Auth = dataload.AuthorizerFunc(func(context.Context, dataload.AuthRequest) error { return nil })
 	if _, _, err = dataload.ReadReviewedBatch(ctx, "org-a", "actor", plan.ID, 0, store); !errors.Is(err, dataload.ErrUnauthorized) {
 		t.Fatalf("source authorization: %v", err)
