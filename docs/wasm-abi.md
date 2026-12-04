@@ -1939,6 +1939,16 @@ only, no joins, no projections, no ordering, hard row cap. Guests that need
 richer reads keep using `db_query` with explicit qualified names and
 `db:read <schema>.<table>` grants.
 
+An additive, closed `snapshot_query: "commerce_stock_holds_v1"` request is
+implemented on this import for an authorized, single-statement PostgreSQL
+snapshot of stock, holds and warehouses. It requires explicit capabilities on
+all three logical tables, rejects unsupported restricted scopes and missing
+schema, and never changes the legacy request. Probe with
+`{"abi_probe":"commerce_stock_holds_v1"}` and require the exact response
+markers before using its results. See the full contract and limitations in
+[`rfc/stock-hold-snapshot-v1.md`](rfc/stock-hold-snapshot-v1.md). It is not
+wired to checkout and does not reserve or release inventory.
+
 ### 15.1 Signature
 
 ```
@@ -2245,7 +2255,7 @@ data_batch(reqPtr i32, reqLen i32) -> i64   // (ptr<<32)|len of the JSON envelop
 Before relying on `expect` or `operation_key`, call the existing `data_batch`
 import with exactly `{"abi_probe":"data_batch_capabilities_v1","mutations":[]}`.
 The host returns `{"success":true,"data":{"probe":"data_batch_capabilities_v1",
-"capabilities":{"expect":true,"operation_key":true}}}` without opening a
+"capabilities":{"expect":true,"operation_key":true,"require_future":true,"require_expired":true,"assert_row":true,"commerce_reservation_v1":true,"commerce_reservations_v2":true}}}` without opening a
 transaction or executing mutations. `expect` covers both `data_mutate` and
 `data_batch`. A host predating the probe rejects the empty batch. A missing,
 malformed or unsuccessful response, missing marker, or absent/false required
@@ -2254,6 +2264,7 @@ implements this check; pass it the raw response and the capabilities required.
 Probe the host serving the invocation, not a different instance. This indicates
 implementation support, not configuration readiness: a keyed call still fails
 if its idempotency table is unavailable. Ordinary batches remain compatible.
+`require_future`, `require_expired`, `assert_row`, `commerce_reservation_v1`, and `commerce_reservations_v2` are true only when the invocation uses PostgreSQL. The staged reservation contracts and their current limitations are described in [commerce-reservation-integration.md](./commerce-reservation-integration.md).
 
 ```json
 {
@@ -2264,7 +2275,8 @@ if its idempotency table is unavailable. Ordinary batches remain compatible.
 }
 ```
 
-Each element is exactly the `data_mutate` request object (§ 14.2) — same
+Except for the batch-only `assert` operation described below, each element is
+the `data_mutate` request object (§ 14.2) — same
 `op`/`table`/`model`/`id`/`data`/`inc`/`returning` fields, same rules (reserved
 host-stamped columns rejected, `inc` numeric-only, uuid ids, soft-delete aware).
 `organization_id` is absent everywhere: tenant scope ALWAYS comes from the
@@ -2277,7 +2289,7 @@ before changing the row. All entries must match; values are JSON strings,
 numbers, booleans or null (`IS NULL`), and keys are ordinary base-table column
 identifiers (not host-stamped, owner, or extension columns; `deleted_at` is
 allowed for an `IS NULL` live-row check). The object must
-be nonempty and is only valid on updates. The predicate is part of the SQL
+be nonempty and is valid on updates and batch assertions. The update predicate is part of the SQL
 UPDATE, scoped to the same organization and owner; a mismatch returns
 `condition_failed` and rolls back the entire batch without publishing events.
 A missing or inaccessible row returns `not_found`. PostgreSQL locks the row
@@ -2289,6 +2301,41 @@ current state, and all related quota changes must be in the same batch. Deploy
 the upgraded host before enabling this field: older hosts ignore unknown JSON
 fields and therefore cannot enforce the condition. Callers must not treat an
 older host as safe for conditional writes.
+
+A batch may include `{"op":"assert","table":"warehouses","model":"Warehouse",
+"id":"…","expect":{"kind":"stock","deleted_at":null}}`. The host requires
+`db:read` for the table, checks the tenant and owner scope, and uses PostgreSQL
+`SELECT ... FOR UPDATE` in the batch transaction. The row remains locked until
+commit or rollback. A missing or mismatched row returns `condition_failed` and
+rolls back the batch. Assertions do not mutate rows, invoke mutation hooks, emit
+events, or return row contents; `data_mutate` does not accept this operation.
+The caller must probe and require `assert_row` before relying on it. This guards
+the stated row only: it does not protect a missing row, prevent inserts into a
+different table, or make uncooperative writers obey stock capacity.
+
+For a PostgreSQL `timestamptz` base column, a create or update may include
+`"require_future":"expires_at"`. The host checks the stored value against
+`clock_timestamp()` within the mutation transaction: after the insert for a
+create and in the locked SQL UPDATE for an update. NULL, a non-future value,
+or a different column type fails the condition; an incompatible SQL type or
+missing column fails the operation. A create must supply an RFC3339 timestamp;
+an update cannot change that column. Only ordinary, non-reserved base columns
+are allowed. A failed condition rolls back the whole batch. The check is the
+decision point, not a promise that commit finishes before the deadline. The
+same option is supported by `data_mutate`. Callers MUST first require the
+`require_future` capability on the host serving the request: older hosts may
+silently ignore the field. A replay of an already committed keyed batch returns
+the saved result even if the deadline has since passed; it performs no writes.
+
+An update may instead require `"require_expired":"expires_at"`: the locked
+PostgreSQL update requires the stored `timestamptz` value to be non-NULL and
+`<= clock_timestamp()`. It cannot be combined with `require_future`, and the
+guarded column cannot be changed by the same update. The same identifier,
+tenant, rollback and old-host rules apply. Probe and require `require_expired`
+before submitting it; older hosts can silently ignore the field. This is the
+database decision point, not a commitment to a particular commit time. In an
+idempotent batch, a committed operation replays its saved response, while a
+rejected operation does not consume its key and can be retried.
 
 `data_batch` also accepts an optional top-level `operation_key` (nonblank,
 at most 200 bytes). The key is scoped by organization and addon. The first

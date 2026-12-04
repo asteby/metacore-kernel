@@ -1856,8 +1856,8 @@ func mapMetadataI18n(in map[string]v3.MetadataLocale) map[string]MetadataLocale 
 // deriveBackend synthesises a BackendSpec from the handlers a v3 manifest
 // declares. A v3 manifest cannot carry an explicit top-level "backend" block
 // (the JSON schema is additionalProperties:false), so the backend spec must be
-// derived from the wasm handler references embedded in contributions.actions[],
-// contributions.subscriptions[], and lifecycle hooks.
+// derived from WASM handler references in actions, subscriptions, API routes,
+// and lifecycle hooks.
 //
 // If ANY handler in those sources has type "wasm" a BackendSpec{Runtime:"wasm"}
 // is returned with Exports set to the deduplicated set of function names
@@ -1892,6 +1892,16 @@ func deriveBackend(m *v3.Manifest) *BackendSpec {
 	}
 
 	if m.Contributions != nil {
+		// API routes dispatch through the same WASM export whitelist as actions.
+		for _, route := range m.Contributions.API {
+			if prefix, fn, found := strings.Cut(route.Do, ":"); found && (prefix == "wasm" || prefix == "compiled") {
+				if prefix == "wasm" {
+					add(fn)
+				} else {
+					addCompiled(fn)
+				}
+			}
+		}
 		for _, a := range m.Contributions.Actions {
 			if a.Handler.Type == "wasm" {
 				add(a.Handler.Function)

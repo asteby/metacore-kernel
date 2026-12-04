@@ -34,14 +34,16 @@ const DataMutateEnvelopeVersion = 1
 // is deliberately absent: tenant scope ALWAYS comes from the invocation
 // context (same rule as event_emit), never from the guest.
 type dataMutateRequest struct {
-	Op        string                     `json:"op"`     // create | update | delete
-	Table     string                     `json:"table"`  // logical, unqualified
-	Model     string                     `json:"model"`  // canonical ModelKey → CanonicalEvent.Model
-	ID        string                     `json:"id"`     // required for update/delete; optional on create
-	Data      map[string]json.RawMessage `json:"data"`   // create: columns; update: absolute SETs
-	Inc       map[string]json.RawMessage `json:"inc"`    // update only: SET col = col + delta (atomic)
-	Expect    map[string]json.RawMessage `json:"expect"` // update only: atomic equality preconditions
-	Returning *bool                      `json:"returning"`
+	Op             string                     `json:"op"`              // create | update | delete
+	Table          string                     `json:"table"`           // logical, unqualified
+	Model          string                     `json:"model"`           // canonical ModelKey → CanonicalEvent.Model
+	ID             string                     `json:"id"`              // required for update/delete; optional on create
+	Data           map[string]json.RawMessage `json:"data"`            // create: columns; update: absolute SETs
+	Inc            map[string]json.RawMessage `json:"inc"`             // update only: SET col = col + delta (atomic)
+	Expect         map[string]json.RawMessage `json:"expect"`          // update only: atomic equality preconditions
+	RequireFuture  string                     `json:"require_future"`  // PostgreSQL timestamptz column, checked at mutation
+	RequireExpired string                     `json:"require_expired"` // PostgreSQL timestamptz column, update only
+	Returning      *bool                      `json:"returning"`
 }
 
 // dataMutateIdentRe is the shape every logical table / column name must
@@ -118,6 +120,9 @@ func executeDataMutate(ctx context.Context, inv *invocation, reqJSON []byte) []b
 	var req dataMutateRequest
 	if err := json.Unmarshal(reqJSON, &req); err != nil {
 		return fail("invalid_request", "malformed request JSON: "+err.Error())
+	}
+	if req.Op == "assert" {
+		return fail("invalid_request", "assert is only available within data_batch")
 	}
 	// Guests used to put the deterministic row id in data.id. The contract
 	// stamps id on the request field (and rejects it in data). Lift it so a
@@ -397,11 +402,49 @@ func stageFor(inv *invocation, table, model string) *dynamic.StageMachine {
 
 func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]any, orgID uuid.UUID, tbl string, now time.Time, actorID, branchID string, stage *dynamic.StageMachine, stagePol stagePolicyFn, exts []dynamic.ExtensionTable, updStamp func(before, data, inc map[string]any) (string, error), own ownerPolicy) (*mutationResult, string, error) {
 	out := &mutationResult{rowID: req.ID}
+	if (req.RequireFuture != "" || req.RequireExpired != "") && work.Dialector.Name() != "postgres" {
+		return nil, "invalid_request", fmt.Errorf("time preconditions require PostgreSQL")
+	}
 	// "<Ext>.<col>" leaves the owner INSERT/UPDATE and is written to the
 	// extension table after the owner row exists. Validation already proved
 	// each prefixed name is a declared writable column.
 	extData, extInc := partitionExtensionCols(exts, data, inc)
 	switch req.Op {
+	case "assert":
+		if work.Dialector.Name() != "postgres" {
+			return nil, "invalid_request", fmt.Errorf("assert requires PostgreSQL")
+		}
+		columns, err := tableColumns(work, tbl)
+		if err != nil {
+			return nil, "db_error", baseProbeErr(err)
+		}
+		scope, err := resolveOrgScope(work, tbl, columns, own)
+		if err != nil {
+			return nil, "db_error", err
+		}
+		expected, err := decodeDataMutateCols(req.Expect)
+		if err != nil {
+			return nil, "invalid_request", err
+		}
+		stmt := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2"))
+		args := []any{out.rowID, orgID}
+		for _, col := range sortedRawCols(req.Expect) {
+			if expected[col] == nil {
+				stmt += " AND " + quoteIdent(col) + " IS NULL"
+			} else {
+				args = append(args, expected[col])
+				stmt += fmt.Sprintf(" AND %s = $%d", quoteIdent(col), len(args))
+			}
+		}
+		matched, err := queryOneRow(work, stmt+" FOR UPDATE", args...)
+		if err != nil {
+			return nil, "db_error", err
+		}
+		if matched == nil {
+			return nil, "condition_failed", fmt.Errorf("assert precondition did not match")
+		}
+		out.action = "asserted"
+		return out, "", nil
 	case "create":
 		// Placement into the lifecycle: an undeclared initial stage is the
 		// same refusal Update would return. Runs before any INSERT.
@@ -502,6 +545,17 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if after == nil {
 			return nil, "db_error", fmt.Errorf("INSERT returned no row")
 		}
+		if req.RequireFuture != "" {
+			col := quoteIdent(req.RequireFuture)
+			check := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND pg_typeof(%s) = 'timestamp with time zone'::regtype AND %s > clock_timestamp()", tbl, col, col)
+			matched, err := queryOneRow(work, check, out.rowID)
+			if err != nil {
+				return nil, "db_error", err
+			}
+			if matched == nil {
+				return nil, "condition_failed", fmt.Errorf("future time precondition did not match")
+			}
+		}
 		if err := writeExtensions(work, exts, extData, extInc, out.rowID, orgID); err != nil {
 			return nil, "db_error", err
 		}
@@ -525,7 +579,7 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 			return nil, "db_error", err
 		}
 		selectStmt := fmt.Sprintf("SELECT * FROM %s WHERE id = $1 AND %s", tbl, scope.predicate("$2"))
-		if len(req.Expect) > 0 && work.Dialector.Name() == "postgres" {
+		if (len(req.Expect) > 0 || req.RequireFuture != "" || req.RequireExpired != "") && work.Dialector.Name() == "postgres" {
 			selectStmt += " FOR UPDATE"
 		}
 		before, err := queryOneRow(work,
@@ -583,6 +637,18 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 		if err := stagePol.check("update", req.ID, before, data, inc); err != nil {
 			return nil, stagePolicyCode(err), err
 		}
+		guardCol := req.RequireFuture
+		if guardCol == "" {
+			guardCol = req.RequireExpired
+		}
+		if guardCol != "" {
+			if _, changed := data[guardCol]; changed {
+				return nil, "invalid_request", fmt.Errorf("time guard column cannot be changed by update")
+			}
+			if _, changed := inc[guardCol]; changed {
+				return nil, "invalid_request", fmt.Errorf("time guard column cannot be incremented")
+			}
+		}
 		sets := make([]string, 0, len(data)+len(inc)+1)
 		args := make([]any, 0, len(data)+len(inc)+3)
 		n := 0
@@ -621,13 +687,21 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 				stmt += fmt.Sprintf(" AND %s = $%d", quoteIdent(col), len(args))
 			}
 		}
+		if req.RequireFuture != "" {
+			col := quoteIdent(req.RequireFuture)
+			stmt += fmt.Sprintf(" AND pg_typeof(%s) = 'timestamp with time zone'::regtype AND %s > clock_timestamp()", col, col)
+		}
+		if req.RequireExpired != "" {
+			col := quoteIdent(req.RequireExpired)
+			stmt += fmt.Sprintf(" AND pg_typeof(%s) = 'timestamp with time zone'::regtype AND %s <= clock_timestamp()", col, col)
+		}
 		stmt += " RETURNING *"
 		after, err := queryOneRow(work, stmt, args...)
 		if err != nil {
 			return nil, "db_error", err
 		}
 		if after == nil {
-			if len(req.Expect) > 0 {
+			if len(req.Expect) > 0 || req.RequireFuture != "" || req.RequireExpired != "" {
 				return nil, "condition_failed", fmt.Errorf("update precondition did not match")
 			}
 			return nil, "not_found",
@@ -719,9 +793,40 @@ func applyMutation(work *gorm.DB, req *dataMutateRequest, data, inc map[string]a
 // the data/inc field matrix per op. Reserved (host-stamped) columns are
 // rejected so the tenant boundary and the timestamps stay host-owned.
 func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionTable) error {
+	if req.RequireExpired != "" {
+		col := req.RequireExpired
+		if req.RequireFuture != "" || req.Op != "update" || !dataMutateIdentRe.MatchString(col) || dataMutateReservedCols[col] || col == ownerColumn {
+			return fmt.Errorf("require_expired requires one non-reserved column on update")
+		}
+		if _, changes := req.Data[col]; changes {
+			return fmt.Errorf("require_expired column cannot be changed")
+		}
+		if _, changes := req.Inc[col]; changes {
+			return fmt.Errorf("require_expired column cannot be incremented")
+		}
+	}
+	if req.RequireFuture != "" {
+		col := req.RequireFuture
+		if (req.Op != "create" && req.Op != "update") || !dataMutateIdentRe.MatchString(col) || dataMutateReservedCols[col] || col == ownerColumn {
+			return fmt.Errorf("require_future requires a non-reserved column on create or update")
+		}
+		if req.Op == "create" {
+			var value string
+			if json.Unmarshal(req.Data[col], &value) != nil {
+				return fmt.Errorf("require_future create requires a timestamp string in data")
+			}
+			if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
+				return fmt.Errorf("require_future create requires an RFC3339 timestamp")
+			}
+		} else if _, changes := req.Data[col]; changes {
+			return fmt.Errorf("require_future column cannot be changed by update")
+		} else if _, changes := req.Inc[col]; changes {
+			return fmt.Errorf("require_future column cannot be incremented")
+		}
+	}
 	if req.Expect != nil {
-		if req.Op != "update" || len(req.Expect) == 0 {
-			return fmt.Errorf("expect requires a non-empty object on update")
+		if (req.Op != "update" && req.Op != "assert") || len(req.Expect) == 0 {
+			return fmt.Errorf("expect requires a non-empty object on update or assert")
 		}
 		for col, raw := range req.Expect {
 			if !dataMutateIdentRe.MatchString(col) || (dataMutateReservedCols[col] && col != "deleted_at") || col == ownerColumn {
@@ -739,9 +844,9 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 	}
 	switch req.Op {
-	case "create", "update", "delete":
+	case "create", "update", "delete", "assert":
 	default:
-		return fmt.Errorf("op must be create|update|delete (got %q)", req.Op)
+		return fmt.Errorf("op must be create|update|delete|assert (got %q)", req.Op)
 	}
 	if !dataMutateIdentRe.MatchString(req.Table) {
 		return fmt.Errorf("table must be a logical unqualified identifier (got %q)", req.Table)
@@ -772,6 +877,13 @@ func validateDataMutateRequest(req *dataMutateRequest, exts []dynamic.ExtensionT
 		}
 		if len(req.Data) > 0 || len(req.Inc) > 0 {
 			return fmt.Errorf("delete takes no data/inc")
+		}
+	case "assert":
+		if _, err := uuid.Parse(req.ID); err != nil {
+			return fmt.Errorf("assert id is required and must be a valid uuid")
+		}
+		if len(req.Expect) == 0 || len(req.Data) > 0 || len(req.Inc) > 0 {
+			return fmt.Errorf("assert requires expect and takes no data/inc")
 		}
 	}
 	for col := range req.Data {

@@ -32,8 +32,10 @@ const (
 // deliberately absent everywhere — tenant scope ALWAYS comes from the
 // invocation context, never from the guest (same rule as data_mutate).
 type dataBatchRequest struct {
-	Mutations    []dataMutateRequest `json:"mutations"`
-	OperationKey string              `json:"operation_key,omitempty"`
+	Mutations            []dataMutateRequest `json:"mutations"`
+	OperationKey         string              `json:"operation_key,omitempty"`
+	CommerceReservation  json.RawMessage     `json:"commerce_reservation_v1,omitempty"`
+	CommerceReservations json.RawMessage     `json:"commerce_reservations_v2,omitempty"`
 }
 
 // dataBatchRow is one committed result in the response `results` array, in the
@@ -99,7 +101,8 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		var mutations []json.RawMessage
 		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
 			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
-			return []byte(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true}}}`)
+			future := inv.db != nil && inv.db.Dialector != nil && inv.db.Dialector.Name() == "postgres"
+			return []byte(fmt.Sprintf(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"require_future":%t,"require_expired":%t,"assert_row":%t,"commerce_reservation_v1":%t,"commerce_reservations_v2":%t}}}`, future, future, future, future, future))
 		}
 	}
 
@@ -116,6 +119,33 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	}
 	if len(req.OperationKey) > 200 || (req.OperationKey != "" && strings.TrimSpace(req.OperationKey) == "") {
 		return fail("invalid_request", "operation_key must be at most 200 bytes and not blank")
+	}
+	var reservation *commerceReservationV1
+	var reservations []commerceReservationV1
+	if req.CommerceReservation != nil && req.CommerceReservations != nil {
+		return fail("invalid_request", "reservation versions cannot be combined")
+	}
+	if req.CommerceReservation != nil || req.CommerceReservations != nil {
+		fields, err := snapshotObject(reqJSON)
+		if err != nil || len(fields) > 3 {
+			return fail("invalid_request", "invalid guarded batch envelope")
+		}
+		for k := range fields {
+			if k != "mutations" && k != "operation_key" && k != "commerce_reservation_v1" && k != "commerce_reservations_v2" {
+				return fail("invalid_request", "unknown guarded batch field")
+			}
+		}
+		if req.CommerceReservation != nil {
+			reservation, err = prepareCommerceReservation(req.CommerceReservation, req.Mutations)
+		} else {
+			reservations, err = prepareCommerceReservationsV2(req.CommerceReservations, req.Mutations)
+		}
+		if err != nil {
+			return fail("invalid_request", err.Error())
+		}
+		if err := commerceReservationScope(ctx, inv); err != nil {
+			return fail("reservation_unavailable", err.Error())
+		}
 	}
 
 	// The canonical events are the reason this import exists — without a bus
@@ -152,12 +182,18 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			return fail("invalid_request", fmt.Sprintf("mutations[%d]: %s", i, err.Error()))
 		}
 		if inv.enforcer != nil {
-			if err := inv.enforcer.CheckCapability(addonKey, "db:write", m.Table); err != nil {
+			kind := "db:write"
+			if m.Op == "assert" {
+				kind = "db:read"
+			}
+			if err := inv.enforcer.CheckCapability(addonKey, kind, m.Table); err != nil {
 				return fail("forbidden", fmt.Sprintf("mutations[%d]: %s", i, err.Error()))
 			}
 		}
-		if code, aErr := refuseAppendOnly(inv, &m); aErr != nil {
-			return fail(code, appendOnlyBatchMsg(i, aErr))
+		if m.Op != "assert" {
+			if code, aErr := refuseAppendOnly(inv, &m); aErr != nil {
+				return fail(code, appendOnlyBatchMsg(i, aErr))
+			}
 		}
 		physical := m.Table
 		if inv.resolveTable != nil {
@@ -246,6 +282,18 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		}
 	}
 
+	if reservation != nil {
+		if code, err := lockCommerceReservation(work, inv, reservation); err != nil {
+			rollbackScope()
+			return fail(code, err.Error())
+		}
+	}
+	if reservations != nil {
+		if code, err := lockCommerceReservationsV2(work, inv, reservations); err != nil {
+			rollbackScope()
+			return fail(code, err.Error())
+		}
+	}
 	ownerPol := inv.ownerPolicyFor(ctx)
 	now := time.Now().UTC()
 	results := make([]*mutationResult, len(prepared))
@@ -273,7 +321,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		// Declarative guards (Host.WithMutationGuard) check the post-mutation
 		// row inside the shared transaction — one violated constraint rolls the
 		// ENTIRE batch back. Deletes are exempt (no resulting row state).
-		if inv.mutationGuard != nil && res.action != "deleted" {
+		if inv.mutationGuard != nil && res.action != "deleted" && res.action != "asserted" {
 			if gErr := inv.mutationGuard(WithOrgID(execCtx, orgID), p.req.Table, res.after); gErr != nil {
 				rollbackScope()
 				return withApprovalDetail(fail(guardErrCode(gErr), fmt.Sprintf("mutations[%d]: %s", i, gErr.Error())), gErr)
@@ -283,7 +331,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		// manifest-declared aggregates over the mutated table in the shared
 		// transaction. Runs for deletes too, with the pre-delete row (see
 		// data_mutate). A failure rolls the ENTIRE batch back.
-		if inv.mutationCompute != nil {
+		if inv.mutationCompute != nil && res.action != "asserted" {
 			computeRow := res.after
 			if res.action == "deleted" {
 				computeRow = res.before
@@ -335,6 +383,9 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	// Publish errors are logged and swallowed: the data is committed, its
 	// side-effects must not undo it.
 	for i, res := range results {
+		if res.action == "asserted" {
+			continue
+		}
 		m := prepared[i].req
 		eventAddon := canonicalEventAddon(inv, m.Model, addonKey)
 		event := fmt.Sprintf("%s.%s.%s", eventAddon, m.Model, res.action)

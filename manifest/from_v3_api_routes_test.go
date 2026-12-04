@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/asteby/metacore-kernel/manifest"
@@ -52,5 +53,38 @@ func TestFromV3_NoAPIRoutesStaysNil(t *testing.T) {
 	}
 	if host := manifest.FromV3(m); host.APIRoutes != nil {
 		t.Fatalf("expected nil APIRoutes, got %+v", host.APIRoutes)
+	}
+}
+
+func TestFromV3_APIRoutesAreInWasmWhitelist(t *testing.T) {
+	m, err := v3.Parse([]byte(apiRoutesManifestJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := manifest.FromV3(m)
+	if host.Backend == nil {
+		t.Fatal("API-only WASM backend missing")
+	}
+	found := map[string]bool{}
+	for _, name := range host.Backend.Exports {
+		found[name] = true
+	}
+	for _, route := range host.APIRoutes {
+		if strings.HasPrefix(route.Do, "wasm:") && !found[strings.TrimPrefix(route.Do, "wasm:")] {
+			t.Fatalf("route %s is missing from WASM whitelist", route.Key)
+		}
+	}
+}
+
+func TestFromV3_CompiledOnlyAPIDoesNotCreateWasmBackend(t *testing.T) {
+	m, err := v3.Parse([]byte(apiRoutesManifestJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range m.Contributions.API {
+		m.Contributions.API[i].Do = "compiled:serve"
+	}
+	if backend := manifest.FromV3(m).Backend; backend != nil {
+		t.Fatalf("compiled-only API gained a WASM backend: %+v", backend)
 	}
 }
