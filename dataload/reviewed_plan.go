@@ -57,13 +57,14 @@ type ConditionalTarget interface {
 	ApplyConditional(ctx context.Context, org, entity, actor, operationID string, changes []ConditionalChange) error
 }
 
-// ReviewedPlanStore is server-owned and organization scoped. Put must be
-// immutable and durable before returning; Get must return the exact saved bytes.
+// ReviewedPlanStore is server-owned and organization/actor scoped. Put must be
+// immutable and durable before returning; Get must return the exact saved bytes
+// only for the owning actor and organization, without disclosing other plans.
 // These bytes contain source data and version tokens and are not API responses.
 type ReviewedPlanStore interface {
 	Authorizer
-	PutReviewed(ctx context.Context, org, id string, data []byte) error
-	GetReviewed(ctx context.Context, org, id string) ([]byte, error)
+	PutReviewed(ctx context.Context, org, actor, id string, data []byte) error
+	GetReviewed(ctx context.Context, org, actor, id string) ([]byte, error)
 }
 
 // ReviewedOnlyTarget opts an existing Target out of legacy Start and review
@@ -398,7 +399,7 @@ func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, tar
 	if err != nil || len(b) > MaxReviewedPlanBytes {
 		return ReviewedPlanSummary{}, ErrReviewedInvalid
 	}
-	if err := store.PutReviewed(ctx, req.Org, payload.ID, b); err != nil {
+	if err := store.PutReviewed(ctx, req.Org, actor, payload.ID, b); err != nil {
 		return ReviewedPlanSummary{}, err
 	}
 	return ReadReviewedPlan(ctx, req.Org, actor, payload.ID, store)
@@ -413,7 +414,7 @@ func loadReviewedPlan(ctx context.Context, org, actor, id string, store Reviewed
 	if org == "" || actor == "" || len(id) != 32 || idErr != nil || len(idBytes) != 16 || store == nil {
 		return empty, ErrReviewedInvalid
 	}
-	b, err := store.GetReviewed(ctx, org, id)
+	b, err := store.GetReviewed(ctx, org, actor, id)
 	if err != nil {
 		return empty, err
 	}

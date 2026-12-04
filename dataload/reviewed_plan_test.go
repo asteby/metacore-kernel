@@ -28,7 +28,7 @@ type misScopedReviewedStore struct {
 	bytes []byte
 }
 
-func (s *misScopedReviewedStore) GetReviewed(context.Context, string, string) ([]byte, error) {
+func (s *misScopedReviewedStore) GetReviewed(context.Context, string, string, string) ([]byte, error) {
 	return bytes.Clone(s.bytes), nil
 }
 
@@ -45,20 +45,20 @@ func (s *reviewedMemoryStore) Authorize(_ context.Context, req AuthRequest) erro
 func newReviewedMemoryStore() *reviewedMemoryStore {
 	return &reviewedMemoryStore{data: map[string][]byte{}}
 }
-func (s *reviewedMemoryStore) PutReviewed(_ context.Context, org, id string, data []byte) error {
+func (s *reviewedMemoryStore) PutReviewed(_ context.Context, org, actor, id string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	k := mk(org, id)
+	k := mk(org, actor, id)
 	if _, ok := s.data[k]; ok {
 		return errors.New("immutable")
 	}
 	s.data[k] = bytes.Clone(data)
 	return nil
 }
-func (s *reviewedMemoryStore) GetReviewed(_ context.Context, org, id string) ([]byte, error) {
+func (s *reviewedMemoryStore) GetReviewed(_ context.Context, org, actor, id string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, ok := s.data[mk(org, id)]
+	b, ok := s.data[mk(org, actor, id)]
 	if !ok {
 		return nil, errors.New("not found")
 	}
@@ -70,12 +70,14 @@ type versionedTestRow struct {
 	version int
 }
 type conditionalTestTarget struct {
-	mu        sync.Mutex
-	rows      map[string]versionedTestRow
-	receipts  map[string]string
-	writes    int
-	lookups   int
-	loseReply bool
+	mu          sync.Mutex
+	rows        map[string]versionedTestRow
+	receipts    map[string]string
+	writes      int
+	lookups     int
+	lookupActor string
+	applyActor  string
+	loseReply   bool
 }
 
 func newConditionalTestTarget() *conditionalTestTarget {
@@ -97,10 +99,11 @@ func (t *conditionalTestTarget) put(org, entity, key string, record map[string]a
 	row.record = cloneTestMap(record)
 	t.rows[k] = row
 }
-func (t *conditionalTestTarget) LookupVersioned(_ context.Context, org, entity, _ string, keys, _ []string) (map[string]VersionedExisting, error) {
+func (t *conditionalTestTarget) LookupVersioned(_ context.Context, org, entity, actor string, keys, _ []string) (map[string]VersionedExisting, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.lookups++
+	t.lookupActor = actor
 	out := map[string]VersionedExisting{}
 	for _, key := range keys {
 		if row, ok := t.rows[mk(org, entity, key)]; ok {
@@ -165,6 +168,7 @@ func TestReviewedPlanAuthorizationBeforeLookupAndOnRetry(t *testing.T) {
 func (t *conditionalTestTarget) ApplyConditional(_ context.Context, org, entity, actor, op string, changes []ConditionalChange) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.applyActor = actor
 	b, err := json.Marshal(changes)
 	if err != nil {
 		return err
@@ -244,10 +248,10 @@ func TestReviewedPlanCASRecoveryAndIsolation(t *testing.T) {
 	if bytes.Contains(view, []byte(`"token"`)) {
 		t.Fatal("target token exposed in review view")
 	}
-	if _, err := store.GetReviewed(ctx, "b", first.ID); err == nil {
+	if _, err := store.GetReviewed(ctx, "b", "actor", first.ID); err == nil {
 		t.Fatal("another organization read a plan")
 	}
-	stored, err := store.GetReviewed(ctx, "a", first.ID)
+	stored, err := store.GetReviewed(ctx, "a", "actor", first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +259,10 @@ func TestReviewedPlanCASRecoveryAndIsolation(t *testing.T) {
 	if _, err := ReadReviewedPlan(ctx, "b", "actor", first.ID, broken); !errors.Is(err, ErrReviewedInvalid) {
 		t.Fatalf("cross-organization envelope: %v", err)
 	}
-	if err := ApplyReviewedPlan(ctx, "a", "other-actor", first.ID, target, store); !errors.Is(err, ErrReviewedInvalid) {
+	if _, err := ReadReviewedPlan(ctx, "a", "other-actor", first.ID, broken); !errors.Is(err, ErrReviewedInvalid) {
+		t.Fatalf("cross-actor envelope: %v", err)
+	}
+	if err := ApplyReviewedPlan(ctx, "a", "other-actor", first.ID, target, store); err == nil {
 		t.Fatalf("actor: %v", err)
 	}
 	// Same content, different destination version: plan hash and CAS both change.
@@ -282,6 +289,9 @@ func TestReviewedPlanCASRecoveryAndIsolation(t *testing.T) {
 	}
 	if target.writes != 1 || target.rows[mk("b", "item", "A")].record["name"] != "other" {
 		t.Fatal("recovery duplicated a write or crossed organizations")
+	}
+	if target.lookupActor != "actor" || target.applyActor != "actor" {
+		t.Fatal("actor not propagated to target")
 	}
 }
 
@@ -397,8 +407,8 @@ func TestReviewedPlanConcurrentRetriesAndTamper(t *testing.T) {
 		t.Fatal("applied client-modified preview")
 	}
 	store.mu.Lock()
-	data := store.data[mk("a", s.ID)]
-	store.data[mk("a", s.ID)] = bytes.Replace(data, []byte(`"name":"new"`), []byte(`"name":"bad"`), 1)
+	data := store.data[mk("a", "actor", s.ID)]
+	store.data[mk("a", "actor", s.ID)] = bytes.Replace(data, []byte(`"name":"new"`), []byte(`"name":"bad"`), 1)
 	store.mu.Unlock()
 	if err := ApplyReviewedPlan(ctx, "a", "actor", s.ID, target, store); !errors.Is(err, ErrReviewedInvalid) {
 		t.Fatalf("tamper: %v", err)

@@ -148,12 +148,14 @@ dato escrito y la entrada `rejected`
 `PrepareReviewedPlan`, `ReadReviewedPlan` y `ApplyReviewedPlan` ofrecen un
 contrato optativo de **un único lote atómico de hasta 200 filas**. El host
 proporciona `ReviewedPlanStore` (persistencia inmutable, privada por
-organización y `Authorizer`) y `ConditionalTarget` (versiones reales y CAS más
+organización y actor, y `Authorizer`) y `ConditionalTarget` (versiones reales y CAS más
 recibo idempotente en una transacción). La precondición, el diff y los campos
 forman parte de una huella versionada; los tokens no aparecen en la vista de
 revisión. El host debe resolver perfiles privados, actor y organización de la
 sesión, imponer límites de entrada y revalidar permisos/RLS en la operación
 canónica. Las autorizaciones nombradas distinguen preparar, ver, aplicar y crear.
+Esta etapa vincula el plan al actor que lo preparó; no admite todavía una
+aprobación o recuperación por un actor distinto.
 La entrada se copia antes de planificar y admite valores JSON y bytes; otros
 tipos de Go se rechazan. Las pruebas del destino y almacén son en memoria: no
 demuestran durabilidad real, eventos ni funcionamiento de un host de producción.
