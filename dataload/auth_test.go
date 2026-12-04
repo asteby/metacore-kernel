@@ -101,7 +101,7 @@ func TestAuth_AuthorizerFailureDeniesAndKeepsTheCause(t *testing.T) {
 	if !errors.Is(err, ErrUnauthorized) || !errors.Is(err, down) {
 		t.Fatalf("fallo del Authorizer: %v", err)
 	}
-	if len(AuthActions()) != 2 {
+	if len(AuthActions()) != 6 {
 		t.Fatal("acciones nombradas")
 	}
 }

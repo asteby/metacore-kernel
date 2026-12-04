@@ -20,12 +20,15 @@ const (
 	CodeBundleItemNotObject Code = "dataload.bundle.item_not_object"
 
 	// Plan y filas
-	CodeRowMissingIdentity Code = "dataload.row.missing_identity"
-	CodeRowDuplicate       Code = "dataload.row.duplicate"
-	CodeRowDuplicateKey    Code = "dataload.row.duplicate_key"
-	CodeRowDuplicateHeld   Code = "dataload.row.duplicate_held"
-	CodeTargetLookup       Code = "dataload.target.lookup"
-	CodeTargetMarks        Code = "dataload.target.marks"
+	CodeRowMissingIdentity  Code = "dataload.row.missing_identity"
+	CodeRowDuplicate        Code = "dataload.row.duplicate"
+	CodeRowDuplicateKey     Code = "dataload.row.duplicate_key"
+	CodeRowDuplicateHeld    Code = "dataload.row.duplicate_held"
+	CodeTargetLookup        Code = "dataload.target.lookup"
+	CodeTargetMarks         Code = "dataload.target.marks"
+	CodeReviewedRequired    Code = "dataload.reviewed.required"
+	CodeReviewedInvalid     Code = "dataload.reviewed.invalid"
+	CodeReviewedUnsupported Code = "dataload.reviewed.unsupported"
 
 	// Corridas
 	CodeRunNotFound         Code = "dataload.run.not_found"

@@ -16,11 +16,17 @@ const (
 	// ActionReviewDecide: aprobar o rechazar filas en revisión (Runner.Decide).
 	ActionReviewDecide Code = "dataload.action.review_decide"
 	// ActionReviewApply: escribir en el destino las filas aprobadas (Runner.ApplyApproved).
-	ActionReviewApply Code = "dataload.action.review_apply"
+	ActionReviewApply     Code = "dataload.action.review_apply"
+	ActionReviewedPrepare Code = "dataload.action.reviewed_prepare"
+	ActionReviewedRead    Code = "dataload.action.reviewed_read"
+	ActionReviewedApply   Code = "dataload.action.reviewed_apply"
+	ActionReviewedCreate  Code = "dataload.action.reviewed_create"
 )
 
 // AuthActions enumera las acciones nombradas que el motor pide autorizar.
-func AuthActions() []Code { return []Code{ActionReviewDecide, ActionReviewApply} }
+func AuthActions() []Code {
+	return []Code{ActionReviewDecide, ActionReviewApply, ActionReviewedPrepare, ActionReviewedRead, ActionReviewedApply, ActionReviewedCreate}
+}
 
 // AuthRequest es lo que se pide autorizar.
 type AuthRequest struct {
@@ -31,6 +37,9 @@ type AuthRequest struct {
 	Entity string
 	// Keys son las identidades afectadas (para autorizar por registro si hace falta).
 	Keys []string
+	// Fields lists the normalized destination field paths requested by a
+	// reviewed plan. Hosts may conservatively authorize all keys × fields.
+	Fields []string
 }
 
 // Authorizer decide si un actor puede hacer una acción. nil = permitido;

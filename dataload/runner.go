@@ -215,6 +215,9 @@ func (r *Runner) Start(ctx context.Context, req RunRequest) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
+	if err := legacyWriteAllowed(r.Target, prof.Entity); err != nil {
+		return Run{}, err
+	}
 	run := r.newRun(req, prof, src, in, ModeApply)
 	flight := req.Org + "|" + run.Key
 	ll := r.leaser()
@@ -319,6 +322,15 @@ func (r *Runner) execute(ctx context.Context, req RunRequest, src Source, run Ru
 		}
 		run.setError(err)
 		save()
+	}
+	prof, err := req.Profile.Resolve(req.Overrides)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if err := legacyWriteAllowed(r.Target, prof.Entity); err != nil {
+		fail(err)
+		return
 	}
 	if ll != nil {
 		if every := r.heartbeatEvery(); every > 0 {
@@ -486,6 +498,9 @@ func (w *batchWriter) write(changes []Change) error {
 	for lo := 0; lo < len(changes); lo += r.batch() {
 		if err := w.ctx.Err(); err != nil {
 			return contextError(w.ctx, err)
+		}
+		if err := legacyWriteAllowed(r.Target, w.entity); err != nil {
+			return err
 		}
 		hi := min(lo+r.batch(), len(changes))
 		mark := ApplyMark{RunID: run.ID, Batch: w.cp.Batches + 1, Generation: w.cp.Resumes, LastKey: changes[hi-1].Key}

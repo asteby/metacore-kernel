@@ -1,6 +1,10 @@
 # RFC: precondiciones del destino para planes revisados de dataload
 
-Estado: propuesta para revisión; no habilita escrituras. Se limita a dataload;
+Estado: primera etapa experimental implementada para **un lote atómico de hasta
+200 filas**; el circuito heredado de `Runner` no la invoca y OPS sigue bloqueado.
+No soporta un archivo mayor como ejecución coordinada, streaming, medios ni
+filas en revisión. No existen aún almacenamiento ni destino canónico de
+producción para esta capacidad. Se limita a dataload;
 el runtime dinámico y los addons tienen sus propios contratos de autorización,
 eventos y auditoría que el destino debe respetar.
 
@@ -28,18 +32,30 @@ type TargetVersion struct {
     Token  []byte // opaco, acotado y estable para esa versión; solo si Exists
 }
 type VersionedExisting struct {
-    Record  map[string]any // para diff, no es la autoridad de la versión
-    Version TargetVersion
+    Record  map[string]any // solo campos autorizados; para diff
+    Version []byte         // token no vacío; ausencia = clave no retornada
 }
 type ConditionalChange struct {
-    Change   Change
+    // clave, acción, registro, hash y diff revisado
     Expected TargetVersion
 }
 type ConditionalTarget interface {
-    LookupVersioned(ctx context.Context, org, entity string, keys []string) (map[string]VersionedExisting, error)
-    ApplyConditional(ctx context.Context, org, entity, actor string, mark ApplyMark, changes []ConditionalChange) error
+    LookupVersioned(ctx context.Context, org, entity, actor string, keys, fields []string) (map[string]VersionedExisting, error)
+    ApplyConditional(ctx context.Context, org, entity, actor, operationID string, changes []ConditionalChange) error
 }
 ```
+
+La etapa implementada ofrece `PrepareReviewedPlan`, `ReadReviewedPlan` y
+`ApplyReviewedPlan`. El almacén implementa `ReviewedPlanStore` y `Authorizer`;
+el kernel exige autorización antes de consultar claves/campos y al volver a leer
+o aplicar. El host aún debe resolver el perfil privado y la identidad de sesión,
+proteger el almacén y revalidar permisos/RLS dentro de la escritura canónica.
+Repetir `ApplyReviewedPlan` tras una interrupción reutiliza el mismo ID de
+operación; es recuperación invocada por el host, no integración automática
+con `Runner.Recover`. `ReviewedOnlyTarget` bloquea la ruta heredada cuando el
+host propaga la capacidad. La creación está desactivada por defecto y requiere
+una opción explícita y autorización adicional. `ActionUnchanged` exige verificar
+la versión sin modificar datos.
 
 `LookupVersioned` devuelve un token de versión del destino real para cada
 identidad existente; la falta de clave representa ausencia. Para una entidad
@@ -59,6 +75,16 @@ invocar el runtime canónico y preservar hooks, auditoría, eventos, cachés y
 efectos de addons; una actualización SQL directa no satisface este contrato.
 El actor procede de la corrida autorizada y persistida, nunca del contenido del
 archivo o de un parámetro de identidad arbitrario del cliente.
+La autorización previa del kernel y una lectura de permisos bajo bloqueo no
+garantizan por sí solas que una revocación posterior a esa lectura y anterior
+al commit sea respetada. El host necesita un protocolo transaccional de
+autorización/revocación y pruebas de esa carrera antes de habilitar escritura.
+Una guardia de columna solo sirve como token si se demuestra que cambia ante
+**toda** escritura relevante, incluso de otros caminos y addons. La existencia
+de `CheckGuardField` por sí sola no prueba esa propiedad. Si el evento canónico
+se persiste después del commit, no es un outbox atómico: antes de activar hay
+que verificar su reparación ante fallos o implementar una garantía durable
+equivalente, sin dar por hecho que evento y recibo se confirman juntos.
 La marca y los recibos idempotentes se confirman en la misma transacción que
 los efectos, o el destino no puede prometer reanudación segura.
 
@@ -118,6 +144,28 @@ fuentes y recibos deben quedar aislados por organización y con retención.
   planes y marcas, y almacén de revisión condicional cuando aplique. La ausencia
   de cualquiera impide arrancar, también en recuperación y con `Force`.
 
+### Propuesta para más de un lote (no implementada)
+
+El servidor construye y persiste primero un manifiesto inmutable con el orden
+total, número de lotes, hash global y hash de cada página de registros con sus
+precondiciones. Detecta duplicados y errores sobre el conjunto completo antes
+de aceptar la aprobación; no deriva páginas nuevas durante la aplicación. La
+corrida durable referencia ese manifiesto y el actor autorizado. Un lote se
+identifica por `(organización, plan, ordinal, hash de página)` y solo avanza
+cuando el destino confirma en una misma transacción CAS, efectos y recibo.
+
+Al recuperar, el nuevo dueño verifica manifiesto, fuente, permisos y cerco;
+consulta recibos para identificar lotes confirmados, incluso si falta su último
+checkpoint, y prosigue con los mismos bytes y versiones de los lotes pendientes.
+Un recibo cuyo hash no corresponde o un resultado incierto que no pueda
+reconciliarse detiene la corrida. Un conflicto de versión detiene el lote sin
+escrituras y deja la corrida en estado parcial explícito con sus lotes ya
+confirmados; no deshace esos lotes ni replanifica silenciosamente. Reintentar
+usa los recibos y las precondiciones originales; cualquier nuevo plan requiere
+revisión propia. Se necesitan ensayos con múltiples réplicas, expiración de
+lease y fallo en cada punto entre CAS, recibo, checkpoint y publicación de
+eventos antes de retirar el límite de la etapa actual.
+
 ## Validación antes de activar
 
 - Plan/hash deterministas, cambios del destino o del perfil que alteran el hash,
@@ -135,6 +183,8 @@ fuentes y recibos deben quedar aislados por organización y con retención.
 - Compatibilidad de destinos y planes anteriores, incapacidad explícita y
   rechazo del modo no condicionado para entidades que lo exijan.
 
-La implementación debe acordar interfaces y capacidades con los hosts antes de
-publicar una versión de kernel. Esta propuesta no autoriza integrar ni ejecutar
-un destino de catálogo o inventario sin sus pruebas de extremo a extremo.
+La implementación restante debe acordar interfaces y capacidades con los hosts
+antes de publicar una versión de kernel. La etapa de 200 filas no coordina
+lotes ni constituye soporte de archivos mayores. Esta propuesta no autoriza
+integrar ni ejecutar un destino de catálogo o inventario sin sus pruebas de
+extremo a extremo.
