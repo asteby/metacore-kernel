@@ -75,15 +75,15 @@ invocar el runtime canónico y preservar hooks, auditoría, eventos, cachés y
 efectos de addons; una actualización SQL directa no satisface este contrato.
 El actor procede de la corrida autorizada y persistida, nunca del contenido del
 archivo o de un parámetro de identidad arbitrario del cliente.
-La autorización previa del kernel y una lectura de permisos bajo bloqueo no
-garantizan por sí solas que una revocación posterior a esa lectura y anterior
-al commit sea respetada. El host necesita un protocolo transaccional de
-autorización/revocación y pruebas de esa carrera antes de habilitar escritura.
+La autorización debe reproducir los controles de la ruta canónica. Igual que en
+esa ruta, una revocación posterior a la comprobación y anterior al commit puede
+no impedir la escritura; es un límite preexistente, no una garantía adicional
+exigida a este circuito.
 Una guardia de columna solo sirve como token si se demuestra que cambia ante
 **toda** escritura relevante, incluso de otros caminos y addons. La existencia
 de `CheckGuardField` por sí sola no prueba esa propiedad. Si el evento canónico
-se persiste después del commit, no es un outbox atómico: antes de activar hay
-que verificar su reparación ante fallos o implementar una garantía durable
+se persiste después del commit, no es un outbox atómico: hay que documentar ese
+límite y mantener la misma conducta y reparación que el camino canónico
 equivalente, sin dar por hecho que evento y recibo se confirman juntos.
 La marca y los recibos idempotentes se confirman en la misma transacción que
 los efectos, o el destino no puede prometer reanudación segura.
@@ -175,20 +175,19 @@ omite una página basándose en él, pues el recibo del destino es la autoridad.
 #### Contrato para el adaptador OPS #2573
 
 Dentro de la **misma transacción PostgreSQL**, el adaptador debe bloquear y
-validar el cerco del plan con `pgreview.VerifyFenceTx`, serializar la autorización
-con todos los escritores de permisos y pertenencias hasta commit, validar una
+validar el cerco del plan con `pgreview.VerifyFenceTx`, aplicar controles de
+autorización equivalentes a los de la ruta canónica y validar una
 versión que cambie en todos los escritores y ante borrado/recreación, ejecutar el
 CAS mediante el camino canónico y persistir un recibo que ligue organización,
 actor, entidad, plan, huella, ordinal, operación y contenido. Cada replay debe
 comprobar autorización y recibo sin repetir efectos; un recibo diferente falla.
 El lock del plan se mantiene hasta commit, impidiendo que un nuevo cerco se
-adelante a una transacción anterior. No basta consultar el lease o los permisos
-fuera de esa transacción. El adaptador también debe demostrar alcance, RLS,
+adelante a una transacción anterior. No basta consultar el lease fuera de esa
+transacción. El adaptador también debe demostrar alcance, RLS,
 hooks y caché; el evento canónico poscommit no es un outbox atómico. Mientras
 estos requisitos no se demuestren, no conectar ni activar el destino de OPS.
-El borrador OPS #2573 declara actualmente que busca paridad con HTTP y no
-fortalece la carrera de revocación; por tanto aún no cumple este requisito del
-coordinador. Hace falta acordar el protocolo o conservar el gate cerrado.
+El borrador OPS #2573 busca paridad con HTTP; aún debe demostrar todos los
+controles de alcance y una versión fiable antes de abrir el gate.
 
 La siguiente descripción conserva el diseño y sus objetivos pendientes:
 

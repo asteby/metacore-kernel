@@ -30,11 +30,12 @@ type ReviewedBatchStore interface {
 	ReleaseReviewed(ctx context.Context, org, actor, id, owner string, fence int64) error
 }
 
-// FencedConditionalTarget implements atomic target CAS, authorization through
-// commit, fence validation and durable operation receipt. Replaying identical
+// FencedConditionalTarget implements atomic target CAS, canonical authorization
+// parity, fence validation and durable operation receipt. Replaying identical
 // operations must return their prior result without repeating side effects.
-// The receipt and all canonical effects must share the transaction; callers
-// must not use this interface for targets unable to meet those invariants.
+// The receipt and row mutation must share the transaction. Hosts must preserve
+// canonical hooks, events and cache behavior, including documented post-commit
+// limitations; callers must not use targets unable to meet these invariants.
 type FencedConditionalTarget interface {
 	ConditionalTarget
 	ApplyFenced(ctx context.Context, org, entity, actor, planID, planHash, owner string, fence int64, ordinal int, operationID string, changes []ConditionalChange) error

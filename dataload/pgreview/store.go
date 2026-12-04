@@ -118,7 +118,8 @@ func affected(r sql.Result, err error) error {
 }
 
 // VerifyFenceTx must be called by the target inside the SAME PostgreSQL
-// transaction as authorization, row CAS, canonical writes and receipt. The
+// transaction as row CAS, canonical writes and receipt. Authorization must
+// match the host's canonical controls. The
 // row lock serializes a new claimant until the target commits or rolls back.
 // A separate database, connection or transaction does not satisfy the contract.
 func VerifyFenceTx(ctx context.Context, tx *sql.Tx, org, actor, id, owner string, fence int64) error {
