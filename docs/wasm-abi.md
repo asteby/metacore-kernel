@@ -2373,8 +2373,9 @@ long outer transaction can cause timeouts. As an illustration only, on one local
 PostgreSQL 18 test, 30 uncontended begin/lock/catalog-check/rollback operations
 averaged 1.04 ms each. This excludes actual writes, network latency, queueing,
 other workloads and outer transactions. It is not a production capacity claim.
-For 10,210 changed cells in batches of 40, up to 256 guarded batches would be
-needed. Acceptability requires workload-specific throughput and tail-latency
+For 10,210 absent cells in batches of 40, up to 256 guarded batches would be
+needed. Batches containing only existing cells do not use this lock.
+Acceptability requires workload-specific throughput and tail-latency
 tests, including multiple tenants, and monitoring before any deployment.
 Other unique indexes can be stricter than the verified live-cell index. For
 example, a product-level index with `WHERE variant_id IS NULL` also covers
