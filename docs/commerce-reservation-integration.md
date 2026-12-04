@@ -162,5 +162,11 @@ with activation, in-flight old writers and reconciliation. Installation must
 fail closed when the role/trigger/function state or schema is ambiguous, and
 must preserve unprotected products and ordinary deployments. Only after each
 writer, external integration and payment/warehouse handoff is adapted and
-tested under the restricted role can the policy permit protected sales. No
-such migration, privilege transition or activation is implemented here.
+tested under the restricted role can the policy permit protected sales.
+`experimental/stockguard` now contains a disconnected, opt-in PostgreSQL
+maintenance freeze that rejects direct stock writes for enrolled products. Its
+real-manifest regression test demonstrates the waiting legacy mutation being
+rejected after a hold commits. It deliberately freezes legitimate writes too,
+does not reconcile existing claims or guard hold creation, and requires a
+separately provisioned owner and restricted runtime role. It is not the
+reservation policy, production privilege transition, or activation mechanism.
