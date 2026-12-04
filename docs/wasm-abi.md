@@ -2377,6 +2377,8 @@ For 10,210 absent cells in batches of 40, up to 256 guarded batches would be
 needed. Batches containing only existing cells do not use this lock.
 Acceptability requires workload-specific throughput and tail-latency
 tests, including multiple tenants, and monitoring before any deployment.
+For a repeatable synthetic multi-process experiment and its limitations, see
+[`wasm-stock-contention.md`](wasm-stock-contention.md).
 Other unique indexes can be stricter than the verified live-cell index. For
 example, a product-level index with `WHERE variant_id IS NULL` also covers
 soft-deleted rows: a create can still fail with a uniqueness violation when
