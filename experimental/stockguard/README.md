@@ -1,5 +1,48 @@
 # Experimental: compare-and-set of one variant stock cell
 
+## Experimental durable stock freeze
+
+`InstallFreezeBarrier` and `FreezeStockProduct` provide a PostgreSQL-only,
+opt-in **maintenance freeze**, not a reservation or a way to activate sales.
+Installation is transactional, starts with an empty policy and rejects an
+unknown or privileged runtime role, runtime membership in the table owner,
+an unsupported table shape, and an existing barrier schema. The migration
+connection must own the `stock` table. A separate owner-only schema stores
+the durable `(organization_id, product_id)` entries; its row triggers reject
+all inserts, updates and deletes affecting a frozen product, including moving
+an ordinary row into it. A statement trigger rejects truncation while any
+product is frozen. Ordinary rows continue to work under READ COMMITTED.
+
+Publishing a freeze takes an ACCESS EXCLUSIVE lock on stock: in-flight writers
+finish first, and later writers observe the committed policy. It verifies the
+target binding and enabled triggers. The transition operator must reconcile
+existing stock and claims after draining writers and before creating any hold;
+the freeze itself does not reconcile, validate capacity, transfer ownership,
+or prevent direct creation of logical holds. It is deliberately conservative:
+it blocks legitimate stock changes for frozen products and rejects all stock
+writes in stronger isolation levels, including ordinary products, because a
+stale transaction snapshot cannot safely enforce a newly published policy.
+There is intentionally no automatic unfreeze or application wiring.
+
+This is only a boundary when **every** effective writer uses a role unable to
+alter protected objects or assume their owner, and cannot call a privileged
+function that changes them. Installation checks one named runtime role only;
+other roles, inherited/PUBLIC privileges, external connections, SECURITY
+DEFINER functions, owner connections, later grants and deployment topology
+must be audited separately. A table owner or superuser can bypass this
+boundary; migration and application connections currently share a DB handle,
+so the current host architecture does not satisfy this requirement. A role
+change or schema tampering after installation is not automatically detected.
+Do not deploy or use this prototype as a no-oversell guarantee.
+
+`TestFreezeBarrierPostgres` checks restricted-role direct SQL, PUBLIC-facing
+escape attempts, normal products, trigger tampering, isolation and draining an
+in-flight writer. `TestPhysicalRealManifestPostgres/legacy_writer_blocked_by_freeze`
+uses actual addon manifests and the real warehouse `data_mutate` host path: a
+hold commits while the writer waits, then the trigger rejects its increment.
+The real-manifest test requires a private addon checkout; the standalone
+PostgreSQL test is mandatory in CI.
+
 `AuditDirectStockAccess` is a read-only PostgreSQL diagnostic for planning a
 separate runtime role. It checks an ordinary stock table for ownership, direct
 or inherited table/column writes, PUBLIC grants, and membership in privileged

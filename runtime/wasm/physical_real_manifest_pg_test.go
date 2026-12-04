@@ -18,6 +18,7 @@ import (
 
 	"github.com/asteby/metacore-kernel/bundle"
 	"github.com/asteby/metacore-kernel/dynamic"
+	"github.com/asteby/metacore-kernel/experimental/stockguard"
 	"github.com/asteby/metacore-kernel/idempotency"
 	"github.com/asteby/metacore-kernel/installer"
 	"github.com/asteby/metacore-kernel/lifecycle"
@@ -306,16 +307,17 @@ func TestPhysicalRealManifestPostgres(t *testing.T) {
 	t.Run("warehouse guarded reservation", func(t *testing.T) { testProtectedWarehouseReservation(t, db, warehouseManifest) })
 	t.Run("warehouse actual allocation guest", func(t *testing.T) { testWarehouseAllocationGuest(t, db, root, warehouseManifest) })
 	t.Run("warehouse versus cart actual guests", func(t *testing.T) { testWarehouseCartRace(t, db, root, warehouseManifest, cartManifest) })
-	t.Run("legacy writer bypass evidence", func(t *testing.T) { testLegacyWriterBypass(t, db, warehouseManifest, cartManifest) })
+	t.Run("legacy writer bypass evidence", func(t *testing.T) { testLegacyWriterBypass(t, db, warehouseManifest, cartManifest, false) })
 	t.Run("real checkout guest logical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, false) })
 	t.Run("real checkout guest physical first", func(t *testing.T) { testLogicalCheckoutGuest(t, db, root, cartManifest, true) })
+	t.Run("legacy writer blocked by freeze", func(t *testing.T) { testLegacyWriterBypass(t, db, warehouseManifest, cartManifest, true) })
 }
 
 // Documents why the opt-in protocol is not an enforcement boundary. The old
 // host's ordinary mutation waits for the row lock, then commits without ever
 // checking the logical hold. This intentionally reproduces an unsafe state in
 // a disposable database; remove or invert it once the DB boundary is enforced.
-func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest) {
+func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest, frozen bool) {
 	org := uuid.New()
 	p, v, w, cell := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	if err := db.Exec(`INSERT INTO warehouses (id,organization_id,code,name,kind) VALUES (?,?,'LEG','Legacy test','stock')`, w, org).Error; err != nil {
@@ -323,6 +325,27 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest)
 	}
 	if err := db.Exec(`INSERT INTO stock (id,organization_id,product_id,variant_id,warehouse_id,quantity,reserved,outgoing_transit) VALUES (?,?,?,?,?,1,0,0)`, cell, org, p, v, w).Error; err != nil {
 		t.Fatal(err)
+	}
+	var role string
+	if frozen {
+		role = "sg_real_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+		if err := db.Exec("CREATE ROLE " + role + " NOLOGIN").Error; err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Exec("DROP OWNED BY " + role); db.Exec("DROP ROLE " + role) })
+		if err := db.Exec("GRANT SELECT, INSERT, UPDATE, DELETE ON stock TO " + role).Error; err != nil {
+			t.Fatal(err)
+		}
+		sqlDB, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stockguard.InstallFreezeBarrier(context.Background(), sqlDB, "public", role); err != nil {
+			t.Fatal(err)
+		}
+		if err := stockguard.FreezeStockProduct(context.Background(), sqlDB, "public", org.String(), p); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bus, _, _ := captureBus(t, "no-events-match-this")
 	ctx := context.Background()
@@ -348,6 +371,17 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest)
 	}
 	legacy := testInvocation(db, bus, org, enforcerWithCaps("warehouse", wm.Capabilities), nil)
 	legacy.addonKey = "warehouse"
+	if frozen {
+		writer := db.Begin()
+		if writer.Error != nil {
+			t.Fatal(writer.Error)
+		}
+		defer writer.Rollback()
+		if err := writer.Exec("SET LOCAL ROLE " + role).Error; err != nil {
+			t.Fatal(err)
+		}
+		legacy.tx = writer
+	}
 	mutation, _ := json.Marshal(map[string]any{"op": "update", "table": "stock", "model": "Stock", "id": cell, "inc": map[string]any{"reserved": 1}})
 	done := make(chan []byte, 1)
 	go func() { done <- executeDataMutate(ctx, legacy, mutation) }()
@@ -371,8 +405,11 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest)
 		var result struct {
 			Success bool `json:"success"`
 		}
-		if json.Unmarshal(out, &result) != nil || !result.Success {
-			t.Fatalf("legacy mutation did not commit: %s", out)
+		if json.Unmarshal(out, &result) != nil || result.Success == frozen {
+			t.Fatalf("unexpected legacy mutation outcome (frozen=%v): %s", frozen, out)
+		}
+		if frozen && !bytes.Contains(out, []byte("stock product frozen")) {
+			t.Fatalf("legacy mutation failed for a reason other than the freeze: %s", out)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("legacy mutation timed out")
@@ -382,7 +419,11 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest)
 	if err := db.Raw(`SELECT count(*) FROM stock_holds WHERE organization_id=? AND id=? AND status='active'`, org, hold).Scan(&holds).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Raw(`SELECT reserved::text FROM stock WHERE organization_id=? AND id=?`, org, cell).Scan(&reserved).Error; err != nil || holds != 1 || reserved != "1.0000" {
+	want := "1.0000"
+	if frozen {
+		want = "0.0000"
+	}
+	if err := db.Raw(`SELECT reserved::text FROM stock WHERE organization_id=? AND id=?`, org, cell).Scan(&reserved).Error; err != nil || holds != 1 || reserved != want {
 		t.Fatalf("expected competing claims on one unit: holds=%d reserved=%s err=%v", holds, reserved, err)
 	}
 }
