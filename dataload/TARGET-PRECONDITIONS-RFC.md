@@ -186,6 +186,9 @@ adelante a una transacción anterior. No basta consultar el lease o los permisos
 fuera de esa transacción. El adaptador también debe demostrar alcance, RLS,
 hooks y caché; el evento canónico poscommit no es un outbox atómico. Mientras
 estos requisitos no se demuestren, no conectar ni activar el destino de OPS.
+El borrador OPS #2573 declara actualmente que busca paridad con HTTP y no
+fortalece la carrera de revocación; por tanto aún no cumple este requisito del
+coordinador. Hace falta acordar el protocolo o conservar el gate cerrado.
 
 La siguiente descripción conserva el diseño y sus objetivos pendientes:
 
