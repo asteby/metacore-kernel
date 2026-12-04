@@ -106,6 +106,9 @@ jobs:
           go test -count=1 -v -run '^TestFreezeBarrierPostgres$' ./experimental/stockguard/ | tee stock-freeze.log
           grep -Fq -- '--- PASS: TestFreezeBarrierPostgres ' stock-freeze.log
           if grep -q -- '--- SKIP' stock-freeze.log; then echo 'stock freeze test skipped' >&2; exit 1; fi
+          go test -count=1 -v -run '^TestInstallerSeparatedSchemaPostgres$' ./installer/ | tee installer-role-pg.log
+          grep -Fq -- '--- PASS: TestInstallerSeparatedSchemaPostgres ' installer-role-pg.log
+          if grep -q -- '--- SKIP' installer-role-pg.log; then echo 'installer role test skipped' >&2; exit 1; fi
       # Muro del dueno en las importaciones WASM (owner_scope_pg_test.go): el `-run Postgres` de arriba las alcanza por nombre, pero este paso falla
       # si alguna se salta o deja de correr (el caso de TestOwnerPG_* en dynamic).
       - shell: bash

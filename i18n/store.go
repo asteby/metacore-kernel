@@ -69,10 +69,20 @@ func EnsureSchema(db *gorm.DB) error {
 // e.g. early test bootstrap). An empty catalog deletes any prior rows for
 // the addon — useful when an upgrade strips i18n entirely.
 func RegisterAddonI18n(ctx context.Context, db *gorm.DB, addonKey string, m manifest.Manifest) error {
+	return RegisterAddonI18nWithSchemaDB(ctx, db, db, addonKey, m)
+}
+
+// RegisterAddonI18nWithSchemaDB creates its schema with schemaDB and writes
+// catalog rows through db. Both must target the same database; callers that
+// separate pools must validate that requirement before invoking it.
+func RegisterAddonI18nWithSchemaDB(ctx context.Context, db, schemaDB *gorm.DB, addonKey string, m manifest.Manifest) error {
 	if db == nil || addonKey == "" {
 		return nil
 	}
-	if err := EnsureSchema(db); err != nil {
+	if schemaDB == nil {
+		return fmt.Errorf("i18n.RegisterAddonI18n: schema database required")
+	}
+	if err := EnsureSchema(schemaDB); err != nil {
 		return fmt.Errorf("i18n.RegisterAddonI18n: ensure schema: %w", err)
 	}
 	rows := buildI18nRows(addonKey, m)

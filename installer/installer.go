@@ -54,8 +54,8 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/asteby/metacore-kernel/bundle"
-	"github.com/asteby/metacore-kernel/capability"
 	"github.com/asteby/metacore-kernel/cachecoherence"
+	"github.com/asteby/metacore-kernel/capability"
 	"github.com/asteby/metacore-kernel/database/staleplan"
 	"github.com/asteby/metacore-kernel/dynamic"
 	"github.com/asteby/metacore-kernel/i18n"
@@ -207,6 +207,8 @@ func (i *Installer) checkHostCapabilities(m *manifest.Manifest) error {
 // Installer wires the collaborators the kernel needs.
 type Installer struct {
 	DB *gorm.DB
+	// schemaDB is configured only through WithSchemaDB; nil preserves legacy.
+	schemaDB *gorm.DB
 	// RowLockHook, when set, is called by Upgrade at the start of its final
 	// short transaction (the one that re-reads the installation row FOR UPDATE
 	// and commits version / manifest_hash / merged settings), BEFORE the row is
@@ -451,7 +453,7 @@ func (i *Installer) materializeUniqueRules(ctx context.Context, orgID uuid.UUID,
 		if len(def.Rules) == 0 || def.TableName == "" {
 			continue
 		}
-		for _, st := range dynamic.MaterializeUniqueRules(ctx, i.DB, schema+"."+def.TableName, def.Rules) {
+		for _, st := range dynamic.MaterializeUniqueRules(ctx, i.schemaConnection(), schema+"."+def.TableName, def.Rules) {
 			slog.Info("installer.unique_rule", "addon", m.Key, "table", def.TableName, "rule", st.ErrorKey,
 				"index", st.Index, "enforcement", st.Enforcement, "duplicate_groups", st.BlockedGroups, "error", st.Error)
 		}
@@ -670,6 +672,9 @@ func envFlag(name string) bool {
 //
 // Returns the per-installation secret (caller shares only with the addon).
 func (i *Installer) Install(orgID uuid.UUID, b *bundle.Bundle) (inst *Installation, secret []byte, err error) {
+	if err := i.validateSchemaConnection(context.Background()); err != nil {
+		return nil, nil, err
+	}
 	// Whatever happened, migrations or lifecycle hooks may have touched the
 	// schema and the registries: flush every derived cache (see
 	// cachecoherence) so nothing keeps serving the world before this install.
@@ -710,7 +715,7 @@ func (i *Installer) Install(orgID uuid.UUID, b *bundle.Bundle) (inst *Installati
 	if err := validateCompiledHandlers(b, i.CompiledHandlers); err != nil {
 		return nil, nil, err
 	}
-	if err := i.DB.AutoMigrate(&Installation{}); err != nil {
+	if err := i.schemaConnection().AutoMigrate(&Installation{}); err != nil {
 		return nil, nil, err
 	}
 	// Self-heal the composite unique index the upsert below depends on. GORM's
@@ -722,10 +727,10 @@ func (i *Installer) Install(orgID uuid.UUID, b *bundle.Bundle) (inst *Installati
 	// unless a unique index over exactly those columns exists. Ensure it
 	// explicitly so the installer is correct regardless of how — or by which
 	// kernel version — the table was first created.
-	if err := ensureInstallationUniqueIndex(i.DB); err != nil {
+	if err := ensureInstallationUniqueIndex(i.schemaConnection()); err != nil {
 		return nil, nil, fmt.Errorf("ensure installation unique index: %w", err)
 	}
-	ensureLastErrorColumn(i.DB)
+	ensureLastErrorColumn(i.schemaConnection())
 	// Peer-requires gate: after the installations table is guaranteed to exist
 	// (a fresh database has none before AutoMigrate) and before any side effect.
 	if err := i.checkRequires("install", orgID, b.Manifest); err != nil {
@@ -756,7 +761,7 @@ func (i *Installer) installSteps(orgID uuid.UUID, b *bundle.Bundle, t *installTx
 	prevHash, _ := loadPrevManifestHash(i.DB, orgID, b.Manifest.Key)
 	newHash := manifestHashFromBundle(b)
 	iso := dynamic.ParseIsolation(b.Manifest.TenantIsolation)
-	if err := dynamic.EnsureSchema(i.DB, b.Manifest.Key, orgID, iso); err != nil {
+	if err := dynamic.EnsureSchema(i.schemaConnection(), b.Manifest.Key, orgID, iso); err != nil {
 		return nil, nil, err
 	}
 	if err := t.check("schema"); err != nil {
@@ -771,25 +776,25 @@ func (i *Installer) installSteps(orgID uuid.UUID, b *bundle.Bundle, t *installTx
 	// metadata-driven creation first, every ALTER lands on an existing table and
 	// the migrations are pure additive alignment on top.
 	for _, def := range b.Manifest.ModelDefinitions {
-		if err := dynamic.CreateTableWithOptions(i.DB, b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: i.ModelTarget, DataOwnerColumn: i.DataOwnerColumn}); err != nil {
+		if err := dynamic.CreateTableWithOptions(i.schemaConnection(), b.Manifest.Key, orgID, iso, def, dynamic.TableOptions{ResolveModelTarget: i.ModelTarget, DataOwnerColumn: i.DataOwnerColumn}); err != nil {
 			return nil, nil, err
 		}
-		if err := dynamic.SyncSchema(i.DB, b.Manifest.Key, orgID, iso, def); err != nil {
+		if err := dynamic.SyncSchema(i.schemaConnection(), b.Manifest.Key, orgID, iso, def); err != nil {
 			return nil, nil, err
 		}
 	}
 	if i.MaterializeModels != nil {
-		if err := i.MaterializeModels(i.DB, b.Manifest); err != nil {
+		if err := i.MaterializeModels(i.schemaConnection(), b.Manifest); err != nil {
 			return nil, nil, fmt.Errorf("materialize models: %w", err)
 		}
 	}
 	if err := t.check("models"); err != nil {
 		return nil, nil, err
 	}
-	if err := ensureAuditInPrimarySchema(i.DB, i.MigrationSchema, b.Manifest, orgID, iso, i.DataOwnerColumn); err != nil {
+	if err := ensureAuditInPrimarySchema(i.schemaConnection(), i.MigrationSchema, b.Manifest, orgID, iso, i.DataOwnerColumn); err != nil {
 		return nil, nil, err
 	}
-	if err := dynamic.ApplyWithOptions(i.DB, b.Manifest.Key, orgID, iso, b.Migrations, migrationOptions(i.MigrationSchema, b.Manifest)); err != nil {
+	if err := dynamic.ApplyWithOptions(i.schemaConnection(), b.Manifest.Key, orgID, iso, b.Migrations, migrationOptions(i.MigrationSchema, b.Manifest)); err != nil {
 		return nil, nil, err
 	}
 	i.materializeUniqueRules(context.Background(), orgID, iso, b.Manifest)
@@ -919,7 +924,7 @@ func (i *Installer) installSteps(orgID uuid.UUID, b *bundle.Bundle, t *installTx
 	// error because i18n is a nice-to-have (the addon stays installed even
 	// if string registration hiccups); a hard failure here would mask a
 	// successful schema/lifecycle install.
-	if err := i18n.RegisterAddonI18n(context.Background(), i.DB, b.Manifest.Key, b.Manifest); err != nil {
+	if err := i18n.RegisterAddonI18nWithSchemaDB(context.Background(), i.DB, i.schemaConnection(), b.Manifest.Key, b.Manifest); err != nil {
 		slog.Warn("installer.i18n_register_failed",
 			"addon_key", b.Manifest.Key,
 			"err", err.Error())
@@ -1414,6 +1419,12 @@ func (i *Installer) uninstallAddon(orgID uuid.UUID, addonKey string, dropSchema 
 // orthogonal concern — call RotateSecret if the new bundle introduces new
 // signed-webhook endpoints that need a fresh key.
 func (i *Installer) Upgrade(ctx context.Context, orgID uuid.UUID, newBundle *bundle.Bundle) (inst *Installation, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := i.validateSchemaConnection(ctx); err != nil {
+		return nil, err
+	}
 	// Migrations run before the version row is committed, so even a failed
 	// upgrade may have changed the schema: always flush. The exception is
 	// ErrSameVersionUpgrade: it is rejected before any DB or schema work, so it
@@ -1504,7 +1515,7 @@ func (i *Installer) Upgrade(ctx context.Context, orgID uuid.UUID, newBundle *bun
 	// (The real apply below is NOT atomic across migrations — each migration
 	// commits on its own — which is precisely why it is rehearsed first.)
 	if dr, ok := i.upgradeApplier().(upgradeDryRunner); ok {
-		if err := dr.DryRunForUpgrade(i.DB, orgID, dynamic.ParseIsolation(newBundle.Manifest.TenantIsolation), newBundle); err != nil {
+		if err := dr.DryRunForUpgrade(i.schemaConnection(), orgID, dynamic.ParseIsolation(newBundle.Manifest.TenantIsolation), newBundle); err != nil {
 			return nil, upgradeFailure(newBundle.Manifest.Key, fromVersion, toVersion, UpgradePhaseSchema, true, err)
 		}
 	}
@@ -1528,11 +1539,11 @@ func (i *Installer) Upgrade(ctx context.Context, orgID uuid.UUID, newBundle *bun
 	// new files declared in the upgrade bundle execute.
 	iso := dynamic.ParseIsolation(newBundle.Manifest.TenantIsolation)
 	applier := i.upgradeApplier()
-	migrationsApplied, err := countAppliedMigrations(i.DB, newBundle.Manifest.Key, newBundle.Migrations)
+	migrationsApplied, err := countAppliedMigrations(i.schemaConnection(), newBundle.Manifest.Key, newBundle.Migrations)
 	if err != nil {
 		return nil, fmt.Errorf("installer.Upgrade: count migrations: %w", err)
 	}
-	if err := applier.ApplyForUpgrade(i.DB, orgID, iso, newBundle); err != nil {
+	if err := applier.ApplyForUpgrade(i.schemaConnection(), orgID, iso, newBundle); err != nil {
 		return nil, upgradeFailure(newBundle.Manifest.Key, fromVersion, toVersion, UpgradePhaseSchema, false, err)
 	}
 	i.materializeUniqueRules(ctx, orgID, iso, newBundle.Manifest)
@@ -1611,7 +1622,7 @@ func (i *Installer) Upgrade(ctx context.Context, orgID uuid.UUID, newBundle *bun
 	// addon's rows, so removed keys disappear in lockstep with the new
 	// version. Log-and-continue: a stale catalog is preferable to rolling
 	// back a successful schema upgrade.
-	if err := i18n.RegisterAddonI18n(ctx, i.DB, newBundle.Manifest.Key, newBundle.Manifest); err != nil {
+	if err := i18n.RegisterAddonI18nWithSchemaDB(ctx, i.DB, i.schemaConnection(), newBundle.Manifest.Key, newBundle.Manifest); err != nil {
 		slog.Warn("installer.upgrade.i18n_register_failed",
 			"addon_key", newBundle.Manifest.Key,
 			"err", err.Error())

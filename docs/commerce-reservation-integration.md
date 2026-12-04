@@ -170,3 +170,21 @@ rejected after a hold commits. It deliberately freezes legitimate writes too,
 does not reconcile existing claims or guard hold creation, and requires a
 separately provisioned owner and restricted runtime role. It is not the
 reservation policy, production privilege transition, or activation mechanism.
+
+The installer now has an optional `WithSchemaDB` for a distinct PostgreSQL
+schema pool. It checks the two observed logins, memberships, database lock
+namespace and effective search paths, then rechecks before Install and Upgrade.
+The schema pool is used for model/host materialization, audit columns, migrations,
+unique-rule DDL and i18n schema creation; installation records, hooks and i18n
+rows stay on the runtime pool. A real PostgreSQL test installs with distinct
+logins, rejects runtime ALTER, verifies i18n writes, and proves a failed upgrade
+dry run rolls back its DDL while the prior installation remains in place.
+
+This does not make Install or Upgrade a single transaction: the existing kernel
+runner commits migrations individually and later filesystem, lifecycle and
+runtime effects use compensation. Install failure may leave additive schema and
+committed migrations. Other host DDL, external connections and dynamic writers
+are untouched. Validation is a point-in-time check of two pool connections;
+privilege changes during an operation, heterogeneous pools, SECURITY DEFINER
+functions and unverified external writers remain outside its guarantee. OPS
+does not wire this option at boot. No sales activation follows from it.
