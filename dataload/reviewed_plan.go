@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 )
 
 // This first stage supports one bounded atomic batch. Review rows, media and
@@ -38,12 +39,13 @@ type VersionedExisting struct {
 }
 
 type ConditionalChange struct {
-	Key      string         `json:"key"`
-	Action   Action         `json:"action"` // unchanged checks the precondition without writing
-	Record   map[string]any `json:"record"`
-	Hash     string         `json:"hash"`
-	Diffs    []FieldDiff    `json:"diffs,omitempty"`
-	Expected TargetVersion  `json:"expected"`
+	Key           string            `json:"key"`
+	Action        Action            `json:"action"` // unchanged checks the precondition without writing
+	Record        map[string]any    `json:"record"`
+	Hash          string            `json:"hash"`
+	Diffs         []FieldDiff       `json:"diffs,omitempty"`
+	PreviewSource map[string]string `json:"previewSource,omitempty"`
+	Expected      TargetVersion     `json:"expected"`
 }
 
 // ConditionalTarget is implemented by the host. ApplyConditional MUST compare
@@ -65,6 +67,40 @@ type ReviewedPlanStore interface {
 	Authorizer
 	PutReviewed(ctx context.Context, org, actor, id string, data []byte) error
 	GetReviewed(ctx context.Context, org, actor, id string) ([]byte, error)
+}
+
+// ReviewedSourceAuthorizer is required when a host opts into previewing raw
+// source fields. It must authorize those fields separately from target fields.
+type ReviewedSourceAuthorizer interface {
+	AuthorizeReviewedSource(ctx context.Context, org, actor, entity string, keys, fields []string) error
+}
+
+func authorizeReviewedSource(ctx context.Context, store ReviewedPlanStore, org, actor, entity string, keys, fields []string) error {
+	if len(fields) == 0 {
+		return nil
+	}
+	a, ok := store.(ReviewedSourceAuthorizer)
+	if !ok {
+		return ErrUnauthorized
+	}
+	if err := a.AuthorizeReviewedSource(ctx, org, actor, entity, append([]string(nil), keys...), append([]string(nil), fields...)); err != nil {
+		return ErrUnauthorized
+	}
+	return nil
+}
+
+func validatePreviewFields(fields []string) error {
+	if len(fields) > 16 {
+		return ErrReviewedInvalid
+	}
+	seen := map[string]bool{}
+	for _, f := range fields {
+		if strings.TrimSpace(f) == "" || len(f) > 256 || seen[f] {
+			return ErrReviewedInvalid
+		}
+		seen[f] = true
+	}
+	return nil
 }
 
 // ReviewedOnlyTarget opts an existing Target out of legacy Start and review
@@ -91,6 +127,7 @@ type reviewedPayload struct {
 	Source         string              `json:"source"`
 	InputHash      string              `json:"inputHash"`
 	AllowCreate    bool                `json:"allowCreate"`
+	PreviewFields  []string            `json:"previewFields,omitempty"`
 	Changes        []ConditionalChange `json:"changes"`
 }
 
@@ -102,10 +139,11 @@ type reviewedEnvelope struct {
 // ReviewedPlanRow is an authorized review view. It contains source data but
 // excludes target version tokens and must not be logged.
 type ReviewedPlanRow struct {
-	Key    string         `json:"key"`
-	Action Action         `json:"action"`
-	Record map[string]any `json:"record"`
-	Diffs  []FieldDiff    `json:"diffs,omitempty"`
+	Key           string            `json:"key"`
+	Action        Action            `json:"action"`
+	Record        map[string]any    `json:"record"`
+	Diffs         []FieldDiff       `json:"diffs,omitempty"`
+	PreviewSource map[string]string `json:"previewSource,omitempty"`
 }
 
 // ReviewedPlanSummary contains no target tokens. Preview contains potentially
@@ -258,12 +296,18 @@ func reviewedHash(payload reviewedPayload) (string, error) {
 
 // ReviewedPlanOptions defaults to existing rows only. AllowCreate requires a
 // destination that can atomically assert absence and explicitly permits it.
-type ReviewedPlanOptions struct{ AllowCreate bool }
+type ReviewedPlanOptions struct {
+	AllowCreate bool
+	// PreviewFields are exact raw source column names, selected by trusted host
+	// configuration. Only text is supported; they are never sent to the writer.
+	PreviewFields []string
+}
 
 // PrepareReviewedPlan uses the existing kernel profile/plan engine, captures
 // live destination versions, and persists an immutable server-owned plan.
 // The host must authorize the actor and resolve any private profile first.
 func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, target ConditionalTarget, store ReviewedPlanStore, opt ReviewedPlanOptions) (ReviewedPlanSummary, error) {
+	opt.PreviewFields = append([]string(nil), opt.PreviewFields...)
 	if err := ctx.Err(); err != nil {
 		return ReviewedPlanSummary{}, err
 	}
@@ -278,6 +322,12 @@ func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, tar
 		return ReviewedPlanSummary{}, err
 	}
 	if err := reviewedAuthorize(ctx, store, req.Org, actor, ActionReviewedPrepare, profile.Entity, nil, nil); err != nil {
+		return ReviewedPlanSummary{}, err
+	}
+	if err := validatePreviewFields(opt.PreviewFields); err != nil {
+		return ReviewedPlanSummary{}, err
+	}
+	if err := authorizeReviewedSource(ctx, store, req.Org, actor, profile.Entity, nil, opt.PreviewFields); err != nil {
 		return ReviewedPlanSummary{}, err
 	}
 	if opt.AllowCreate {
@@ -324,6 +374,9 @@ func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, tar
 		records = append(records, row.Record)
 	}
 	fields := reviewedFields(records)
+	if err := authorizeReviewedSource(ctx, store, req.Org, actor, profile.Entity, keys, opt.PreviewFields); err != nil {
+		return ReviewedPlanSummary{}, err
+	}
 	if err := reviewedAuthorize(ctx, store, req.Org, actor, ActionReviewedPrepare, profile.Entity, keys, fields); err != nil {
 		return ReviewedPlanSummary{}, err
 	}
@@ -366,7 +419,7 @@ func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, tar
 		return ReviewedPlanSummary{}, err
 	}
 	payload := reviewedPayload{Version: "1", ID: hex.EncodeToString(id[:]), Org: req.Org, Actor: actor, Entity: plan.Entity,
-		Profile: plan.Profile, ProfileVersion: plan.ProfileVersion, ProfileHash: plan.ProfileHash, ExtractHash: plan.ExtractHash, Source: plan.Source, InputHash: plan.InputHash, AllowCreate: opt.AllowCreate}
+		Profile: plan.Profile, ProfileVersion: plan.ProfileVersion, ProfileHash: plan.ProfileHash, ExtractHash: plan.ExtractHash, Source: plan.Source, InputHash: plan.InputHash, AllowCreate: opt.AllowCreate, PreviewFields: append([]string(nil), opt.PreviewFields...)}
 	byKey := make(map[string]RowPlan, len(plan.Rows))
 	for _, row := range plan.Rows {
 		byKey[row.Key] = row
@@ -376,7 +429,26 @@ func PrepareReviewedPlan(ctx context.Context, actor string, req PlanRequest, tar
 		if !ok {
 			return ErrReviewedInvalid
 		}
-		payload.Changes = append(payload.Changes, ConditionalChange{Key: key, Action: action, Record: record, Hash: hash, Diffs: byKey[key].Diffs, Expected: version})
+		var preview map[string]string
+		raw := rows[byKey[key].Row-1]
+		for _, field := range opt.PreviewFields {
+			v, present := raw[field]
+			if !present || v == nil {
+				continue
+			}
+			s, ok := v.(string)
+			if !ok || len(s) > 65536 {
+				return ErrReviewedInvalid
+			}
+			if strings.TrimSpace(s) == "" {
+				continue
+			}
+			if preview == nil {
+				preview = map[string]string{}
+			}
+			preview[field] = s
+		}
+		payload.Changes = append(payload.Changes, ConditionalChange{Key: key, Action: action, Record: record, Hash: hash, Diffs: byKey[key].Diffs, PreviewSource: preview, Expected: version})
 		return nil
 	}
 	for _, c := range plan.Changes() {
@@ -436,8 +508,20 @@ func loadReviewedPlan(ctx context.Context, org, actor, id string, store Reviewed
 	if p.Version != "1" || p.ID != id || p.Org != org || p.Actor != actor || p.Entity == "" || p.ProfileHash == "" || p.InputHash == "" || len(p.Changes) == 0 || len(p.Changes) > MaxReviewedRows {
 		return empty, ErrReviewedInvalid
 	}
+	if err := validatePreviewFields(p.PreviewFields); err != nil {
+		return empty, err
+	}
+	previewFields := map[string]bool{}
+	for _, f := range p.PreviewFields {
+		previewFields[f] = true
+	}
 	seen := map[string]bool{}
 	for _, c := range p.Changes {
+		for field, value := range c.PreviewSource {
+			if !previewFields[field] || len(value) > 65536 || strings.TrimSpace(value) == "" {
+				return empty, ErrReviewedInvalid
+			}
+		}
 		if c.Key == "" || seen[c.Key] || c.Record == nil || c.Hash == "" || (c.Action != ActionCreate && c.Action != ActionUpdate && c.Action != ActionUnchanged) || (c.Expected.Exists && (len(c.Expected.Token) == 0 || len(c.Expected.Token) > MaxTargetVersionBytes)) || (!c.Expected.Exists && len(c.Expected.Token) != 0) {
 			return empty, ErrReviewedInvalid
 		}
@@ -475,9 +559,12 @@ func ReadReviewedPlan(ctx context.Context, org, actor, id string, store Reviewed
 	if err := reviewedAuthorize(ctx, store, org, actor, ActionReviewedRead, envelope.Payload.Entity, keys, reviewedFields(records)); err != nil {
 		return ReviewedPlanSummary{}, err
 	}
+	if err := authorizeReviewedSource(ctx, store, org, actor, envelope.Payload.Entity, keys, envelope.Payload.PreviewFields); err != nil {
+		return ReviewedPlanSummary{}, err
+	}
 	preview := make([]ReviewedPlanRow, 0, len(envelope.Payload.Changes))
 	for _, c := range envelope.Payload.Changes {
-		preview = append(preview, ReviewedPlanRow{Key: c.Key, Action: c.Action, Record: c.Record, Diffs: c.Diffs})
+		preview = append(preview, ReviewedPlanRow{Key: c.Key, Action: c.Action, Record: c.Record, Diffs: c.Diffs, PreviewSource: c.PreviewSource})
 	}
 	return ReviewedPlanSummary{ID: id, Hash: envelope.Hash, Rows: len(preview), Preview: preview}, nil
 }
@@ -516,6 +603,7 @@ func ApplyReviewedPlan(ctx context.Context, org, actor, id string, target Condit
 	changes := append([]ConditionalChange(nil), p.Changes...)
 	for i := range changes {
 		changes[i].Diffs = nil
+		changes[i].PreviewSource = nil
 	} // review-only old values do not travel to the writer
 	return target.ApplyConditional(ctx, org, p.Entity, actor, op, changes)
 }

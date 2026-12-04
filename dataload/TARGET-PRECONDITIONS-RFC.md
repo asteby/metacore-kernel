@@ -1,10 +1,10 @@
 # RFC: precondiciones del destino para planes revisados de dataload
 
-Estado: primera etapa experimental implementada para **un lote atómico de hasta
-200 filas**; el circuito heredado de `Runner` no la invoca y OPS sigue bloqueado.
-No soporta un archivo mayor como ejecución coordinada, streaming, medios ni
-filas en revisión. No existen aún almacenamiento ni destino canónico de
-producción para esta capacidad. Se limita a dataload;
+Estado: etapas experimentales de lote único y coordinación de hasta **10.000
+filas**, en memoria al preparar y con almacenamiento PostgreSQL optativo. El
+circuito heredado de `Runner` no las invoca y OPS sigue bloqueado. No soportan
+streaming, medios ni decisiones de la cola de revisión. No existe aún destino
+canónico de producción para esta capacidad. Se limita a dataload;
 el runtime dinámico y los addons tienen sus propios contratos de autorización,
 eventos y auditoría que el destino debe respetar.
 
@@ -144,7 +144,50 @@ fuentes y recibos deben quedar aislados por organización y con retención.
   planes y marcas, y almacén de revisión condicional cuando aplique. La ausencia
   de cualquiera impide arrancar, también en recuperación y con `Force`.
 
-### Propuesta para más de un lote (no implementada)
+### Coordinación de varios lotes (experimental)
+
+Implementado: `PrepareReviewedBatches` captura páginas completas con las
+precondiciones, rechaza duplicados entre páginas y publica un solo manifiesto
+inmutable con huella global, organización y actor. `ReadReviewedBatch` ofrece
+la vista autorizada sin tokens. `ApplyReviewedBatches` verifica todas las
+páginas antes de empezar y autoriza de nuevo; repite cada página ante reanudación
+y exige que el destino reconcilie sus recibos. `Completed` cuenta checkpoints de
+la llamada actual, no demuestra que el siguiente lote no haya confirmado;
+`OutcomeUnknown` obliga a recuperar mediante el recibo. El límite actual es
+10.000 filas y 64 MiB de manifiesto, con páginas de hasta 200 filas. No se ha
+probado ni prometido streaming, grandes volúmenes arbitrarios ni aprobación
+durable de un revisor distinto.
+
+Opcionalmente el host selecciona columnas de texto de origen para la vista
+previa. Se requiere autorización explícita separada para dichas columnas; los
+valores se incluyen en la huella del plan y solo en la vista, nunca en el
+destino. Esta autorización debe reflejar la sensibilidad y la política de
+retención del origen. El código no crea una coordinación entre producto e
+inventario ni agrega automáticamente anotaciones de un perfil privado de OPS.
+
+`pgreview.Store` guarda bytes por organización y actor, rechaza la modificación
+del manifiesto y adjudica cercos crecientes. El host debe instalar el esquema con
+una migración propia, controlar roles de base, cifrado, cuotas, expiración y
+purga; el kernel no crea automáticamente tablas ni expone rutas. Un error de
+proceso deja el lease hasta su expiración. El checkpoint es informativo: no se
+omite una página basándose en él, pues el recibo del destino es la autoridad.
+
+#### Contrato para el adaptador OPS #2573
+
+Dentro de la **misma transacción PostgreSQL**, el adaptador debe bloquear y
+validar el cerco del plan con `pgreview.VerifyFenceTx`, serializar la autorización
+con todos los escritores de permisos y pertenencias hasta commit, validar una
+versión que cambie en todos los escritores y ante borrado/recreación, ejecutar el
+CAS mediante el camino canónico y persistir un recibo que ligue organización,
+actor, entidad, plan, huella, ordinal, operación y contenido. Cada replay debe
+comprobar autorización y recibo sin repetir efectos; un recibo diferente falla.
+El lock del plan se mantiene hasta commit, impidiendo que un nuevo cerco se
+adelante a una transacción anterior. No basta consultar el lease o los permisos
+fuera de esa transacción. El adaptador también debe demostrar alcance, RLS,
+hooks y caché; el evento canónico poscommit no es un outbox atómico. Mientras
+estos requisitos no se demuestren, no conectar ni activar el destino de OPS.
+
+La siguiente descripción conserva el diseño y sus objetivos pendientes:
 
 El servidor construye y persiste primero un manifiesto inmutable con el orden
 total, número de lotes, hash global y hash de cada página de registros con sus
@@ -184,7 +227,7 @@ eventos antes de retirar el límite de la etapa actual.
   rechazo del modo no condicionado para entidades que lo exijan.
 
 La implementación restante debe acordar interfaces y capacidades con los hosts
-antes de publicar una versión de kernel. La etapa de 200 filas no coordina
-lotes ni constituye soporte de archivos mayores. Esta propuesta no autoriza
+antes de publicar una versión de kernel. La coordinación probada con destino
+sintético no constituye soporte operativo de OPS. Esta propuesta no autoriza
 integrar ni ejecutar un destino de catálogo o inventario sin sus pruebas de
 extremo a extremo.
