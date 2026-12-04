@@ -327,9 +327,11 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest,
 		t.Fatal(err)
 	}
 	var role string
+	legacyDB := db
 	if frozen {
 		role = "sg_real_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-		if err := db.Exec("CREATE ROLE " + role + " NOLOGIN").Error; err != nil {
+		password := uuid.NewString()
+		if err := db.Exec("CREATE ROLE " + role + " LOGIN PASSWORD '" + password + "'").Error; err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { db.Exec("DROP OWNED BY " + role); db.Exec("DROP ROLE " + role) })
@@ -340,7 +342,25 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest,
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := stockguard.InstallFreezeBarrier(context.Background(), sqlDB, "public", role); err != nil {
+		pg, ok := db.Dialector.(*postgres.Dialector)
+		if !ok {
+			t.Fatal("PostgreSQL dialector required")
+		}
+		u, err := url.Parse(pg.Config.DSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.User = url.UserPassword(role, password)
+		legacyDB, err = gorm.Open(postgres.Open(u.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtimeSQL, err := legacyDB.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { runtimeSQL.Close() })
+		if err := stockguard.InstallFreezeBarrierForConnections(context.Background(), sqlDB, runtimeSQL, "public"); err != nil {
 			t.Fatal(err)
 		}
 		if err := stockguard.FreezeStockProduct(context.Background(), sqlDB, "public", org.String(), p); err != nil {
@@ -369,17 +389,14 @@ func testLegacyWriterBypass(t *testing.T, db *gorm.DB, wm, cm manifest.Manifest,
 	if err := tx.Raw(`SELECT pg_backend_pid()`).Scan(&pid).Error; err != nil {
 		t.Fatal(err)
 	}
-	legacy := testInvocation(db, bus, org, enforcerWithCaps("warehouse", wm.Capabilities), nil)
+	legacy := testInvocation(legacyDB, bus, org, enforcerWithCaps("warehouse", wm.Capabilities), nil)
 	legacy.addonKey = "warehouse"
 	if frozen {
-		writer := db.Begin()
+		writer := legacyDB.Begin()
 		if writer.Error != nil {
 			t.Fatal(writer.Error)
 		}
 		defer writer.Rollback()
-		if err := writer.Exec("SET LOCAL ROLE " + role).Error; err != nil {
-			t.Fatal(err)
-		}
 		legacy.tx = writer
 	}
 	mutation, _ := json.Marshal(map[string]any{"op": "update", "table": "stock", "model": "Stock", "id": cell, "inc": map[string]any{"reserved": 1}})

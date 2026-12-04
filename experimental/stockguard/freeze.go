@@ -2,7 +2,9 @@ package stockguard
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/binary"
 	"fmt"
 	"strings"
 
@@ -21,12 +23,67 @@ func InstallFreezeBarrier(ctx context.Context, db *sql.DB, stockSchema, runtimeR
 		return err
 	}
 	defer tx.Rollback()
+	if err := installFreezeBarrier(ctx, tx, stockSchema, runtimeRole); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// InstallFreezeBarrierForConnections checks the actual runtime login before
+// installing the freeze on a separate owner connection. It checks that both
+// checked transactions reach the same PostgreSQL advisory-lock namespace,
+// and that the runtime session has not hidden its login via SET ROLE. This
+// validates these connections, not every future pooled or external session.
+// It does not enable protected sales.
+func InstallFreezeBarrierForConnections(ctx context.Context, ownerDB, runtimeDB *sql.DB, stockSchema string) error {
+	if ownerDB == nil || runtimeDB == nil || ownerDB == runtimeDB {
+		return fmt.Errorf("stock freeze requires distinct database pools")
+	}
+	owner, err := ownerDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer owner.Rollback()
+	runtime, err := runtimeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer runtime.Rollback()
+	var role, login string
+	if err := runtime.QueryRowContext(ctx, `SELECT current_user, session_user`).Scan(&role, &login); err != nil {
+		return err
+	}
+	if role != login {
+		return fmt.Errorf("runtime current role differs from authenticated login")
+	}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	key := int64(binary.BigEndian.Uint64(nonce[:]))
+	if _, err := owner.ExecContext(ctx, `SELECT pg_catalog.pg_advisory_xact_lock($1)`, key); err != nil {
+		return err
+	}
+	var acquired bool
+	if err := runtime.QueryRowContext(ctx, `SELECT pg_catalog.pg_try_advisory_xact_lock($1)`, key).Scan(&acquired); err != nil {
+		return err
+	}
+	if acquired {
+		return fmt.Errorf("owner and runtime do not share a database lock namespace")
+	}
+	if err := installFreezeBarrier(ctx, owner, stockSchema, role); err != nil {
+		return err
+	}
+	return owner.Commit()
+}
+
+func installFreezeBarrier(ctx context.Context, tx *sql.Tx, stockSchema, runtimeRole string) error {
 	stock := pgx.Identifier{stockSchema, "stock"}.Sanitize()
-	if _, err = tx.ExecContext(ctx, "LOCK TABLE "+stock+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE "+stock+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 		return fmt.Errorf("lock stock: %w", err)
 	}
 	var safe bool
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 SELECT c.relkind = 'r' AND c.relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user)
  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits WHERE inhrelid=c.oid OR inhparent=c.oid)
  AND (SELECT count(*) = 2 FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attname IN ('organization_id','product_id') AND a.atttypid='uuid'::regtype AND a.attnum>0 AND NOT a.attisdropped AND a.attnotnull)
@@ -75,7 +132,7 @@ END $body$`,
 			return fmt.Errorf("install stock freeze: %w", err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // FreezeStockProduct drains in-flight stock writers before publishing a durable

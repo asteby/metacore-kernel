@@ -13,6 +13,16 @@ all inserts, updates and deletes affecting a frozen product, including moving
 an ordinary row into it. A statement trigger rejects truncation while any
 product is frozen. Ordinary rows continue to work under READ COMMITTED.
 
+`InstallFreezeBarrierForConnections` additionally checks the actual owner and
+runtime connections before installation: different pools, a runtime login that
+has not been masked with `SET ROLE`, an unprivileged role that cannot assume
+the owner, and a shared PostgreSQL advisory-lock namespace. The latter detects
+connections to different databases, including databases with the same name on
+different servers. These are point-in-time checks of two connections, not a
+guarantee about later pool connections, role grants, privileged functions, or
+other processes. The older name-based installer remains for compatibility and
+does not validate a runtime connection.
+
 Publishing a freeze takes an ACCESS EXCLUSIVE lock on stock: in-flight writers
 finish first, and later writers observe the committed policy. It verifies the
 target binding and enabled triggers. The transition operator must reconcile

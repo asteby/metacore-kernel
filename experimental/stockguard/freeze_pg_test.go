@@ -35,7 +35,8 @@ func TestFreezeBarrierPostgres(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	exec(admin, "CREATE ROLE "+role+" NOLOGIN")
+	password := uuid.NewString()
+	exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+password+"'")
 	t.Cleanup(func() {
 		if _, err := admin.Exec("DROP ROLE " + role); err != nil {
 			t.Error(err)
@@ -53,6 +54,13 @@ func TestFreezeBarrierPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
+	runtimeURL := *u
+	runtimeURL.User = url.UserPassword(role, password)
+	runtimeDB, err := sql.Open("pgx", runtimeURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runtimeDB.Close() })
 	exec(db, `CREATE TABLE stock (id uuid PRIMARY KEY, organization_id uuid NOT NULL, product_id uuid NOT NULL, reserved integer NOT NULL)`)
 	exec(db, `CREATE TABLE holds (organization_id uuid NOT NULL, product_id uuid NOT NULL)`)
 	exec(db, "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON stock TO "+role)
@@ -66,7 +74,48 @@ func TestFreezeBarrierPostgres(t *testing.T) {
 	if err := InstallFreezeBarrier(ctx, db, "public", owner); err == nil {
 		t.Fatal("table owner accepted as runtime role")
 	}
-	if err := InstallFreezeBarrier(ctx, db, "public", role); err != nil {
+	if err := InstallFreezeBarrierForConnections(ctx, db, db, "public"); err == nil {
+		t.Fatal("same pool accepted")
+	}
+	secondOwner, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { secondOwner.Close() })
+	if err := InstallFreezeBarrierForConnections(ctx, db, secondOwner, "public"); err == nil {
+		t.Fatal("same privileged login accepted")
+	}
+	masked, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked.SetMaxOpenConns(1)
+	t.Cleanup(func() { masked.Close() })
+	if _, err := masked.Exec("SET ROLE " + role); err != nil {
+		t.Fatal(err)
+	}
+	if err := InstallFreezeBarrierForConnections(ctx, db, masked, "public"); err == nil {
+		t.Fatal("privileged login hidden by SET ROLE accepted")
+	}
+	if _, err := masked.Exec("RESET ROLE"); err != nil {
+		t.Fatal(err)
+	}
+	exec(admin, "GRANT "+owner+" TO "+role)
+	if err := InstallFreezeBarrierForConnections(ctx, db, runtimeDB, "public"); err == nil {
+		t.Fatal("runtime can assume owner")
+	}
+	exec(admin, "REVOKE "+owner+" FROM "+role)
+	wrongURL := runtimeURL
+	wrongURL.Path = "/postgres"
+	wrongDB, err := sql.Open("pgx", wrongURL.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { wrongDB.Close() })
+	if err := InstallFreezeBarrierForConnections(ctx, db, wrongDB, "public"); err == nil {
+		t.Fatal("different database accepted")
+	}
+	if err := InstallFreezeBarrierForConnections(ctx, db, runtimeDB, "public"); err != nil {
 		t.Fatal(err)
 	}
 	if err := FreezeStockProduct(ctx, db, "public", org, protected); err != nil {
@@ -74,14 +123,11 @@ func TestFreezeBarrierPostgres(t *testing.T) {
 	}
 	writer := func(q string, args ...any) error {
 		t.Helper()
-		tx, err := db.Begin()
+		tx, err := runtimeDB.Begin()
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
-		if _, err = tx.Exec("SET LOCAL ROLE " + role); err != nil {
-			return err
-		}
 		if _, err = tx.Exec(q, args...); err != nil {
 			return err
 		}
