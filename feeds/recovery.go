@@ -52,12 +52,31 @@ type RecoveryIntent struct {
 type RecoveryConfig struct {
 	Journal   RecoveryJournal
 	Authorize func(context.Context, string, string) (context.Context, error)
+	// AuthorizeIntent receives the immutable decision as well as identity, so
+	// hosts can distinguish execute from review permissions. When set it takes
+	// precedence over Authorize.
+	AuthorizeIntent func(context.Context, RecoveryIntent) (context.Context, error)
 	// Timeout bounds lock acquisition and cooperative host/sink operations.
 	// A sink must itself honor cancellation and bound its own transactions.
 	Timeout time.Duration
 	// ExecutionTimeout bounds a Run or Decide with recovery enabled, including
 	// acquisition of the feed lock. Zero defaults to five minutes.
 	ExecutionTimeout time.Duration
+}
+
+func (r *Runner) recoveryConfigured() bool {
+	return r.Recovery != nil && r.Recovery.Journal != nil && (r.Recovery.AuthorizeIntent != nil || r.Recovery.Authorize != nil)
+}
+
+func (r *Runner) authorizeRecovery(ctx context.Context, intent RecoveryIntent) (context.Context, error) {
+	if r.Recovery.AuthorizeIntent != nil {
+		return r.Recovery.AuthorizeIntent(ctx, intent)
+	}
+	actor := intent.Actor
+	if intent.Decision != nil {
+		actor = intent.Decision.Actor
+	}
+	return r.Recovery.Authorize(ctx, intent.Org, actor)
 }
 
 func (r *Runner) recoveryContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -100,14 +119,6 @@ func makeRecoveryIntent(run FeedRun, spec v3.FeedSpec) (RecoveryIntent, error) {
 	return RecoveryIntent{Org: run.Org, RunID: run.ID, FeedKey: run.FeedKey, Actor: run.Actor, IdempotencyKey: run.IdempotencyKey, Fingerprint: run.Fingerprint, ProfileHash: run.ProfileHash, Spec: spec, Plan: *run.Plan, Decision: run.Decision}, nil
 }
 
-// For reviewed runs the approver, not the plan creator, performs the apply.
-func executionActor(run FeedRun) string {
-	if run.Decision != nil {
-		return run.Decision.Actor
-	}
-	return run.Actor
-}
-
 func sameRecoveryIntent(a, b RecoveryIntent) bool {
 	x, e1 := json.Marshal(a)
 	y, e2 := json.Marshal(b)
@@ -118,7 +129,7 @@ func (r *Runner) prepareRecovery(ctx context.Context, run FeedRun, spec v3.FeedS
 	if r.Recovery == nil {
 		return ctx, nil
 	}
-	if r.Recovery.Journal == nil || r.Recovery.Authorize == nil {
+	if !r.recoveryConfigured() {
 		return nil, errors.New("feeds: recovery host unavailable")
 	}
 	if _, ok := sink.(RecoverableSink); !ok {
@@ -128,7 +139,7 @@ func (r *Runner) prepareRecovery(ctx context.Context, run FeedRun, spec v3.FeedS
 	if err != nil {
 		return nil, err
 	}
-	authCtx, err := r.Recovery.Authorize(ctx, run.Org, executionActor(run))
+	authCtx, err := r.authorizeRecovery(ctx, intent)
 	if err != nil {
 		return nil, fmt.Errorf("feeds: recovery actor denied: %w", err)
 	}
@@ -156,7 +167,7 @@ func (r *Runner) completeRecovery(ctx context.Context, run FeedRun, spec v3.Feed
 // lock used by Run. Callers must authorize access to this feed and pass the
 // current trusted spec; the original actor is reauthorized separately.
 func (r *Runner) Reconcile(ctx context.Context, org, runID string, spec v3.FeedSpec) (FeedRun, error) {
-	if r.Store == nil || r.Recovery == nil || r.Recovery.Journal == nil || r.Recovery.Authorize == nil || org == "" || runID == "" || spec.Key == "" {
+	if r.Store == nil || !r.recoveryConfigured() || org == "" || runID == "" || spec.Key == "" {
 		return FeedRun{}, errors.New("feeds: recovery host unavailable")
 	}
 	ctx, cancel := r.recoveryContext(ctx)
@@ -194,7 +205,7 @@ func (r *Runner) reconcileLocked(ctx context.Context, org, runID string, spec v3
 	if !sameRecoveryIntent(intent, saved) {
 		return run, errors.New("feeds: immutable recovery intent mismatch")
 	}
-	authCtx, err := r.Recovery.Authorize(ctx, org, executionActor(run))
+	authCtx, err := r.authorizeRecovery(ctx, intent)
 	if err != nil {
 		return run, fmt.Errorf("feeds: recovery actor denied: %w", err)
 	}

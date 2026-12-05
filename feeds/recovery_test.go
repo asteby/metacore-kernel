@@ -262,3 +262,27 @@ func TestRecoveryEnabledDecisionBoundsLockWait(t *testing.T) {
 		t.Fatalf("unbounded decision lock: %v", err)
 	}
 }
+func TestRecoveryAuthorizerReceivesDecisionIntent(t *testing.T) {
+	runner, journal, _, run, spec := recoveryFixture(t)
+	ctx := context.Background()
+	run.ID = "intent-review"
+	run.Decision = &ReviewDecision{Approve: true, PlanHash: run.Plan.PlanHash, Actor: "approver"}
+	if err := runner.Store.Save(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	intent, err := makeRecoveryIntent(run, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journal.Begin(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	var got RecoveryIntent
+	runner.Recovery.AuthorizeIntent = func(ctx context.Context, i RecoveryIntent) (context.Context, error) { got = i; return ctx, nil }
+	if _, err := runner.Reconcile(ctx, run.Org, run.ID, spec); err != nil {
+		t.Fatal(err)
+	}
+	if got.Decision == nil || got.Decision.Actor != "approver" || got.Actor != "actor" {
+		t.Fatalf("wrong authorization intent: %+v", got)
+	}
+}

@@ -98,7 +98,7 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 	}
 	defer release()
 	if !opts.DryRun {
-		if r.Recovery != nil && r.Recovery.Journal != nil && r.Recovery.Authorize != nil {
+		if r.recoveryConfigured() {
 			recoveryCtx, cancel := r.recoveryContext(ctx)
 			err := r.reconcileUnresolvedLocked(recoveryCtx, org, spec)
 			cancel()
@@ -498,7 +498,7 @@ func (r *Runner) Decide(ctx context.Context, org, runID string, spec v3.FeedSpec
 	if savedHash == "" || decision.PlanHash != savedHash || computedHash != savedHash || specHash != run.Plan.SpecHash {
 		return FeedRun{}, newErr(CodeSpecInvalid, "key", spec.Key)
 	}
-	if r.Recovery != nil && r.Recovery.Journal != nil && r.Recovery.Authorize != nil {
+	if r.recoveryConfigured() {
 		recoveryCtx, cancel := r.recoveryContext(ctx)
 		err := r.reconcileUnresolvedLocked(recoveryCtx, org, spec)
 		cancel()

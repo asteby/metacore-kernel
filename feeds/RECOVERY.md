@@ -12,9 +12,11 @@ A host enabling recovery must provide all of the following:
   or equivalent evidence, preserve domain preconditions in the presence of
   ordinary writers, and return an error rather than guessing when evidence is
   missing or inconsistent. Its successful result describes the complete run.
-* An `Authorize` callback that authenticates the initiating caller on initial
-  application, rechecks the saved execution actor's current organization and
-  permissions on recovery, and returns a context bound to that actor. For a
+* An `AuthorizeIntent` callback that authenticates the initiating caller on
+  initial application, rechecks the saved execution actor's current organization
+  and operation-specific permissions on recovery, and returns a context bound
+  to that actor. The older `Authorize` callback remains supported for hosts that
+  can enforce this distinction independently. For a
   reviewed plan the approver is the execution actor. The host must authorize
   the caller and supply the current trusted feed configuration to `Reconcile`.
 * A cross-process `RunStore.LockFeed`, and bounded, cancellation-aware database
