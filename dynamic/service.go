@@ -1657,9 +1657,21 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		}
 		redeem := func(db *gorm.DB) error { return pendingGrants.Redeem(ctx, db, s.ConsumeApproval) }
 
+		if o != nil && o.batchAuthorize != nil {
+			if err := o.batchAuthorize(ctx, execDB, input); err != nil {
+				return err
+			}
+		}
 		hc := HookContext{Model: model, User: user, DB: execDB}
 		if err := s.hooks.runBeforeUpdate(ctx, hc, id.String(), input); err != nil {
 			return err
+		}
+		// An audited transactional hook may still mutate the input. A reviewed
+		// batch must authorize and compare the exact post-hook patch too.
+		if o != nil && o.batchAuthorize != nil {
+			if err := o.batchAuthorize(ctx, execDB, input); err != nil {
+				return err
+			}
 		}
 
 		// Declarative guards: evaluate the model's column Constraints against the
@@ -1731,7 +1743,16 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 			if err := redeem(execDB); err != nil {
 				return err
 			}
-			if err := s.writeDB(ctx, execDB, tableName, instance, input).Save(instance).Error; err != nil {
+			write := s.writeDB(ctx, execDB, tableName, instance, input)
+			if o != nil && o.batchPatchOnly {
+				// A full Save can materialize an unrequested nullable column as
+				// its Go zero value. Preserve absent data in reviewed patches.
+				cols := make([]string, 0, len(input)+1)
+				for key := range input { cols = append(cols, key) }
+				if s.hasLiveColumn(ctx, tableName, ColUpdatedAt) { cols = append(cols, ColUpdatedAt) }
+				write = write.Select(cols)
+			}
+			if err := write.Save(instance).Error; err != nil {
 				return fmt.Errorf("dynamic: update: %w", err)
 			}
 			after = toMap(instance)
