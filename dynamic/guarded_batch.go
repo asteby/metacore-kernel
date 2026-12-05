@@ -79,6 +79,21 @@ func guardedBatchVersionMatches(current any, row GuardedBatchChange) bool {
 	return ok && v == row.ExpectedVersion
 }
 
+func guardedBatchStoredRow(ctx context.Context, tx *gorm.DB, table string, org, id uuid.UUID) (map[string]json.RawMessage, error) {
+	var raw string
+	// table is resolved by the host's model resolver, not supplied SQL.
+	err := tx.WithContext(ctx).Table(table+" AS batch_snapshot").Select("to_jsonb(batch_snapshot)::text").
+		Where("batch_snapshot.id = ? AND batch_snapshot.organization_id = ?", id, org).Row().Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
 func authorizeGuardedBatchRow(ctx context.Context, tx *gorm.DB, policy GuardedBatchPolicy, user modelbase.AuthUser, model string, id uuid.UUID, patch map[string]any, write bool) error {
 	fields := make([]string, 0, len(patch))
 	for field := range patch {
@@ -251,6 +266,7 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			}
 			replay = true
 		}
+		before := make(map[uuid.UUID]map[string]json.RawMessage, len(rows))
 		for _, row := range rows {
 			// Policy receives a separate copy, including proposed values for
 			// value-dependent authorization. Mutating it cannot change the
@@ -293,6 +309,10 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			}
 			if !guardedBatchVersionMatches(toMap(fresh)[versionField], row) {
 				return ErrStaleWrite
+			}
+			before[row.ID], err = guardedBatchStoredRow(tctx, tx, table, user.GetOrganizationID(), row.ID)
+			if err != nil {
+				return err
 			}
 		}
 		if replay {
@@ -338,6 +358,22 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 				if !bytes.Equal(value, actual[field]) {
 					return ErrGuardedBatchMismatch
 				}
+			}
+			stored, err := guardedBatchStoredRow(tctx, tx, table, user.GetOrganizationID(), row.ID)
+			if err != nil {
+				return err
+			}
+			old := before[row.ID]
+			for field := range wanted {
+				delete(old, field)
+				delete(stored, field)
+			}
+			for _, field := range []string{versionField, "updated_at", "updated_by_id"} {
+				delete(old, field)
+				delete(stored, field)
+			}
+			if !reflect.DeepEqual(old, stored) {
+				return ErrGuardedBatchMismatch
 			}
 		}
 		return nil
