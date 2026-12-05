@@ -385,6 +385,9 @@ func (r *Runner) ApplyApproved(ctx context.Context, org, actor, entity string) (
 		// escribirían bajo un nombre vacío.
 		return Run{}, newErr(CodeEntityRequired, "action", msg(ActionReviewApply))
 	}
+	if err := legacyWriteAllowed(r.Target, entity); err != nil {
+		return Run{}, err
+	}
 	entries, err := r.Reviews.List(ctx, org, ReviewFilter{Entity: entity, State: ReviewApproved})
 	if err != nil {
 		return Run{}, err
@@ -596,6 +599,10 @@ func (r *Runner) applyReservedBatch(ctx context.Context, cas ConditionalReviewSt
 		}
 	}
 	if len(changes) > 0 {
+		if err := legacyWriteAllowed(r.Target, entity); err != nil {
+			r.releaseReserved(ctx, cas, org, entity, live)
+			return err
+		}
 		if err := r.Target.Apply(ctx, org, entity, changes); err != nil {
 			// Puede que una parte sí se haya escrito: se resuelve leyendo el destino.
 			_, _ = r.settleApplying(context.WithoutCancel(ctx), cas, org, entity, live)
@@ -721,6 +728,9 @@ func (r *Runner) RecoverApplying(ctx context.Context, org, actor, entity string,
 	if entity == "" {
 		return ApplyingReport{}, newErr(CodeEntityRequired, "action", msg(ActionReviewApply))
 	}
+	if err := legacyWriteAllowed(r.Target, entity); err != nil {
+		return ApplyingReport{}, err
+	}
 	all, err := r.Reviews.List(ctx, org, ReviewFilter{Entity: entity, State: ReviewApplying})
 	if err != nil {
 		return ApplyingReport{}, wrapErr(err, CodeReviewStore)
@@ -782,6 +792,9 @@ func (r *Runner) applyListedBatch(ctx context.Context, run *Run, org, entity str
 		}
 	}
 	if len(changes) > 0 {
+		if err := legacyWriteAllowed(r.Target, entity); err != nil {
+			return err
+		}
 		if err := r.Target.Apply(ctx, org, entity, changes); err != nil {
 			return wrapErr(err, CodeApplyApproved)
 		}

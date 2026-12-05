@@ -120,6 +120,9 @@ func (r *Runner) rebuild(ctx context.Context, run Run, resolve RequestResolver) 
 		}
 		return RunRequest{}, nil, NotResumable(err) // perfil o extracción inválidos
 	}
+	if err := legacyWriteAllowed(r.Target, prof.Entity); err != nil {
+		return RunRequest{}, nil, NotResumable(err)
+	}
 	exHash := ""
 	if req.Extract != nil {
 		exHash = req.Extract.Hash()

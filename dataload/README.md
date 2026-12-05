@@ -143,6 +143,52 @@ cierra; un rechazo que llega entre la escritura y la marca `applied` deja el
 dato escrito y la entrada `rejected`
 (`TestReview_WithoutConditionalStoreALateRejectStillLeavesTheRowWritten`).
 
+## Plan condicionado revisado (etapa experimental)
+
+`PrepareReviewedPlan`, `ReadReviewedPlan` y `ApplyReviewedPlan` ofrecen un
+contrato optativo de **un único lote atómico de hasta 200 filas**. El host
+proporciona `ReviewedPlanStore` (persistencia inmutable, privada por
+organización y actor, y `Authorizer`) y `ConditionalTarget` (versiones reales y CAS más
+recibo idempotente en una transacción). La precondición, el diff y los campos
+forman parte de una huella versionada; los tokens no aparecen en la vista de
+revisión. El host debe resolver perfiles privados, actor y organización de la
+sesión, imponer límites de entrada y revalidar permisos/RLS en la operación
+canónica. Las autorizaciones nombradas distinguen preparar, ver, aplicar y crear.
+Esta etapa vincula el plan al actor que lo preparó; no admite todavía una
+aprobación o recuperación por un actor distinto.
+La entrada se copia antes de planificar y admite valores JSON y bytes; otros
+tipos de Go se rechazan. Las pruebas del destino y almacén son en memoria: no
+demuestran durabilidad real, eventos ni funcionamiento de un host de producción.
+
+La recuperación de esta etapa consiste en que el host vuelva a invocar
+`ApplyReviewedPlan` con la referencia guardada y una autorización vigente; el
+recibo atómico del destino evita duplicar la escritura. Todavía no está
+conectada a `Runner.Start`/`Recover`, a almacenamiento o destinos productivos,
+ni a la cola de revisión. No acepta streaming ni medios. Un destino que requiera
+este contrato debe implementar `ReviewedOnlyTarget`; los routers deben propagarlo
+para que las rutas heredadas fallen cerradas.
+
+La etapa experimental `PrepareReviewedBatches` / `ReadReviewedBatch` /
+`ApplyReviewedBatches` congela hasta 10.000 filas en páginas de 200 y valida el
+manifiesto completo antes de aplicar. `pgreview.Store` proporciona un almacén
+PostgreSQL optativo y cerco con arrendamiento; el host instala el esquema, define
+retención y protección de datos, y autoriza cada acceso. La recuperación exige
+una nueva invocación del host y vuelve a comprobar los recibos de todos los
+lotes; el checkpoint no acredita una escritura. Un error puede dejar lotes ya
+confirmados y resultado incierto en el lote actual. No es una transacción de
+todo el archivo. Esta ruta no está conectada a `Runner`, revisión aprobada,
+OPS ni a un destino canónico; sus pruebas PG usan un destino sintético, no
+demuestran permisos o eventos del modelo dinámico. Los destinos deben comprobar
+el cerco bajo el mismo bloqueo y transacción que CAS y recibo. Diseño, contrato
+de integración y trabajo pendiente: [RFC](TARGET-PRECONDITIONS-RFC.md).
+
+El host puede solicitar columnas de texto de origen para revisión mediante
+`PreviewFields`; requieren `ReviewedSourceAuthorizer` explícito en preparación
+y lectura. Se ligan a la huella y a cada identidad, se excluyen de la escritura
+y pueden contener datos sensibles. Los nombres deben venir de configuración
+privada y confiable, no de la petición del navegador. Esta capacidad aún no está
+expuesta en OPS ni coordina varias salidas.
+
 ## Mensajes
 
 El motor no escribe textos fijos: cada error, problema de fila (`RowIssue.Code`)
