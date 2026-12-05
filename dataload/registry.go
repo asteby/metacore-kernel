@@ -1,8 +1,13 @@
 package dataload
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -50,6 +55,10 @@ type StoredProfile struct {
 	// Extract: documento de extracción de esta versión; en un derivado, si falta
 	// se hereda el de la base.
 	Extract *ExtractDoc `json:"extract,omitempty"`
+	// ClientMetadata contains namespaced, non-authoritative client configuration.
+	// The host must validate each supported namespace. It is immutable content,
+	// included in this version's fingerprint, and never grants execution rights.
+	ClientMetadata map[string]any `json:"clientMetadata,omitempty"`
 
 	Note      string    `json:"note,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -93,18 +102,64 @@ func (g *Registry) now() time.Time {
 
 // Fingerprint calcula la huella del contenido de una versión (sin metadatos de autor ni fecha).
 func (sp StoredProfile) contentHash() string {
-	return canonicalHash(struct {
+	legacy := struct {
 		K ProfileKey  `json:"k"`
 		P *Profile    `json:"p,omitempty"`
 		B *ProfileKey `json:"b,omitempty"`
 		O *Overrides  `json:"o,omitempty"`
 		E *ExtractDoc `json:"e,omitempty"`
-	}{sp.ProfileKey, sp.Profile, sp.Base, sp.Overrides, sp.Extract})
+	}{sp.ProfileKey, sp.Profile, sp.Base, sp.Overrides, sp.Extract}
+	if len(sp.ClientMetadata) == 0 {
+		return canonicalHash(legacy)
+	}
+	b, _ := json.Marshal(sp.ClientMetadata)
+	sum := sha256.Sum256(b)
+	return canonicalHash(struct {
+		Content      any    `json:"content"`
+		MetadataHash string `json:"metadataHash"`
+	}{legacy, hex.EncodeToString(sum[:])})
+}
+
+// normalizeClientMetadata snapshots and canonicalizes JSON values, preserving
+// integer literals. Invalid or excessive data is rejected without echoing it.
+func normalizeClientMetadata(in map[string]any) (map[string]any, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	if len(in) > 16 {
+		return nil, newErr(CodeRegistryInvalid)
+	}
+	for name, value := range in {
+		if strings.TrimSpace(name) == "" || len(name) > 128 || value == nil {
+			return nil, newErr(CodeRegistryInvalid)
+		}
+	}
+	b, err := json.Marshal(in)
+	if err != nil || len(b) > 32<<10 {
+		return nil, newErr(CodeRegistryInvalid)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var out map[string]any
+	if err = dec.Decode(&out); err != nil {
+		return nil, newErr(CodeRegistryInvalid)
+	}
+	for _, value := range out {
+		if _, ok := value.(map[string]any); !ok {
+			return nil, newErr(CodeRegistryInvalid)
+		}
+	}
+	return out, nil
 }
 
 // Publish valida (incluida la resolución completa con su base) y guarda una
 // versión nueva. Publicar de nuevo exactamente lo mismo es no-op.
 func (g *Registry) Publish(ctx context.Context, sp StoredProfile) (StoredProfile, error) {
+	metadata, err := normalizeClientMetadata(sp.ClientMetadata)
+	if err != nil {
+		return StoredProfile{}, err
+	}
+	sp.ClientMetadata = metadata
 	var errs []Message
 	bad := func(code Code, kv ...any) { errs = append(errs, msg(code, kv...)) }
 	if sp.Name == "" || sp.Version == "" {
@@ -288,6 +343,7 @@ func (s *MemoryProfileStore) Put(_ context.Context, sp StoredProfile) error {
 			return newErr(CodeProfileVersionExists, "key", sp.ProfileKey.String())
 		}
 	}
+	sp.ClientMetadata, _ = normalizeClientMetadata(sp.ClientMetadata)
 	s.recs = append(s.recs, sp)
 	return nil
 }
@@ -298,6 +354,7 @@ func (s *MemoryProfileStore) Get(_ context.Context, org, name, version string) (
 	for i := len(s.recs) - 1; i >= 0; i-- {
 		r := s.recs[i]
 		if r.Org == org && r.Name == name && (version == "" || r.Version == version) {
+			r.ClientMetadata, _ = normalizeClientMetadata(r.ClientMetadata)
 			return r, true, nil
 		}
 	}
@@ -310,6 +367,7 @@ func (s *MemoryProfileStore) List(_ context.Context, org, name string) ([]Stored
 	var out []StoredProfile
 	for _, r := range s.recs {
 		if r.Org == org && (name == "" || r.Name == name) {
+			r.ClientMetadata, _ = normalizeClientMetadata(r.ClientMetadata)
 			out = append(out, r)
 		}
 	}

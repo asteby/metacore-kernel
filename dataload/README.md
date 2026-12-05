@@ -1,5 +1,13 @@
 # dataload
 
+Las versiones publicadas pueden incluir `clientMetadata`, un objeto de
+configuración por espacios de nombres destinado al cliente. Cada valor debe ser
+un objeto JSON; el host valida los espacios y esquemas que admite. El campo es
+contenido inmutable de la versión y cambia su `fingerprint`, pero no otorga
+permisos ni demuestra la procedencia del archivo. Las versiones anteriores sin
+metadatos conservan exactamente su huella previa. El fingerprint del perfil
+resuelto y los hashes de fuente/plan siguen siendo contratos independientes.
+
 Motor genérico de carga masiva: lee una fuente (CSV, JSON, JSON líneas o un
 bundle) con un **perfil declarativo**, calcula un **plan** (dry-run y diff
 contra el destino), lo **aplica** de forma idempotente y asíncrona dejando
