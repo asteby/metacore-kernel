@@ -25,6 +25,10 @@ objects remain unsupported rather than being silently altered. Numbers must
 round-trip through the canonical event's float64 representation without a
 change in their JSON spelling; for example, an integer above 2^53 that cannot
 round-trip is rejected.
+Every other persisted column is also compared before/after, except the guard
+version and the conventional update audit columns. This prevents an unrelated
+JSON bag, trigger-managed field or unmodelled column from being silently
+altered by a full-row canonical save; such a batch is rolled back instead.
 
 `CheckTransaction` and `AuthorizeRow` are mandatory trusted host callbacks.
 They must check the reviewed plan and lease/fence, active actor, organization,
