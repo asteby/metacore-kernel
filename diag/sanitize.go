@@ -59,10 +59,10 @@ func Sanitize(d Diagnostic, sc *Scrubber) Diagnostic {
 	if reOp.MatchString(d.Operation) && !longDigitRun(d.Operation, 5) {
 		o.Operation = keep(d.Operation)
 	}
-	if reID.MatchString(d.CorrelationID) && !luhnValid(digitsOnly(d.CorrelationID)) {
+	if safeDiagnosticID(d.CorrelationID) {
 		o.CorrelationID = keep(d.CorrelationID)
 	}
-	if reID.MatchString(d.InvocationID) && !luhnValid(digitsOnly(d.InvocationID)) {
+	if safeDiagnosticID(d.InvocationID) {
 		o.InvocationID = keep(d.InvocationID)
 	}
 	switch d.Severity {
@@ -95,8 +95,8 @@ func Sanitize(d Diagnostic, sc *Scrubber) Diagnostic {
 	sort.Strings(o.Props)
 	o.Shape = cleanShape(d.Shape, sc)
 	o.Retryable, o.Indeterminate = d.Retryable, d.Indeterminate
-	if reSubjType.MatchString(d.Subject.Type) && reID.MatchString(d.Subject.ID) &&
-		!luhnValid(digitsOnly(d.Subject.ID)) && !sc.Contains(d.Subject.ID) && !sc.Contains(d.Subject.Type) {
+	if reSubjType.MatchString(d.Subject.Type) && safeDiagnosticID(d.Subject.ID) &&
+		!sc.Contains(d.Subject.ID) && !sc.Contains(d.Subject.Type) {
 		o.Subject = d.Subject
 	}
 	o.UpstreamHost = cleanHost(d.UpstreamHost, sc)
@@ -118,6 +118,21 @@ func Sanitize(d Diagnostic, sc *Scrubber) Diagnostic {
 		o.DiagRef = d.DiagRef
 	}
 	return o
+}
+
+// safeDiagnosticID preserves canonical UUIDs whose unrelated digits happen to
+// pass Luhn, while rejecting card-shaped sequences embedded in the UUID.
+// Other identifiers retain the existing conservative whole-value Luhn check.
+func safeDiagnosticID(id string) bool {
+	if !reID.MatchString(id) {
+		return false
+	}
+	if len(id) == 36 {
+		if _, err := uuid.Parse(id); err == nil {
+			return redactPAN(id) == id
+		}
+	}
+	return !luhnValid(digitsOnly(id))
 }
 
 func printable(r rune) rune {

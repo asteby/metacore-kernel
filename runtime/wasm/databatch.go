@@ -32,8 +32,9 @@ const (
 // deliberately absent everywhere — tenant scope ALWAYS comes from the
 // invocation context, never from the guest (same rule as data_mutate).
 type dataBatchRequest struct {
-	Mutations    []dataMutateRequest `json:"mutations"`
-	OperationKey string              `json:"operation_key,omitempty"`
+	Mutations               []dataMutateRequest `json:"mutations"`
+	OperationKey            string              `json:"operation_key,omitempty"`
+	RequireUniqueStockCells bool                `json:"require_unique_stock_cells,omitempty"`
 }
 
 // dataBatchRow is one committed result in the response `results` array, in the
@@ -99,7 +100,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		var mutations []json.RawMessage
 		if json.Unmarshal(probe["abi_probe"], &name) == nil && name == "data_batch_capabilities_v1" &&
 			json.Unmarshal(probe["mutations"], &mutations) == nil && mutations != nil && len(mutations) == 0 {
-			return []byte(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true}}}`)
+			return []byte(`{"success":true,"data":{"probe":"data_batch_capabilities_v1","capabilities":{"expect":true,"operation_key":true,"unique_stock_cells_v1":true}}}`)
 		}
 	}
 
@@ -116,6 +117,9 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	}
 	if len(req.OperationKey) > 200 || (req.OperationKey != "" && strings.TrimSpace(req.OperationKey) == "") {
 		return fail("invalid_request", "operation_key must be at most 200 bytes and not blank")
+	}
+	if req.RequireUniqueStockCells && req.OperationKey == "" {
+		return fail("invalid_request", "unique stock cells require operation_key")
 	}
 
 	// The canonical events are the reason this import exists — without a bus
@@ -136,6 +140,7 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 	// the same enforcer as data_mutate — a batch touching N tables needs the
 	// grant for all N.
 	prepared := make([]preparedMutation, len(req.Mutations))
+	stockCreateTable := ""
 	for i := range req.Mutations {
 		m := req.Mutations[i]
 		if err := canonicalizeModel(inv, &m); err != nil {
@@ -188,6 +193,15 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 			}
 		}
 		prepared[i] = preparedMutation{req: &req.Mutations[i], data: data, inc: inc, tbl: tbl}
+		if req.RequireUniqueStockCells && m.Table == "stock" && m.Op == "create" {
+			if m.Model != "Stock" || (stockCreateTable != "" && stockCreateTable != tbl) {
+				return fail("invalid_request", "ambiguous stock create table")
+			}
+			stockCreateTable = tbl
+		}
+	}
+	if req.RequireUniqueStockCells && stockCreateTable == "" {
+		return fail("invalid_request", "unique stock cells require a stock create")
 	}
 
 	execCtx, cancel := context.WithTimeout(ctx, dataBatchDeadline)
@@ -246,6 +260,12 @@ func executeDataBatch(ctx context.Context, inv *invocation, reqJSON []byte) []by
 		}
 	}
 
+	if req.RequireUniqueStockCells {
+		if err := requireUniqueStockCells(work, stockCreateTable); err != nil {
+			rollbackScope()
+			return fail("stock_uniqueness_unavailable", err.Error())
+		}
+	}
 	ownerPol := inv.ownerPolicyFor(ctx)
 	now := time.Now().UTC()
 	results := make([]*mutationResult, len(prepared))

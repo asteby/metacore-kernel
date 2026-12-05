@@ -2345,7 +2345,46 @@ guarantee: DDL could drop an index between inspection and insertion. Runtime
 enforcement must validate under a lock that prevents relevant DDL through commit,
 or rely on an operational invariant preventing index changes; reject an absent
 cell if that guarantee cannot be established. The generic ABI does not expose
-catalog inspection to guests and does not assert this inventory-specific rule.
+catalog inspection to guests.
+
+The opt-in capability `unique_stock_cells_v1` extends `data_batch` with
+`require_unique_stock_cells: true`. Guests must probe this capability on the
+host serving the request before sending the flag: older hosts may ignore it.
+It requires `operation_key` and at least one `stock`/`Stock` create. Inside
+the batch transaction the host locks the resolved physical stock table in
+`SHARE UPDATE EXCLUSIVE` mode, then verifies an immediate, valid, ready, live
+unique btree index with exactly the four migration 017 key expressions and
+live-row predicate, UUID identity columns and non-null organization/product/
+warehouse. The lock prevents relevant index DDL until commit or rollback and
+permits ordinary row writers; guarded batches on the same table serialize.
+Only this exact conservative form is recognized: alternate valid constraints,
+partitioned tables, unsupported databases, missing permissions or an unverifiable
+index fail closed with `stock_uniqueness_unavailable`. The probe advertises
+implementation, not a guarantee that any particular table qualifies. A
+uniqueness conflict aborts the entire batch; retry from a newly validated plan.
+An exact successful retry with the same operation key returns its saved result.
+This does not establish the business meaning or freshness of source stock.
+The lock is per physical relation, not per organization: all guarded batches
+using the same stock table serialize, including batches for different tenants.
+Ordinary row writers remain compatible, while schema maintenance and another
+guarded batch must wait; an enclosing transaction holds the lock until its own
+commit or rollback. The batch has a ten-second deadline, so contention or a
+long outer transaction can cause timeouts. As an illustration only, on one local
+PostgreSQL 18 test, 30 uncontended begin/lock/catalog-check/rollback operations
+averaged 1.04 ms each. This excludes actual writes, network latency, queueing,
+other workloads and outer transactions. It is not a production capacity claim.
+For 10,210 absent cells in batches of 40, up to 256 guarded batches would be
+needed. Batches containing only existing cells do not use this lock.
+Acceptability requires workload-specific throughput and tail-latency
+tests, including multiple tenants, and monitoring before any deployment.
+For a repeatable synthetic multi-process experiment and its limitations, see
+[`wasm-stock-contention.md`](wasm-stock-contention.md).
+Other unique indexes can be stricter than the verified live-cell index. For
+example, a product-level index with `WHERE variant_id IS NULL` also covers
+soft-deleted rows: a create can still fail with a uniqueness violation when
+there is no live cell. The batch rolls back; it does not revive the old row or
+write the corresponding movement. Resolving such conflicts is a separate
+data decision, not an automatic retry or index change.
 
 ### 16.3 Security
 
