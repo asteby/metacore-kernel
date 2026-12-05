@@ -56,6 +56,9 @@ type RecoveryConfig struct {
 	// hosts can distinguish execute from review permissions. When set it takes
 	// precedence over Authorize.
 	AuthorizeIntent func(context.Context, RecoveryIntent) (context.Context, error)
+	// ValidateIntent runs under the feed lock before the initial apply and
+	// before recovery. Hosts use it to check their current locked configuration.
+	ValidateIntent func(context.Context, RecoveryIntent) error
 	// Timeout bounds lock acquisition and cooperative host/sink operations.
 	// A sink must itself honor cancellation and bound its own transactions.
 	Timeout time.Duration
@@ -139,6 +142,11 @@ func (r *Runner) prepareRecovery(ctx context.Context, run FeedRun, spec v3.FeedS
 	if err != nil {
 		return nil, err
 	}
+	if r.Recovery.ValidateIntent != nil {
+		if err := r.Recovery.ValidateIntent(ctx, intent); err != nil {
+			return nil, fmt.Errorf("feeds: recovery configuration denied: %w", err)
+		}
+	}
 	authCtx, err := r.authorizeRecovery(ctx, intent)
 	if err != nil {
 		return nil, fmt.Errorf("feeds: recovery actor denied: %w", err)
@@ -204,6 +212,11 @@ func (r *Runner) reconcileLocked(ctx context.Context, org, runID string, spec v3
 	}
 	if !sameRecoveryIntent(intent, saved) {
 		return run, errors.New("feeds: immutable recovery intent mismatch")
+	}
+	if r.Recovery.ValidateIntent != nil {
+		if err := r.Recovery.ValidateIntent(ctx, intent); err != nil {
+			return run, fmt.Errorf("feeds: recovery configuration denied: %w", err)
+		}
 	}
 	authCtx, err := r.authorizeRecovery(ctx, intent)
 	if err != nil {

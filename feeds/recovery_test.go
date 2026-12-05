@@ -286,3 +286,14 @@ func TestRecoveryAuthorizerReceivesDecisionIntent(t *testing.T) {
 		t.Fatalf("wrong authorization intent: %+v", got)
 	}
 }
+func TestRecoveryValidatesCurrentConfigurationUnderLock(t *testing.T) {
+	runner, _, sink, run, spec := recoveryFixture(t)
+	ctx := context.Background()
+	runner.Recovery.ValidateIntent = func(context.Context, RecoveryIntent) error { return errors.New("configuration changed") }
+	if _, err := runner.Reconcile(ctx, run.Org, run.ID, spec); err == nil || !strings.Contains(err.Error(), "configuration changed") {
+		t.Fatalf("validation: %v", err)
+	}
+	if sink.resumes.Load() != 0 {
+		t.Fatal("resumed after validation failed")
+	}
+}
