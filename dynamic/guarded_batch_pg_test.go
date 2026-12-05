@@ -24,7 +24,7 @@ type guardedBatchFixtureRow struct {
 	modelbase.BaseUUIDModel
 	Name         string     `json:"name"`
 	Revision     string     `json:"revision"`
-	GuardVersion *string    `json:"guard_version"`
+	GuardVersion string     `json:"guard_version"`
 	Qty          int        `json:"qty"`
 	UpdatedByID  *uuid.UUID `json:"updated_by_id" gorm:"type:uuid"`
 }
@@ -348,6 +348,13 @@ func TestGuardedBatchPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyRows := []GuardedBatchChange{{ID: legacy, ExpectedVersionIsNull: true, Patch: map[string]any{"name": "upgraded"}}}
+	empty := uuid.New()
+	if err := db.Exec(`INSERT INTO qa_guarded_batch_rows (id,organization_id,name,revision,guard_version) VALUES (?,?,'empty','0','')`, empty, orgA).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "empty-is-not-null", "guard_version", []GuardedBatchChange{{ID: empty, ExpectedVersionIsNull: true, Patch: map[string]any{"name": "rejected"}}}, policy); !errors.Is(err, ErrStaleWrite) {
+		t.Fatalf("empty string must not match NULL: %v", err)
+	}
 	if replay, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "legacy-null", "guard_version", legacyRows, policy); err != nil || replay {
 		t.Fatalf("legacy null: %v %v", replay, err)
 	}
