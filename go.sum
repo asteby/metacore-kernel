@@ -56,6 +56,8 @@ github.com/gofiber/contrib/v3/websocket v1.2.16 h1:wACpXx3xYyHfGrwk0Vj+6eZM7QT63
 github.com/gofiber/contrib/v3/websocket v1.2.16/go.mod h1:KUb15epyLWClax79CVyfj//qA46L9wDJm/Y5AyPX0Dk=
 github.com/gofiber/contrib/v3/websocket v1.3.1 h1:qGuHinTGZSH1jxOL2ThAGtxctYQdXvTOLa4ATiWNCL4=
 github.com/gofiber/contrib/v3/websocket v1.3.1/go.mod h1:/Mw5Ca7j+vFdrfqNZPAyC7Bt+tnff9MbDb+RYJuG/EM=
+github.com/gofiber/contrib/v3/websocket v1.3.2 h1:oTbkZ9cmkUp7ML2Pj7rbVSfyy6JpoHH+DxAw34Z2GYQ=
+github.com/gofiber/contrib/v3/websocket v1.3.2/go.mod h1:/QRWk9U/mn11iHw7wcgCkDSaD8n+KZzSX7svXn+M84o=
 github.com/gofiber/fiber/v3 v3.4.0 h1:F0aND4vwZF7dR7cbvSwFQQEpBU902XHKWxrLsFBkVqw=
 github.com/gofiber/fiber/v3 v3.4.0/go.mod h1:nAhJfdxUIJJph2tPWPmqWf8QDIN2iiqQiQf3lENZpdk=
 github.com/gofiber/fiber/v3 v3.5.0 h1:dk7TOUH6DXJGtOLsN2XEG+0ZML7cznzHILTVozbNEK8=
@@ -88,6 +90,8 @@ github.com/gofiber/schema v1.10.0 h1:d/2/NpHOVD0f29aNvM3KSPmaEDLJZvxW5edtN4Ymd8U
 github.com/gofiber/schema v1.10.0/go.mod h1:scfpXbReJ8y9xKlNnrwlewJ8nIGVZZmzoHZ4i5yGxG0=
 github.com/gofiber/schema v1.10.2 h1:mjqtglIvi/+NK3gJTra6wKOaBLZYx+tdNu7xtaCVPOg=
 github.com/gofiber/schema v1.10.2/go.mod h1:scfpXbReJ8y9xKlNnrwlewJ8nIGVZZmzoHZ4i5yGxG0=
+github.com/gofiber/schema v1.11.1 h1:yVcBkGBbOkbDEgBBRQNEWop0uIldWM9hkfwxqHju9sA=
+github.com/gofiber/schema v1.11.1/go.mod h1:I/XJCYksHGxe1zGTGH+v7EKyljGdahwQPlf1Cj0/Fqk=
 github.com/gofiber/utils/v2 v2.1.1 h1:kGnoGjwEnFW6w0x45W+kLlmMJvqBGkuUA4oMWKn/T/I=
 github.com/gofiber/utils/v2 v2.1.1/go.mod h1:DdOgEVwQTi8cou/AKWPqhXOR4fHGRVhA/rEWL3IXG7Q=
 github.com/gofiber/utils/v2 v2.2.0 h1:YSSmCzQponq/f9uSOg2HtXC5qK1Dmor0o6DqaQVz8GE=
@@ -108,6 +112,8 @@ github.com/gofiber/utils/v2 v2.6.4 h1:VsC3hEFZXk2JO6I/+FZ1OdZzMX4COPgwwrFaDAey3+
 github.com/gofiber/utils/v2 v2.6.4/go.mod h1:SpYvWEQlYmZzzpuSfQX0gUiPSoxpOKldiEmVDzdl8Ds=
 github.com/gofiber/utils/v2 v2.6.5 h1:rU+8ao6LKi3fKOA3sEjfLv1T+2C2IwomeVmEKaqkr4A=
 github.com/gofiber/utils/v2 v2.6.5/go.mod h1:OqPxdhDW7fPz0dupDanqf4e5O15IyFKy724y/EY9RI4=
+github.com/gofiber/utils/v2 v2.6.6 h1:sQh7xRZSzcq6WG/l311J4GTbeJy0AcSf+9MEo8t6350=
+github.com/gofiber/utils/v2 v2.6.6/go.mod h1:AcFb3ONJbN3XKoJbDGJ3+lpZ4TFku9GGehB7cWMeic4=
 github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
 github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
