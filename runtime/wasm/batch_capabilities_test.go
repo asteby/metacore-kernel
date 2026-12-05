@@ -10,7 +10,7 @@ import (
 func TestBatchCapabilityProbe(t *testing.T) {
 	inv := &invocation{}
 	response := executeDataBatch(context.Background(), inv, []byte(guest.DataBatchCapabilitiesProbe))
-	if err := guest.RequireDataBatchCapabilities(response, "expect", "operation_key"); err != nil {
+	if err := guest.RequireDataBatchCapabilities(response, "expect", "operation_key", "unique_stock_cells_v1"); err != nil {
 		t.Fatalf("%s: %v", response, err)
 	}
 	for _, req := range []string{
