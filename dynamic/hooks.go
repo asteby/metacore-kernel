@@ -175,6 +175,9 @@ func (r *HookRegistry) runBeforeUpdate(ctx context.Context, hc HookContext, id s
 	if r == nil { return nil }
 	key := r.canon(hc.Model)
 	r.mu.RLock(); hooks := r.beforeUpdate[key]; r.mu.RUnlock()
+	if batch, _ := ctx.Value(guardedBatchKey{}).(bool); batch && len(hooks) > 0 {
+		return ErrGuardedBatchUnsupported
+	}
 	for _, h := range hooks { if err := h(ctx, hc, id, input); err != nil { return err } }
 	return nil
 }

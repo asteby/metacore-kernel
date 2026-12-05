@@ -89,6 +89,9 @@ func (g *WriteGuard) check() error {
 // updateOpts tunes update() (service.go). A nil *updateOpts is a plain Update.
 type updateOpts struct {
 	guard           *WriteGuard
+	// batchAuthorize checks the normalized write inside the already-open batch
+	// transaction, just before the before-update hook and persistence.
+	batchAuthorize  func(context.Context, *gorm.DB, map[string]any) error
 	inlineAuthorize func(context.Context, modelbase.AuthUser, string, modelbase.AccessAction) error
 	// companion is a host-owned database write that joins the guarded update.
 	companion func(context.Context, *gorm.DB) error

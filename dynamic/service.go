@@ -1657,6 +1657,11 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		}
 		redeem := func(db *gorm.DB) error { return pendingGrants.Redeem(ctx, db, s.ConsumeApproval) }
 
+		if o != nil && o.batchAuthorize != nil {
+			if err := o.batchAuthorize(ctx, execDB, input); err != nil {
+				return err
+			}
+		}
 		hc := HookContext{Model: model, User: user, DB: execDB}
 		if err := s.hooks.runBeforeUpdate(ctx, hc, id.String(), input); err != nil {
 			return err
