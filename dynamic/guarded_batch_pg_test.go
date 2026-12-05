@@ -57,11 +57,11 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, stmt := range []struct{ create, drop string }{
 		{GuardedBatchReceiptSchema, `DROP TABLE kernel_dynamic_guarded_batch_receipts`},
-		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer DEFAULT 0, revision text NOT NULL, guard_version text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
+		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer DEFAULT 0, revision text NOT NULL, guard_version text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
 		{`CREATE TABLE qa_batch_fences (organization_id uuid NOT NULL, actor_id uuid NOT NULL, lease_owner text NOT NULL, fence bigint NOT NULL, lease_until timestamptz NOT NULL, PRIMARY KEY (organization_id,actor_id))`, `DROP TABLE qa_batch_fences`},
 		{`CREATE TABLE qa_batch_hook_writes (id uuid NOT NULL)`, `DROP TABLE qa_batch_hook_writes`},
 		{`CREATE SEQUENCE qa_batch_version_seq NO CYCLE`, `DROP SEQUENCE qa_batch_version_seq`},
-		{`CREATE FUNCTION qa_batch_increment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.revision := (OLD.revision::bigint + 1)::text; NEW.guard_version := 'g:' || nextval('qa_batch_version_seq')::text; IF NEW.name = 'triggered' THEN NEW.name := 'modified'; END IF; RETURN NEW; END $$`, `DROP FUNCTION qa_batch_increment()`},
+		{`CREATE FUNCTION qa_batch_increment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.name <> 'legacy' AND OLD.guard_version IS NULL THEN NEW.revision := (OLD.revision::bigint + 1)::text; END IF; IF OLD.name = 'legacy' OR OLD.guard_version IS NOT NULL THEN NEW.guard_version := 'g:' || nextval('qa_batch_version_seq')::text; END IF; IF NEW.name = 'triggered' THEN NEW.name := 'modified'; END IF; IF NEW.name = 'touch-other' THEN NEW.qty := 42; END IF; RETURN NEW; END $$`, `DROP FUNCTION qa_batch_increment()`},
 		{`CREATE TRIGGER qa_batch_increment BEFORE UPDATE ON qa_guarded_batch_rows FOR EACH ROW EXECUTE FUNCTION qa_batch_increment()`, `DROP TRIGGER qa_batch_increment ON qa_guarded_batch_rows`},
 	} {
 		if err := db.Exec(stmt.create).Error; err != nil {
@@ -177,6 +177,7 @@ func TestGuardedBatchPostgres(t *testing.T) {
 		{"invalid typed value", map[string]any{"qty": "not-a-number"}, ErrGuardedBatchMismatch},
 		{"removed audit value", map[string]any{"updated_by_id": uuid.NewString()}, ErrGuardedBatchMismatch},
 		{"trigger changed value", map[string]any{"name": "triggered"}, ErrGuardedBatchMismatch},
+		{"trigger changed other field", map[string]any{"name": "touch-other"}, ErrGuardedBatchMismatch},
 	} {
 		_, err := apply(userA, "reject-"+tc.name, []GuardedBatchChange{{ID: a, ExpectedVersion: "0", Patch: tc.patch}})
 		if !errors.Is(err, tc.want) {
