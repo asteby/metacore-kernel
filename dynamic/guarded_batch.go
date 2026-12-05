@@ -72,12 +72,16 @@ func IsGuardedBatch(ctx context.Context) bool {
 	return v
 }
 
-func guardedBatchVersionMatches(current any, row GuardedBatchChange) bool {
-	if row.ExpectedVersionIsNull {
-		return current == nil
+func guardedBatchVersionMatches(stored map[string]json.RawMessage, field string, row GuardedBatchChange) bool {
+	raw, ok := stored[field]
+	if !ok {
+		return false
 	}
-	v, ok := current.(string)
-	return ok && v == row.ExpectedVersion
+	if row.ExpectedVersionIsNull {
+		return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+	}
+	var v string
+	return json.Unmarshal(raw, &v) == nil && v == row.ExpectedVersion
 }
 
 func guardedBatchStoredRow(ctx context.Context, tx *gorm.DB, table string, org, id uuid.UUID) (map[string]json.RawMessage, error) {
@@ -308,12 +312,12 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 				}
 				return err
 			}
-			if !guardedBatchVersionMatches(toMap(fresh)[versionField], row) {
-				return ErrStaleWrite
-			}
 			before[row.ID], err = guardedBatchStoredRow(tctx, tx, table, user.GetOrganizationID(), row.ID)
 			if err != nil {
 				return err
+			}
+			if !guardedBatchVersionMatches(before[row.ID], versionField, row) {
+				return ErrStaleWrite
 			}
 		}
 		if replay {
@@ -327,7 +331,16 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			if err != nil {
 				return ErrInvalidInput
 			}
-			guard := &WriteGuard{Field: versionField, Stale: func(current any) (bool, error) { return !guardedBatchVersionMatches(current, row), nil }}
+			// Read the physical value under the same row lock: a dynamic Go
+			// struct can decode SQL NULL into a non-nullable zero value. Re-read
+			// again here in case an earlier in-transaction hook changed this row.
+			guard := &WriteGuard{Field: versionField, Stale: func(_ any) (bool, error) {
+				stored, err := guardedBatchStoredRow(tctx, tx, table, user.GetOrganizationID(), row.ID)
+				if err != nil {
+					return false, err
+				}
+				return !guardedBatchVersionMatches(stored, versionField, row), nil
+			}}
 			checkNormalized := func(c context.Context, tx *gorm.DB, patch map[string]any) error {
 				normalized, err := json.Marshal(patch)
 				if err != nil || !bytes.Equal(reviewed, normalized) {
