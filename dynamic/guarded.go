@@ -92,6 +92,7 @@ type updateOpts struct {
 	// batchAuthorize checks the normalized write inside the already-open batch
 	// transaction, just before the before-update hook and persistence.
 	batchAuthorize  func(context.Context, *gorm.DB, map[string]any) error
+	batchPatchOnly  bool
 	inlineAuthorize func(context.Context, modelbase.AuthUser, string, modelbase.AccessAction) error
 	// companion is a host-owned database write that joins the guarded update.
 	companion func(context.Context, *gorm.DB) error

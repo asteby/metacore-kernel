@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
 	"strconv"
@@ -330,11 +331,11 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			checkNormalized := func(c context.Context, tx *gorm.DB, patch map[string]any) error {
 				normalized, err := json.Marshal(patch)
 				if err != nil || !bytes.Equal(reviewed, normalized) {
-					return ErrGuardedBatchMismatch
+					return fmt.Errorf("%w: normalized patch changed", ErrGuardedBatchMismatch)
 				}
 				return authorizeGuardedBatchRow(c, tx, policy, user, model, row.ID, patch, true)
 			}
-			if _, err := s.update(tctx, model, user, row.ID, row.Patch, &updateOpts{guard: guard, batchAuthorize: checkNormalized}); err != nil {
+			if _, err := s.update(tctx, model, user, row.ID, row.Patch, &updateOpts{guard: guard, batchAuthorize: checkNormalized, batchPatchOnly: true}); err != nil {
 				return err
 			}
 			// Re-read under the same locks and transaction: struct decoding or a
@@ -356,7 +357,7 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			}
 			for field, value := range wanted {
 				if !bytes.Equal(value, actual[field]) {
-					return ErrGuardedBatchMismatch
+					return fmt.Errorf("%w: patched column %s", ErrGuardedBatchMismatch, field)
 				}
 			}
 			stored, err := guardedBatchStoredRow(tctx, tx, table, user.GetOrganizationID(), row.ID)
@@ -373,7 +374,12 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 				delete(stored, field)
 			}
 			if !reflect.DeepEqual(old, stored) {
-				return ErrGuardedBatchMismatch
+				for field, before := range old {
+					if !bytes.Equal(before, stored[field]) {
+						return fmt.Errorf("%w: unpatched column %s", ErrGuardedBatchMismatch, field)
+					}
+				}
+				return fmt.Errorf("%w: unpatched columns changed", ErrGuardedBatchMismatch)
 			}
 		}
 		return nil

@@ -9,7 +9,9 @@ Receipt rows contain only an org, actor, operation ID and digest, not patches.
 
 The call accepts one model and 1–200 distinct existing IDs; creation is not
 supported. A nonempty patch
-uses the canonical dynamic update; an empty patch checks the target version
+uses the canonical dynamic update with a column-limited save; this preserves
+unrequested nullable columns that would become Go zero values in a full save.
+An empty patch checks the target version
 without writing. Each precondition is an exact, nonempty string value or an
 explicitly expected SQL NULL in a real model column. NULL supports legacy
 rows before their first write under a newly installed version trigger. The
@@ -28,7 +30,7 @@ round-trip is rejected.
 Every other persisted column is also compared before/after, except the guard
 version and the conventional update audit columns. This prevents an unrelated
 JSON bag, trigger-managed field or unmodelled column from being silently
-altered by a full-row canonical save; such a batch is rolled back instead.
+altered by a trigger or model conversion; such a batch is rolled back instead.
 
 `CheckTransaction` and `AuthorizeRow` are mandatory trusted host callbacks.
 They must check the reviewed plan and lease/fence, active actor, organization,
