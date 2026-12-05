@@ -50,6 +50,8 @@ type StoredProfile struct {
 	// Extract: documento de extracción de esta versión; en un derivado, si falta
 	// se hereda el de la base.
 	Extract *ExtractDoc `json:"extract,omitempty"`
+	// NumbersPreview es configuración explícita de esta versión privada. No se hereda.
+	NumbersPreview *NumbersPreview `json:"numbersPreview,omitempty"`
 
 	Note      string    `json:"note,omitempty"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -94,12 +96,13 @@ func (g *Registry) now() time.Time {
 // Fingerprint calcula la huella del contenido de una versión (sin metadatos de autor ni fecha).
 func (sp StoredProfile) contentHash() string {
 	return canonicalHash(struct {
-		K ProfileKey  `json:"k"`
-		P *Profile    `json:"p,omitempty"`
-		B *ProfileKey `json:"b,omitempty"`
-		O *Overrides  `json:"o,omitempty"`
-		E *ExtractDoc `json:"e,omitempty"`
-	}{sp.ProfileKey, sp.Profile, sp.Base, sp.Overrides, sp.Extract})
+		K ProfileKey      `json:"k"`
+		P *Profile        `json:"p,omitempty"`
+		B *ProfileKey     `json:"b,omitempty"`
+		O *Overrides      `json:"o,omitempty"`
+		E *ExtractDoc     `json:"e,omitempty"`
+		N *NumbersPreview `json:"n,omitempty"`
+	}{sp.ProfileKey, sp.Profile, sp.Base, sp.Overrides, sp.Extract, sp.NumbersPreview})
 }
 
 // Publish valida (incluida la resolución completa con su base) y guarda una
@@ -137,6 +140,9 @@ func (g *Registry) Publish(ctx context.Context, sp StoredProfile) (StoredProfile
 	}
 	if sp.Overrides != nil && sp.Overrides.Org != "" && sp.Overrides.Org != sp.Org {
 		bad(CodeRegistryOverridesForeign, "got", sp.Overrides.Org, "want", sp.Org)
+	}
+	if sp.NumbersPreview != nil && (sp.Org == "" || !sp.NumbersPreview.valid()) {
+		bad(CodeRegistryInvalidNumbersPreview)
 	}
 	if err := detailsErr(errs, CodeRegistryInvalid, "key", sp.ProfileKey.String()); err != nil {
 		return StoredProfile{}, err

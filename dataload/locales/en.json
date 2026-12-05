@@ -90,6 +90,7 @@
   "dataload.registry.base_foreign": "an organization's base is its own or the shared catalog's, not \"{org}\"'s",
   "dataload.registry.base_self": "a version cannot be its own base",
   "dataload.registry.overrides_foreign": "the Overrides belong to organization \"{got}\", not \"{want}\"",
+  "dataload.registry.invalid_numbers_preview": "invalid private Numbers preview mapping",
   "dataload.registry.chain_too_long": "dataload: the base chain of {key} is too long",
   "dataload.registry.cycle": "dataload: base cycle in {key}",
   "dataload.extract.parse": "invalid extraction",
