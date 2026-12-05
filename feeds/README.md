@@ -20,6 +20,16 @@ plan and the current feed specification. Changing the plan or specification
 requires a new run and review. Sink implementations remain responsible for
 detecting changes to their domain state since planning.
 
+`PrepareReview` accepts an explicitly supplied frozen artifact and its expected
+SHA-256, computes the fingerprint from the bytes, and saves a review without
+calling `Apply` or resuming an earlier operation. It refuses unresolved runs,
+requires an actor, and preserves hard stop guards and idempotency. Only the run
+ledger is written; sink planning must be read-only. The host must authenticate
+and authorize the actor, ensure artifact provenance and retention, and use the
+returned hash with `Decide`. Preparation alone does not guarantee a source's
+business cutoff or freeze domain state. A subsequent decision revalidates the
+saved plan, current spec, idempotency and freshness under the feed lock.
+
 `Runner.Reverse` uses the same per-feed lock and stores the reversal intent,
 actor, notes, error and result on the original applied run. A completed
 reversal is returned on repeat calls. Applied history remains applied for

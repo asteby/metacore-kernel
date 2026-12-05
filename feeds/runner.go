@@ -79,8 +79,29 @@ func (r *Runner) DryRun(ctx context.Context, org string, spec v3.FeedSpec, opts 
 	return r.Run(ctx, org, spec, opts)
 }
 
+// PrepareReview plans a caller-supplied frozen artifact without applying or
+// reconciling any sink effects. Artifact.Fingerprint must be the lowercase
+// SHA-256 of its bytes. The host must authenticate/authorize the actor and
+// retain the artifact and reviewed plan according to its own policy. A stop
+// guard remains stopped; already applied artifacts remain idempotent.
+// Sink.Plan must itself be read-only. Only the run ledger is written.
+func (r *Runner) PrepareReview(ctx context.Context, org string, spec v3.FeedSpec, opts RunOptions) (FeedRun, error) {
+	if opts.Artifact == nil || strings.TrimSpace(opts.Actor) == "" || opts.DryRun || opts.Force {
+		return FeedRun{}, newErr(CodeRequestIncomplete)
+	}
+	decoded, err := hex.DecodeString(opts.Artifact.Fingerprint)
+	if err != nil || len(decoded) != sha256.Size || opts.Artifact.Fingerprint != strings.ToLower(opts.Artifact.Fingerprint) {
+		return FeedRun{}, newErr(CodeRequestIncomplete)
+	}
+	return r.run(ctx, org, spec, opts, true)
+}
+
 // Run executes a feed according to spec and opts.
 func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts RunOptions) (FeedRun, error) {
+	return r.run(ctx, org, spec, opts, false)
+}
+
+func (r *Runner) run(ctx context.Context, org string, spec v3.FeedSpec, opts RunOptions, prepareReview bool) (FeedRun, error) {
 	if r.Recovery != nil {
 		var cancel context.CancelFunc
 		ctx, cancel = r.executionContext(ctx)
@@ -98,7 +119,12 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 	}
 	defer release()
 	if !opts.DryRun {
-		if r.recoveryConfigured() {
+		if prepareReview {
+			// Preparation must not resume an earlier sink operation implicitly.
+			if err := r.checkUnresolved(ctx, org, spec.Key); err != nil {
+				return FeedRun{}, err
+			}
+		} else if r.recoveryConfigured() {
 			recoveryCtx, cancel := r.recoveryContext(ctx)
 			err := r.reconcileUnresolvedLocked(recoveryCtx, org, spec)
 			cancel()
@@ -173,6 +199,9 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 	// Idempotency must identify the actual bytes, not unverified metadata.
 	sum := sha256.Sum256(body)
 	art.Fingerprint = hex.EncodeToString(sum[:])
+	if prepareReview && art.Fingerprint != opts.Artifact.Fingerprint {
+		return FeedRun{}, fmt.Errorf("feeds: frozen artifact fingerprint mismatch")
+	}
 	if art.Size == 0 {
 		art.Size = int64(len(body))
 	}
@@ -349,6 +378,19 @@ func (r *Runner) Run(ctx context.Context, org string, spec v3.FeedSpec, opts Run
 
 	if opts.DryRun {
 		run.State = RunStateDryRun
+		run.FinishedAt = r.now()
+		if err := r.Store.Save(ctx, run); err != nil {
+			return FeedRun{}, err
+		}
+		return run, nil
+	}
+	if prepareReview {
+		// An explicit stop is a hard guard, not an approval override.
+		if !guardRes.Passed && guardRes.Action == v3.FeedGuardStop {
+			run.State = RunStateStopped
+		} else {
+			run.State = RunStateReview
+		}
 		run.FinishedAt = r.now()
 		if err := r.Store.Save(ctx, run); err != nil {
 			return FeedRun{}, err
