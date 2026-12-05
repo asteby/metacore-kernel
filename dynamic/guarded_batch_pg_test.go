@@ -57,7 +57,7 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, stmt := range []struct{ create, drop string }{
 		{GuardedBatchReceiptSchema, `DROP TABLE kernel_dynamic_guarded_batch_receipts`},
-		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer, revision text NOT NULL, guard_version text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
+		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer, revision text, guard_version text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
 		{`CREATE TABLE qa_batch_fences (organization_id uuid NOT NULL, actor_id uuid NOT NULL, lease_owner text NOT NULL, fence bigint NOT NULL, lease_until timestamptz NOT NULL, PRIMARY KEY (organization_id,actor_id))`, `DROP TABLE qa_batch_fences`},
 		{`CREATE TABLE qa_batch_hook_writes (id uuid NOT NULL)`, `DROP TABLE qa_batch_hook_writes`},
 		{`CREATE SEQUENCE qa_batch_version_seq NO CYCLE`, `DROP SEQUENCE qa_batch_version_seq`},
@@ -445,6 +445,18 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	}
 	if name, rev := get(a); name != "guarded-safe" || rev != "3" {
 		t.Fatalf("mutating hook wrote: %s/%s", name, rev)
+	}
+	// OPS projects optional text as a non-pointer string, so SQL NULL and ''
+	// both appear as the Go zero value. Compare the physical value under lock.
+	nullRevision, emptyRevision := uuid.New(), uuid.New()
+	if err := db.Exec(`INSERT INTO qa_guarded_batch_rows (id,organization_id,name,revision) VALUES (?,?,'before',NULL),(?,?,'before','')`, nullRevision, orgA, emptyRevision, orgA).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "null-text", "revision", []GuardedBatchChange{{ID: nullRevision, ExpectedVersionIsNull: true, Patch: map[string]any{"name": "nullable"}}}, policy); err != nil {
+		t.Fatalf("SQL NULL as value string: %v", err)
+	}
+	if _, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "empty-not-null", "revision", []GuardedBatchChange{{ID: emptyRevision, ExpectedVersionIsNull: true, Patch: map[string]any{"name": "must-not-write"}}}, policy); !errors.Is(err, ErrStaleWrite) {
+		t.Fatalf("empty string confused with SQL NULL: %v", err)
 	}
 	// No unknown before-hook can run inside this atomic API. Ordinary Update is unchanged.
 	var before atomic.Int32
