@@ -223,7 +223,12 @@ func TestDiag_ProviderRejectionVisibleWithoutChangingTheAddon(t *testing.T) {
 	stubHTTP(t, func(r *http.Request) (*http.Response, error) {
 		return resp(400, `{"message":"invalid parameter payer.identification.number for sk_live_TOPSECRET9 ana@example.com","error":"bad_request","status":400,"cause":[{"code":2067,"description":"Invalid user identification number 4111111111111111"}]}`), nil
 	})
-	out, err := f.invoke(t, "pay")
+	// A UUID whose extracted digits pass Luhn used to erase the reference.
+	const invocationID = "80f7b408-90d5-4b89-8af4-bd13fea9eb1c"
+	ctx := diag.WithInvocationID(context.Background(), invocationID)
+	ctx = diag.WithCorrelation(ctx, "corr-123")
+	ctx = diag.WithSubject(ctx, "payment", "pay_42")
+	out, err := f.h.InvokeFor(ctx, f.org, uuid.New(), "diagaddon", "pay", []byte(`{}`), map[string]string{"api_key": diagSecret})
 	if err != nil || !bytes.Contains(out, []byte(`"success":false`)) {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
@@ -250,8 +255,12 @@ func TestDiag_ProviderRejectionVisibleWithoutChangingTheAddon(t *testing.T) {
 	if len(d.Breadcrumbs) != 1 {
 		t.Fatalf("breadcrumbs=%v", d.Breadcrumbs)
 	}
-	if d.DiagRef == "" || d.DiagRef != evs[0].DiagRef {
+	if d.InvocationID != invocationID || d.DiagRef != diag.RefFor(f.org, invocationID) || d.DiagRef != evs[0].DiagRef {
 		t.Fatalf("diag_ref=%q", d.DiagRef)
+	}
+	byRef, err := f.st.Events(context.Background(), diag.EventQuery{Org: f.org, DiagRef: diag.RefFor(f.org, invocationID)})
+	if err != nil || len(byRef) != 1 || byRef[0].InvocationID != invocationID {
+		t.Fatalf("events by reference=%+v err=%v", byRef, err)
 	}
 	blob := fmt.Sprintf("%+v", evs)
 	for _, leak := range []string{diagSecret, diagBearer, "ana@example.com", "4111111111111111", "token=abc", "/v1/payments"} {

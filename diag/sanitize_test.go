@@ -183,6 +183,41 @@ func TestSanitize_AllowlistPerField(t *testing.T) {
 	}
 }
 
+func TestSanitize_UUIDWithLuhnDigitsIsNotACard(t *testing.T) {
+	// Removing the hex letters happens to leave a Luhn-valid 18-digit number.
+	const id = "80f7b408-90d5-4b89-8af4-bd13fea9eb1c"
+	if !luhnValid(digitsOnly(id)) || redactPAN(id) != id {
+		t.Fatal("fixture must have Luhn-valid nonadjacent digits and no card-shaped run")
+	}
+	d := Diagnostic{CorrelationID: id, InvocationID: id, Subject: Subject{Type: "payment", ID: id}}
+	got := Sanitize(d, nil)
+	if got.CorrelationID != id || got.InvocationID != id || got.Subject != d.Subject {
+		t.Fatalf("lost valid UUIDs: %+v", got)
+	}
+	if again := Sanitize(got, nil); again.CorrelationID != id || again.InvocationID != id || again.Subject != d.Subject {
+		t.Fatalf("lost UUIDs on re-sanitization: %+v", again)
+	}
+	if got := Sanitize(d, NewScrubber(id)); got.CorrelationID != "" || got.InvocationID != "" || got.Subject.ID != "" {
+		t.Fatalf("known secret was retained: %+v", got)
+	}
+}
+
+func TestSanitize_IdentifierCardsStillRejected(t *testing.T) {
+	for _, id := range []string{
+		"4111111111111111", "4111-1111-1111-1111", "pay_4111111111111111",
+		// Canonical UUID containing a Luhn-valid PAN across its final groups.
+		"aaaaaaaa-aaaa-4aaa-9111-111111111110",
+	} {
+		t.Run(id, func(t *testing.T) {
+			d := Diagnostic{CorrelationID: id, InvocationID: id, Subject: Subject{Type: "payment", ID: id}}
+			got := Sanitize(d, nil)
+			if got.CorrelationID != "" || got.InvocationID != "" || got.Subject.ID != "" {
+				t.Fatalf("card-like identifier retained: %+v", got)
+			}
+		})
+	}
+}
+
 func TestSanitize_BreadcrumbCapKeepsLast(t *testing.T) {
 	var bc []string
 	for i := 0; i < 50; i++ {
