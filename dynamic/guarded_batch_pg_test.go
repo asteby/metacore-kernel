@@ -57,7 +57,7 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, stmt := range []struct{ create, drop string }{
 		{GuardedBatchReceiptSchema, `DROP TABLE kernel_dynamic_guarded_batch_receipts`},
-		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer DEFAULT 0, revision text NOT NULL, guard_version text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
+		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer, revision text NOT NULL, guard_version text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
 		{`CREATE TABLE qa_batch_fences (organization_id uuid NOT NULL, actor_id uuid NOT NULL, lease_owner text NOT NULL, fence bigint NOT NULL, lease_until timestamptz NOT NULL, PRIMARY KEY (organization_id,actor_id))`, `DROP TABLE qa_batch_fences`},
 		{`CREATE TABLE qa_batch_hook_writes (id uuid NOT NULL)`, `DROP TABLE qa_batch_hook_writes`},
 		{`CREATE SEQUENCE qa_batch_version_seq NO CYCLE`, `DROP SEQUENCE qa_batch_version_seq`},
@@ -260,6 +260,10 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	}
 	if name, rev := get(a); name != "new-a" || rev != "1" {
 		t.Fatalf("commit: %s %s", name, rev)
+	}
+	var qtyNull bool
+	if err := db.Raw(`SELECT qty IS NULL FROM qa_guarded_batch_rows WHERE id=?`, a).Scan(&qtyNull).Error; err != nil || !qtyNull {
+		t.Fatalf("absent nullable value changed: %v %v", qtyNull, err)
 	}
 	if bus.count(".updated") != 2 || after.Load() != 2 {
 		t.Fatalf("event/hook count: %d/%d", bus.count(".updated"), after.Load())

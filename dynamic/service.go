@@ -1743,7 +1743,16 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 			if err := redeem(execDB); err != nil {
 				return err
 			}
-			if err := s.writeDB(ctx, execDB, tableName, instance, input).Save(instance).Error; err != nil {
+			write := s.writeDB(ctx, execDB, tableName, instance, input)
+			if o != nil && o.batchPatchOnly {
+				// A full Save can materialize an unrequested nullable column as
+				// its Go zero value. Preserve absent data in reviewed patches.
+				cols := make([]string, 0, len(input)+1)
+				for key := range input { cols = append(cols, key) }
+				if s.hasLiveColumn(ctx, tableName, ColUpdatedAt) { cols = append(cols, ColUpdatedAt) }
+				write = write.Select(cols)
+			}
+			if err := write.Save(instance).Error; err != nil {
 				return fmt.Errorf("dynamic: update: %w", err)
 			}
 			after = toMap(instance)
