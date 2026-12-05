@@ -267,6 +267,9 @@ func (v *HMACCanonicalV1) record(org uuid.UUID, nonce string, now time.Time) err
 	if len(o.set) >= perOrg {
 		return errors.New("nonce cache full for organization")
 	}
+	// Some net/http adapters expose header strings backed by request buffers.
+	// This value outlives the request in both the set and queue.
+	nonce = strings.Clone(nonce)
 	exp := now.Add(ttl)
 	o.set[nonce] = exp
 	o.q = append(o.q, nonceEnt{nonce, exp})
