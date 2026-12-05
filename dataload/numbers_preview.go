@@ -23,17 +23,31 @@ type NumbersColumn struct {
 	MissingTextValues       []string `json:"missingTextValues,omitempty"`
 }
 
+func cloneNumbersPreview(in *NumbersPreview) *NumbersPreview {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.SourceColumns = append([]int(nil), in.SourceColumns...)
+	out.UnavailableFields = append([]string(nil), in.UnavailableFields...)
+	out.Mapping.Columns = append([]NumbersColumn(nil), in.Mapping.Columns...)
+	for i := range out.Mapping.Columns {
+		out.Mapping.Columns[i].MissingTextValues = append([]string(nil), in.Mapping.Columns[i].MissingTextValues...)
+	}
+	return &out
+}
+
 // Validate independently of the file: the SDK additionally validates actual
 // table dimensions, exact headers and each physical cell before a dry-run.
 func (n NumbersPreview) valid() bool {
-	if !n.Mapping.RequireUniqueIdentifiers || len(n.SourceColumns) == 0 || len(n.SourceColumns) != len(n.Mapping.Columns) || len(n.SourceColumns) > 16384 {
+	if !n.Mapping.RequireUniqueIdentifiers || len(n.SourceColumns) == 0 || len(n.SourceColumns) != len(n.Mapping.Columns) || len(n.SourceColumns) > 1000 || len(n.UnavailableFields) > 1000 {
 		return false
 	}
 	indices, headers := map[int]bool{}, map[string]bool{}
-	identifiers := 0
+	identifiers, markers := 0, 0
 	for i, col := range n.Mapping.Columns {
 		index := n.SourceColumns[i]
-		if index < 0 || index >= 16384 || indices[index] || strings.TrimSpace(col.SourceHeader) == "" || headers[col.SourceHeader] {
+		if index < 0 || index >= 1000 || indices[index] || strings.TrimSpace(col.SourceHeader) == "" || len(col.SourceHeader) > 256 || col.SourceHeader == "__proto__" || col.SourceHeader == "prototype" || col.SourceHeader == "constructor" || headers[col.SourceHeader] {
 			return false
 		}
 		indices[index], headers[col.SourceHeader] = true, true
@@ -52,7 +66,8 @@ func (n NumbersPreview) valid() bool {
 		}
 		seen := map[string]bool{}
 		for _, marker := range col.MissingTextValues {
-			if marker == "" || seen[marker] {
+			markers++
+			if marker == "" || len(marker) > 256 || markers > 128 || seen[marker] {
 				return false
 			}
 			seen[marker] = true
@@ -62,7 +77,7 @@ func (n NumbersPreview) valid() bool {
 		return false
 	}
 	for _, field := range n.UnavailableFields {
-		if strings.TrimSpace(field) == "" || headers[field] {
+		if strings.TrimSpace(field) == "" || len(field) > 256 || headers[field] {
 			return false
 		}
 		headers[field] = true

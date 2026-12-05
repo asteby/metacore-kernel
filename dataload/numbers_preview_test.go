@@ -3,6 +3,8 @@ package dataload
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +71,47 @@ func TestNumbersPreviewValidation(t *testing.T) {
 				t.Fatal("invalid metadata accepted")
 			}
 		})
+	}
+}
+
+func TestNumbersPreviewMemoryStoreDoesNotAlias(t *testing.T) {
+	g := newRegistry()
+	p := baseCatalog("1")
+	n := sampleNumbersPreview()
+	sp := StoredProfile{ProfileKey: ProfileKey{Org: "org-a", Name: p.Name, Version: p.Version}, Profile: &p, NumbersPreview: n}
+	published, err := g.Publish(context.Background(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.SourceColumns[0] = 999
+	published.NumbersPreview.Mapping.Columns[0].SourceHeader = "mutated"
+	got, ok, err := g.Store.Get(context.Background(), "org-a", p.Name, p.Version)
+	if err != nil || !ok || got.NumbersPreview.SourceColumns[0] != 0 || got.NumbersPreview.Mapping.Columns[0].SourceHeader != "SKU" {
+		t.Fatal("published metadata was mutated through a caller alias")
+	}
+	got.NumbersPreview.Mapping.Columns[1].MissingTextValues[0] = "mutated"
+	again, _, _ := g.Store.Get(context.Background(), "org-a", p.Name, p.Version)
+	if again.NumbersPreview.Mapping.Columns[1].MissingTextValues[0] != "#N/D" {
+		t.Fatal("retrieved metadata aliases storage")
+	}
+}
+
+func TestNumbersPreviewRespectsSdkBounds(t *testing.T) {
+	for _, mutate := range []func(*NumbersPreview){
+		func(n *NumbersPreview) { n.SourceColumns[1] = 1000 },
+		func(n *NumbersPreview) { n.Mapping.Columns[0].SourceHeader = "__proto__" },
+		func(n *NumbersPreview) { n.Mapping.Columns[1].MissingTextValues = []string{strings.Repeat("x", 257)} },
+		func(n *NumbersPreview) {
+			n.Mapping.Columns[1].MissingTextValues = make([]string, 129)
+			for i := range n.Mapping.Columns[1].MissingTextValues {
+				n.Mapping.Columns[1].MissingTextValues[i] = strconv.Itoa(i)
+			}
+		},
+	} {
+		n := sampleNumbersPreview()
+		mutate(n)
+		if n.valid() {
+			t.Fatal("out-of-contract metadata accepted")
+		}
 	}
 }

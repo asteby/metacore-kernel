@@ -108,6 +108,7 @@ func (sp StoredProfile) contentHash() string {
 // Publish valida (incluida la resolución completa con su base) y guarda una
 // versión nueva. Publicar de nuevo exactamente lo mismo es no-op.
 func (g *Registry) Publish(ctx context.Context, sp StoredProfile) (StoredProfile, error) {
+	sp.NumbersPreview = cloneNumbersPreview(sp.NumbersPreview)
 	var errs []Message
 	bad := func(code Code, kv ...any) { errs = append(errs, msg(code, kv...)) }
 	if sp.Name == "" || sp.Version == "" {
@@ -294,6 +295,7 @@ func (s *MemoryProfileStore) Put(_ context.Context, sp StoredProfile) error {
 			return newErr(CodeProfileVersionExists, "key", sp.ProfileKey.String())
 		}
 	}
+	sp.NumbersPreview = cloneNumbersPreview(sp.NumbersPreview)
 	s.recs = append(s.recs, sp)
 	return nil
 }
@@ -304,6 +306,7 @@ func (s *MemoryProfileStore) Get(_ context.Context, org, name, version string) (
 	for i := len(s.recs) - 1; i >= 0; i-- {
 		r := s.recs[i]
 		if r.Org == org && r.Name == name && (version == "" || r.Version == version) {
+			r.NumbersPreview = cloneNumbersPreview(r.NumbersPreview)
 			return r, true, nil
 		}
 	}
@@ -316,6 +319,7 @@ func (s *MemoryProfileStore) List(_ context.Context, org, name string) ([]Stored
 	var out []StoredProfile
 	for _, r := range s.recs {
 		if r.Org == org && (name == "" || r.Name == name) {
+			r.NumbersPreview = cloneNumbersPreview(r.NumbersPreview)
 			out = append(out, r)
 		}
 	}
