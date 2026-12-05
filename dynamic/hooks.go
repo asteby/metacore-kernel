@@ -34,6 +34,10 @@ type HookContext struct {
 type BeforeCreateHook func(ctx context.Context, hc HookContext, input map[string]any) error
 type AfterCreateHook func(ctx context.Context, hc HookContext, record any) error
 type BeforeUpdateHook func(ctx context.Context, hc HookContext, id string, input map[string]any) error
+type beforeUpdateRegistration struct {
+	hook BeforeUpdateHook
+	transactional bool
+}
 type AfterUpdateHook func(ctx context.Context, hc HookContext, record any) error
 type BeforeDeleteHook func(ctx context.Context, hc HookContext, id string) error
 type AfterDeleteHook func(ctx context.Context, hc HookContext, id string) error
@@ -43,7 +47,7 @@ type HookRegistry struct {
 	mu            sync.RWMutex
 	beforeCreate  map[string][]BeforeCreateHook
 	afterCreate   map[string][]AfterCreateHook
-	beforeUpdate  map[string][]BeforeUpdateHook
+	beforeUpdate  map[string][]beforeUpdateRegistration
 	afterUpdate   map[string][]AfterUpdateHook
 	beforeDelete  map[string][]BeforeDeleteHook
 	afterDelete   map[string][]AfterDeleteHook
@@ -112,7 +116,7 @@ func NewHookRegistry() *HookRegistry {
 	return &HookRegistry{
 		beforeCreate: make(map[string][]BeforeCreateHook),
 		afterCreate:  make(map[string][]AfterCreateHook),
-		beforeUpdate: make(map[string][]BeforeUpdateHook),
+		beforeUpdate: make(map[string][]beforeUpdateRegistration),
 		afterUpdate:  make(map[string][]AfterUpdateHook),
 		beforeDelete: make(map[string][]BeforeDeleteHook),
 		afterDelete:  make(map[string][]AfterDeleteHook),
@@ -134,7 +138,17 @@ func (r *HookRegistry) RegisterAfterCreate(model string, h AfterCreateHook) {
 func (r *HookRegistry) RegisterBeforeUpdate(model string, h BeforeUpdateHook) {
 	model = r.canon(model)
 	r.mu.Lock(); defer r.mu.Unlock()
-	r.beforeUpdate[model] = append(r.beforeUpdate[model], h)
+	r.beforeUpdate[model] = append(r.beforeUpdate[model], beforeUpdateRegistration{hook: h})
+}
+
+// RegisterBeforeUpdateTransactional is for host-audited hooks whose database
+// work uses only hc.DB and which perform no irreversible external effects.
+// They still execute for every ordinary update. Guarded batches reject any
+// additional before-update hook registered without this guarantee.
+func (r *HookRegistry) RegisterBeforeUpdateTransactional(model string, h BeforeUpdateHook) {
+	model = r.canon(model)
+	r.mu.Lock(); defer r.mu.Unlock()
+	r.beforeUpdate[model] = append(r.beforeUpdate[model], beforeUpdateRegistration{hook: h, transactional: true})
 }
 
 func (r *HookRegistry) RegisterAfterUpdate(model string, h AfterUpdateHook) {
@@ -174,8 +188,13 @@ func (r *HookRegistry) runAfterCreate(ctx context.Context, hc HookContext, recor
 func (r *HookRegistry) runBeforeUpdate(ctx context.Context, hc HookContext, id string, input map[string]any) error {
 	if r == nil { return nil }
 	key := r.canon(hc.Model)
-	r.mu.RLock(); hooks := r.beforeUpdate[key]; r.mu.RUnlock()
-	for _, h := range hooks { if err := h(ctx, hc, id, input); err != nil { return err } }
+	r.mu.RLock(); hooks := append([]beforeUpdateRegistration(nil), r.beforeUpdate[key]...); r.mu.RUnlock()
+	if batch, _ := ctx.Value(guardedBatchKey{}).(bool); batch {
+		for _, h := range hooks {
+			if !h.transactional { return ErrGuardedBatchUnsupported }
+		}
+	}
+	for _, h := range hooks { if err := h.hook(ctx, hc, id, input); err != nil { return err } }
 	return nil
 }
 
