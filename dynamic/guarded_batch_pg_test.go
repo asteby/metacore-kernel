@@ -22,10 +22,11 @@ import (
 
 type guardedBatchFixtureRow struct {
 	modelbase.BaseUUIDModel
-	Name        string     `json:"name"`
-	Revision    string     `json:"revision"`
-	Qty         int        `json:"qty"`
-	UpdatedByID *uuid.UUID `json:"updated_by_id" gorm:"type:uuid"`
+	Name         string     `json:"name"`
+	Revision     string     `json:"revision"`
+	GuardVersion *string    `json:"guard_version"`
+	Qty          int        `json:"qty"`
+	UpdatedByID  *uuid.UUID `json:"updated_by_id" gorm:"type:uuid"`
 }
 
 func (guardedBatchFixtureRow) TableName() string { return "qa_guarded_batch_rows" }
@@ -56,9 +57,11 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, stmt := range []struct{ create, drop string }{
 		{GuardedBatchReceiptSchema, `DROP TABLE kernel_dynamic_guarded_batch_receipts`},
-		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer DEFAULT 0, revision text NOT NULL, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
+		{`CREATE TABLE qa_guarded_batch_rows (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text CHECK (name <> 'reject'), qty integer DEFAULT 0, revision text NOT NULL, guard_version text, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, created_by_id uuid, updated_by_id uuid, deleted_by_id uuid)`, `DROP TABLE qa_guarded_batch_rows`},
 		{`CREATE TABLE qa_batch_fences (organization_id uuid NOT NULL, actor_id uuid NOT NULL, lease_owner text NOT NULL, fence bigint NOT NULL, lease_until timestamptz NOT NULL, PRIMARY KEY (organization_id,actor_id))`, `DROP TABLE qa_batch_fences`},
-		{`CREATE FUNCTION qa_batch_increment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.revision := (OLD.revision::bigint + 1)::text; IF NEW.name = 'triggered' THEN NEW.name := 'modified'; END IF; RETURN NEW; END $$`, `DROP FUNCTION qa_batch_increment()`},
+		{`CREATE TABLE qa_batch_hook_writes (id uuid NOT NULL)`, `DROP TABLE qa_batch_hook_writes`},
+		{`CREATE SEQUENCE qa_batch_version_seq NO CYCLE`, `DROP SEQUENCE qa_batch_version_seq`},
+		{`CREATE FUNCTION qa_batch_increment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.revision := (OLD.revision::bigint + 1)::text; NEW.guard_version := 'g:' || nextval('qa_batch_version_seq')::text; IF NEW.name = 'triggered' THEN NEW.name := 'modified'; END IF; RETURN NEW; END $$`, `DROP FUNCTION qa_batch_increment()`},
 		{`CREATE TRIGGER qa_batch_increment BEFORE UPDATE ON qa_guarded_batch_rows FOR EACH ROW EXECUTE FUNCTION qa_batch_increment()`, `DROP TRIGGER qa_batch_increment ON qa_guarded_batch_rows`},
 	} {
 		if err := db.Exec(stmt.create).Error; err != nil {
@@ -335,6 +338,20 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	if name, rev := get(c); name != "once" || rev != "1" {
 		t.Fatalf("concurrent writes: %s/%s", name, rev)
 	}
+	legacy := uuid.New()
+	if err := db.Exec(`INSERT INTO qa_guarded_batch_rows (id,organization_id,name,revision) VALUES (?,?,'legacy','0')`, legacy, orgA).Error; err != nil {
+		t.Fatal(err)
+	}
+	legacyRows := []GuardedBatchChange{{ID: legacy, ExpectedVersionIsNull: true, Patch: map[string]any{"name": "upgraded"}}}
+	if replay, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "legacy-null", "guard_version", legacyRows, policy); err != nil || replay {
+		t.Fatalf("legacy null: %v %v", replay, err)
+	}
+	if replay, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "legacy-null", "guard_version", legacyRows, policy); err != nil || !replay {
+		t.Fatalf("legacy replay: %v %v", replay, err)
+	}
+	if _, err := s.UpdateGuardedBatch(context.Background(), "GuardedBatchFixture", userA, "legacy-stale", "guard_version", legacyRows, policy); !errors.Is(err, ErrStaleWrite) {
+		t.Fatalf("null must advance: %v", err)
+	}
 	// Check-only rows retain the version but do not publish or call update hooks.
 	if replay, err := apply(userA, "check-only", []GuardedBatchChange{{ID: c, ExpectedVersion: "1"}}); err != nil || replay {
 		t.Fatalf("check-only: %v %v", replay, err)
@@ -398,10 +415,36 @@ func TestGuardedBatchPostgres(t *testing.T) {
 	if oneErr != nil {
 		t.Fatalf("single connection: %v", oneErr)
 	}
+	// An explicitly audited hook runs on the batch transaction. Its writes
+	// roll back when it changes the reviewed patch.
+	var safeCalls atomic.Int32
+	hooks.RegisterBeforeUpdateTransactional("GuardedBatchFixture", func(ctx context.Context, hc HookContext, id string, input map[string]any) error {
+		safeCalls.Add(1)
+		if err := hc.DB.WithContext(ctx).Exec(`INSERT INTO qa_batch_hook_writes (id) VALUES (?)`, id).Error; err != nil {
+			return err
+		}
+		if input["name"] == "hook-mutate" {
+			input["name"] = "unexpected"
+		}
+		return nil
+	})
+	if _, err := apply(userA, "safe-hook", []GuardedBatchChange{{ID: a, ExpectedVersion: "2", Patch: map[string]any{"name": "guarded-safe"}}}); err != nil {
+		t.Fatalf("transactional hook: %v", err)
+	}
+	if _, err := apply(userA, "mutating-hook", []GuardedBatchChange{{ID: a, ExpectedVersion: "3", Patch: map[string]any{"name": "hook-mutate"}}}); !errors.Is(err, ErrGuardedBatchMismatch) {
+		t.Fatalf("mutating hook: %v", err)
+	}
+	var hookRows int64
+	if err := db.Table("qa_batch_hook_writes").Count(&hookRows).Error; err != nil || hookRows != 1 {
+		t.Fatalf("hook transaction: %d %v", hookRows, err)
+	}
+	if name, rev := get(a); name != "guarded-safe" || rev != "3" {
+		t.Fatalf("mutating hook wrote: %s/%s", name, rev)
+	}
 	// No unknown before-hook can run inside this atomic API. Ordinary Update is unchanged.
 	var before atomic.Int32
 	hooks.RegisterBeforeUpdate("GuardedBatchFixture", func(context.Context, HookContext, string, map[string]any) error { before.Add(1); return nil })
-	if _, err := apply(userA, "before-hook", []GuardedBatchChange{{ID: a, ExpectedVersion: "2", Patch: map[string]any{"name": "forbidden"}}}); !errors.Is(err, ErrGuardedBatchUnsupported) {
+	if _, err := apply(userA, "before-hook", []GuardedBatchChange{{ID: a, ExpectedVersion: "3", Patch: map[string]any{"name": "forbidden"}}}); !errors.Is(err, ErrGuardedBatchUnsupported) {
 		t.Fatalf("before hook: %v", err)
 	}
 	if before.Load() != 0 {
@@ -411,7 +454,7 @@ func TestGuardedBatchPostgres(t *testing.T) {
 		t.Fatalf("ordinary update degraded: %v %d", err, before.Load())
 	}
 	ordinary := bus.last(".updated")
-	if ordinary == nil || ordinary.Model != events[0].ce.Model || ordinary.Action != events[0].ce.Action || ordinary.ActorID != events[0].ce.ActorID || ordinary.Before["name"] != "pool-one" || ordinary.After["name"] != "ordinary" {
+	if ordinary == nil || ordinary.Model != events[0].ce.Model || ordinary.Action != events[0].ce.Action || ordinary.ActorID != events[0].ce.ActorID || ordinary.Before["name"] != "guarded-safe" || ordinary.After["name"] != "ordinary" {
 		t.Fatalf("ordinary event parity: %+v", ordinary)
 	}
 }

@@ -10,8 +10,10 @@ Receipt rows contain only an org, actor, operation ID and digest, not patches.
 The call accepts one model and 1–200 distinct existing IDs; creation is not
 supported. A nonempty patch
 uses the canonical dynamic update; an empty patch checks the target version
-without writing. Each precondition is an exact, nonempty string value of a
-real model column. The kernel cannot establish that a version changes on every
+without writing. Each precondition is an exact, nonempty string value or an
+explicitly expected SQL NULL in a real model column. NULL supports legacy
+rows before their first write under a newly installed version trigger. The
+kernel cannot establish that a version changes on every
 writer or cannot repeat after delete/recreate. The host must prove that model
 invariant before registering this primitive as a conditional target.
 Patches are restricted to existing scalar columns and non-null string, boolean
@@ -55,7 +57,11 @@ operation. Rows are locked in deterministic ID order, not source order.
 Unsupported nested/related writes, extensions, stages, constraints, approvals,
 stamps and model callbacks are rejected using the existing inline transaction
 restrictions. Unknown registered before-update hooks are rejected rather than
-silently skipped. The kernel cannot detect arbitrary side effects in installed
+silently skipped. Hosts may register audited hooks with
+`RegisterBeforeUpdateTransactional`; they must use only `hc.DB` for database
+work and have no irreversible external effects. The kernel runs them normally
+and then rejects changes to the reviewed patch. Registration is a host
+guarantee, not automatic proof. The kernel cannot detect arbitrary side effects in installed
 GORM plugins, host callbacks, permission providers or database triggers. Hosts
 must audit these before use; this primitive is not enabled in production here.
 

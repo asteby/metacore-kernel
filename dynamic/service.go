@@ -1666,6 +1666,13 @@ func (s *Service) update(ctx context.Context, model string, user modelbase.AuthU
 		if err := s.hooks.runBeforeUpdate(ctx, hc, id.String(), input); err != nil {
 			return err
 		}
+		// An audited transactional hook may still mutate the input. A reviewed
+		// batch must authorize and compare the exact post-hook patch too.
+		if o != nil && o.batchAuthorize != nil {
+			if err := o.batchAuthorize(ctx, execDB, input); err != nil {
+				return err
+			}
+		}
 
 		// Declarative guards: evaluate the model's column Constraints against the
 		// merged (locked, formula-computed) row BEFORE the write. A false predicate

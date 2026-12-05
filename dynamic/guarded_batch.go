@@ -37,13 +37,16 @@ var ErrGuardedBatchUnsupported = errors.New("dynamic: guarded batch unsupported"
 var ErrGuardedBatchMismatch = errors.New("dynamic: guarded batch did not preserve the reviewed patch")
 
 // GuardedBatchChange is an update or a check-only row (empty Patch). Version
-// tokens are exact nonempty strings read from a real string column. The host
+// tokens are exact nonempty strings or an explicitly expected SQL NULL in a
+// real string column. NULL is useful for untouched rows during a safe rollout.
+// The host
 // must establish that the field changes on every relevant mutation and cannot
 // repeat after deletion/recreation; this API cannot establish that invariant.
 type GuardedBatchChange struct {
-	ID              uuid.UUID      `json:"id"`
-	ExpectedVersion string         `json:"expectedVersion"`
-	Patch           map[string]any `json:"patch"`
+	ID                    uuid.UUID      `json:"id"`
+	ExpectedVersion       string         `json:"expectedVersion"`
+	ExpectedVersionIsNull bool           `json:"expectedVersionIsNull,omitempty"`
+	Patch                 map[string]any `json:"patch"`
 }
 
 // GuardedBatchPolicy is mandatory even when kernel model authorization is
@@ -57,6 +60,24 @@ type GuardedBatchPolicy struct {
 }
 
 type guardedBatchKey struct{}
+
+// IsGuardedBatch lets audited host hooks require their transaction-safe
+// dependencies rather than accidentally falling back to a standalone pool.
+func IsGuardedBatch(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(guardedBatchKey{}).(bool)
+	return v
+}
+
+func guardedBatchVersionMatches(current any, row GuardedBatchChange) bool {
+	if row.ExpectedVersionIsNull {
+		return current == nil
+	}
+	v, ok := current.(string)
+	return ok && v == row.ExpectedVersion
+}
 
 func authorizeGuardedBatchRow(ctx context.Context, tx *gorm.DB, policy GuardedBatchPolicy, user modelbase.AuthUser, model string, id uuid.UUID, patch map[string]any, write bool) error {
 	fields := make([]string, 0, len(patch))
@@ -113,8 +134,8 @@ func guardedBatchHasUnknownModelCallbacks(instance any) bool {
 // The receipt and all row writes commit together. Exact authorized replays do
 // not write, call hooks, or publish events. Canonical after-hooks and events
 // use the regular post-commit path: a crash between commit and publication can
-// lose them, and replay does not republish. Hooks registered before update are
-// refused until their external side effects can be proven transaction-safe.
+// lose them, and replay does not republish. Before-update hooks must be
+// explicitly registered as transactional by the host after auditing them.
 func (s *Service) UpdateGuardedBatch(ctx context.Context, model string, user modelbase.AuthUser, operationID, versionField string, changes []GuardedBatchChange, policy GuardedBatchPolicy) (bool, error) {
 	if ctx == nil || s == nil || s.db == nil || s.db.Dialector == nil || s.db.Dialector.Name() != "postgres" || inlineScope(ctx) != nil || policy.CheckTransaction == nil || policy.AuthorizeRow == nil {
 		return false, ErrGuardedBatchUnsupported
@@ -136,7 +157,7 @@ func (s *Service) UpdateGuardedBatch(ctx context.Context, model string, user mod
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID.String() < rows[j].ID.String() })
 	for i, row := range rows {
-		if row.ID == uuid.Nil || row.ExpectedVersion == "" || len(row.ExpectedVersion) > 1024 || (i > 0 && rows[i-1].ID == row.ID) {
+		if row.ID == uuid.Nil || (row.ExpectedVersion == "" && !row.ExpectedVersionIsNull) || (row.ExpectedVersion != "" && row.ExpectedVersionIsNull) || len(row.ExpectedVersion) > 1024 || (i > 0 && rows[i-1].ID == row.ID) {
 			return false, ErrInvalidInput
 		}
 		for field := range row.Patch {
@@ -270,8 +291,7 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 				}
 				return err
 			}
-			v, ok := toMap(fresh)[versionField].(string)
-			if !ok || v != row.ExpectedVersion {
+			if !guardedBatchVersionMatches(toMap(fresh)[versionField], row) {
 				return ErrStaleWrite
 			}
 		}
@@ -286,8 +306,7 @@ VALUES (?,?,?,?) ON CONFLICT (organization_id,operation_id) DO NOTHING`, user.Ge
 			if err != nil {
 				return ErrInvalidInput
 			}
-			expected := row.ExpectedVersion
-			guard := &WriteGuard{Field: versionField, Stale: func(current any) (bool, error) { v, ok := current.(string); return !ok || v != expected, nil }}
+			guard := &WriteGuard{Field: versionField, Stale: func(current any) (bool, error) { return !guardedBatchVersionMatches(current, row), nil }}
 			checkNormalized := func(c context.Context, tx *gorm.DB, patch map[string]any) error {
 				normalized, err := json.Marshal(patch)
 				if err != nil || !bytes.Equal(reviewed, normalized) {
