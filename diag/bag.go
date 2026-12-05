@@ -280,7 +280,14 @@ func InvocationIDFrom(ctx context.Context) string {
 	if s, _ := ctx.Value(keyInvocation).(string); s != "" {
 		return s
 	}
-	return uuid.NewString()
+	// Do not generate an ID that the diagnostic sanitizer would discard as a
+	// card-shaped number; caller-supplied IDs still go through normal sanitization.
+	for {
+		id := uuid.NewString()
+		if safeDiagnosticID(id) {
+			return id
+		}
+	}
 }
 
 // WithSubject declara la entidad de negocio sobre la que opera la invocacion

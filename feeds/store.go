@@ -13,6 +13,8 @@ import (
 type RunStore interface {
 	// LockFeed serializes runs and decisions for an org/feed across all users
 	// of this store. Durable implementations must coordinate across processes.
+	// The lock remains held until release is called, even if ctx is canceled
+	// after acquisition; ctx bounds acquisition, not lock ownership.
 	LockFeed(ctx context.Context, org, feedKey string) (func(), error)
 	Save(ctx context.Context, run FeedRun) error
 	Get(ctx context.Context, org, id string) (FeedRun, error)

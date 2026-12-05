@@ -12,7 +12,7 @@ running record exists. A crash, an apply error, or an unsuccessful final save
 can leave the outcome unknown. The host must reconcile that run with the sink
 and update its ledger state before retrying. This is not an atomic transaction
 between the ledger and sink; a production sink should support idempotency by
-run ID. No automatic recovery or persistent store is provided by this package.
+run ID. Optional recovery and its host obligations are described in [RECOVERY.md](RECOVERY.md); it is disabled by default.
 
 For approval, clients submit the `plan_hash` shown in the saved run as
 `ReviewDecision.plan_hash`. The runner checks it against the complete saved
