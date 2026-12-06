@@ -1,0 +1,7 @@
+{{#line_items}}A:{{item.sku}}|{{record.number}}|{{#record.show_totals}}[flag in block]{{/record.show_totals}}{{^record.show_totals}}[no flag]{{/record.show_totals}};{{/line_items}}
+{{#line_items}}mismatch {{item.sku}}{{/payments}}
+{{#payments}}P:{{item.sku}}{{/payments}}{{#payments}}Q:{{item.sku}}{{/payments}}
+{{#line_items}}outer{{#payments}}inner{{/payments}}{{/line_items}}
+{{#unknown_block}}never{{/unknown_block}}
+{{#record.show_totals}}outer flag {{#line_items}}{{item.sku}},{{/line_items}}{{/record.show_totals}}
+{{^record.number}}no number{{/record.number}}{{#record.show_totals}}{{#record.number}}nested flags{{/record.number}}{{/record.show_totals}}

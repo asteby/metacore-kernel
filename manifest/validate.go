@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"github.com/asteby/metacore-kernel/capability"
 	"regexp"
@@ -1407,11 +1408,13 @@ func (m *Manifest) validateDocuments() error {
 		if _, ok := known[d.Model]; !ok {
 			return fmt.Errorf("documents[%d].model %q is not a model of this addon (nor a model it extends)", i, d.Model)
 		}
-		if d.Template == "" {
-			return fmt.Errorf("documents[%d].template required", i)
-		}
-		if !strings.HasSuffix(d.Template, ".html") {
-			return fmt.Errorf("documents[%d].template %q must be a bundle-relative .html path", i, d.Template)
+		// template/blocks exclusivity, paths and the additive fields: the same
+		// rules as the v3 validator, shared instead of copied.
+		if problems := (v3.DocumentDef{
+			Template: d.Template, Blocks: d.Blocks, Context: d.Context, Channel: d.Channel,
+			Variables: d.Variables, Locales: d.Locales, Storefront: d.Storefront,
+		}).FileProblems(fmt.Sprintf("documents[%d]", i)); len(problems) > 0 {
+			return errors.New(problems[0])
 		}
 		switch d.Paper {
 		case "A4", "letter", "ticket80":
