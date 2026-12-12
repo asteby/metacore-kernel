@@ -58,6 +58,8 @@ github.com/gofiber/contrib/v3/websocket v1.3.1 h1:qGuHinTGZSH1jxOL2ThAGtxctYQdXv
 github.com/gofiber/contrib/v3/websocket v1.3.1/go.mod h1:/Mw5Ca7j+vFdrfqNZPAyC7Bt+tnff9MbDb+RYJuG/EM=
 github.com/gofiber/contrib/v3/websocket v1.3.2 h1:oTbkZ9cmkUp7ML2Pj7rbVSfyy6JpoHH+DxAw34Z2GYQ=
 github.com/gofiber/contrib/v3/websocket v1.3.2/go.mod h1:/QRWk9U/mn11iHw7wcgCkDSaD8n+KZzSX7svXn+M84o=
+github.com/gofiber/contrib/v3/websocket v1.3.3 h1:5RP3G9Ucw4uNrgFMCxvJO8v17/2qdpTqRA4UW6+oCvI=
+github.com/gofiber/contrib/v3/websocket v1.3.3/go.mod h1:UWyVIft/8J4qT7mqdmnboA23KRlpVMwi9J6T4IU2M2w=
 github.com/gofiber/fiber/v3 v3.4.0 h1:F0aND4vwZF7dR7cbvSwFQQEpBU902XHKWxrLsFBkVqw=
 github.com/gofiber/fiber/v3 v3.4.0/go.mod h1:nAhJfdxUIJJph2tPWPmqWf8QDIN2iiqQiQf3lENZpdk=
 github.com/gofiber/fiber/v3 v3.5.0 h1:dk7TOUH6DXJGtOLsN2XEG+0ZML7cznzHILTVozbNEK8=
@@ -92,6 +94,8 @@ github.com/gofiber/schema v1.10.2 h1:mjqtglIvi/+NK3gJTra6wKOaBLZYx+tdNu7xtaCVPOg
 github.com/gofiber/schema v1.10.2/go.mod h1:scfpXbReJ8y9xKlNnrwlewJ8nIGVZZmzoHZ4i5yGxG0=
 github.com/gofiber/schema v1.11.1 h1:yVcBkGBbOkbDEgBBRQNEWop0uIldWM9hkfwxqHju9sA=
 github.com/gofiber/schema v1.11.1/go.mod h1:I/XJCYksHGxe1zGTGH+v7EKyljGdahwQPlf1Cj0/Fqk=
+github.com/gofiber/schema v1.11.2 h1:NkzTdyXzizYw4Mtn7mfccl6mDvXTgbyN8bA6CDCwsis=
+github.com/gofiber/schema v1.11.2/go.mod h1:I/XJCYksHGxe1zGTGH+v7EKyljGdahwQPlf1Cj0/Fqk=
 github.com/gofiber/utils/v2 v2.1.1 h1:kGnoGjwEnFW6w0x45W+kLlmMJvqBGkuUA4oMWKn/T/I=
 github.com/gofiber/utils/v2 v2.1.1/go.mod h1:DdOgEVwQTi8cou/AKWPqhXOR4fHGRVhA/rEWL3IXG7Q=
 github.com/gofiber/utils/v2 v2.2.0 h1:YSSmCzQponq/f9uSOg2HtXC5qK1Dmor0o6DqaQVz8GE=
@@ -370,6 +374,8 @@ golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
 golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=
 golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
 golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
+golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
+golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
 golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=
 golang.org/x/sync v0.23.0 h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiISGiZm2bQk=
