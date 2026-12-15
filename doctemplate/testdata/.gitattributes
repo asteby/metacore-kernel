@@ -1,0 +1,2 @@
+# Fixtures are byte-exact (legacy templates and what Ops renders for them): no line-ending conversion.
+* -text

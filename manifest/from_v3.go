@@ -267,6 +267,12 @@ func mapDocuments(m *v3.Manifest) []DocumentDef {
 			RequiresState: d.RequiresState,
 			Condition:     d.Condition,
 			Kind:          d.Kind,
+			Blocks:        d.Blocks,
+			Context:       d.Context,
+			Channel:       d.Channel,
+			Variables:     d.Variables,
+			Locales:       d.Locales,
+			Storefront:    d.Storefront,
 		})
 	}
 	return out

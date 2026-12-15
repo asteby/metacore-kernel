@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!--
+  Corte de caja (Z-report) térmico 58mm — mismo texto persistido en `cash_cut_ticket`
+  (42 columnas) que el de 80mm, escalado para el papel angosto: 53 mm útiles
+  (200 px) / (42 col × 0,6 em) = 7,9 px como máximo; se usa 7,6 px. Sin tema
+  @print-theme: esta plantilla trae su propia hoja de estilos y su @page de 58 mm
+  (paper=ticket80 solo aporta el motor; el @page de la plantilla manda).
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<style>
+  @page { size: 58mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { width: 58mm; padding: 2mm 2.5mm 3mm; color: #000; }
+  pre { margin: 0; font-family: "Courier New", "Roboto Mono", ui-monospace, monospace; font-size: 7.6px; line-height: 1.3; white-space: pre; overflow: hidden; }
+  .c { text-align: center; }
+</style>
+</head>
+<body>
+{{#record.cash_cut_ticket}}
+  <pre>{{record.cash_cut_ticket}}</pre>
+{{/record.cash_cut_ticket}}
+{{^record.cash_cut_ticket}}
+  <pre>CORTE DE CAJA
+{{record.status}}
+------------------------------------------
+Caja: {{record.cash_register}}
+Sesión: {{record.name}}
+Cajero: {{record.user}}
+Apertura: {{record.opened_at}}
+Cierre: {{record.closed_at}}
+------------------------------------------
+Saldo inicial: {{record.opening_balance}}
+Ventas: {{record.total_sales}}
+Esperado: {{record.expected_balance}}
+Contado: {{record.closing_balance}}
+------------------------------------------
+Impreso: {{now}}</pre>
+{{/record.cash_cut_ticket}}
+</body>
+</html>

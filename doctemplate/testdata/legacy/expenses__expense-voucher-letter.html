@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- Comprobante de gasto (carta). Estándar ops: @print-theme letter -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · RFC {{org.branding.tax_id}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Comprobante de gasto</h1>
+      <div class="folio">Folio {{record.number}}</div>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <table class="kv">
+    <tr><td class="k">Fecha</td><td>{{record.expense_date}}</td></tr>
+    <tr><td class="k">Proveedor</td><td>{{record.vendor_name}}</td></tr>
+    <tr><td class="k">Categoría</td><td>{{record.category_id}}</td></tr>
+    <tr><td class="k">Método de pago</td><td>{{record.payment_method}}</td></tr>
+    <tr><td class="k">Referencia</td><td>{{record.reference}}</td></tr>
+    <tr><td class="k">Estado</td><td><span class="badge badge-soft">{{record.status}}</span></td></tr>
+  </table>
+
+  <div class="amount-hero">
+    <span class="lbl">Importe</span>
+    <span class="val">{{record.amount}} {{record.currency_code}}</span>
+  </div>
+
+  <div class="notes"><b>Descripción:</b> {{record.description}}</div>
+  <div class="sign"><div>Solicitó</div><div>Autorizó</div></div>
+  <div class="foot">{{org.branding.name}} · Generado {{now}} · Organización → Plantillas</div>
+</body>
+</html>

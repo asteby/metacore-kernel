@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- Hoja de alineación antes / después. Estándar ops: @print-theme letter -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+<style>
+  /* within_spec llega como true/false: se pinta como Sí / No sin depender del motor de plantillas. */
+  td.spec { text-align: center; font-size: 0; }
+  td.spec::after { font-size: 11px; font-weight: 600; }
+  td.spec[data-v="true"]::after { content: "Sí"; color: #15803d; }
+  td.spec[data-v="false"]::after { content: "No"; color: #b91c1c; }
+  .before { background: #f8fafc; }
+  .after { background: #f0fdf4; }
+  .legend { font-size: 10px; color: #64748b; margin-top: 4px; }
+  .lead { font-size: 11px; color: #475569; margin: 6px 0 10px; }
+</style>
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · {{org.branding.tax_id}}</div>
+        <div class="sub">{{org.branding.address}} · {{org.branding.phone}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Hoja de alineación</h1>
+      <div class="folio">Orden {{record.work_order}}</div>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div><b>Vehículo:</b> {{record.vehicle}}</div>
+    <div><b>Fecha del servicio:</b> {{record.serviced_at}}</div>
+    <div><b>Estatus:</b> <span class="badge badge-soft">{{record.status}}</span></div>
+  </div>
+
+  <div class="lead">Lecturas de caster, camber y toe (en grados) de cada rueda, antes y después de la alineación.</div>
+
+  <table class="grid zebra">
+    <thead>
+      <tr>
+        <th rowspan="2">Rueda</th>
+        <th colspan="2" class="num">Caster</th>
+        <th colspan="2" class="num">Camber</th>
+        <th colspan="2" class="num">Toe</th>
+        <th rowspan="2">En especificación</th>
+      </tr>
+      <tr>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td><b>{{item.position}}</b></td>
+        <td class="num before">{{item.caster_before}}</td>
+        <td class="num after">{{item.caster_after}}</td>
+        <td class="num before">{{item.camber_before}}</td>
+        <td class="num after">{{item.camber_after}}</td>
+        <td class="num before">{{item.toe_before}}</td>
+        <td class="num after">{{item.toe_after}}</td>
+        <td class="spec" data-v="{{item.within_spec}}">{{item.within_spec}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+  <div class="legend">FL: delantera izquierda · FR: delantera derecha · RL: trasera izquierda · RR: trasera derecha.</div>
+
+  <div class="notes"><b>Observaciones:</b> {{record.notes}}</div>
+  <div class="sign"><div>Técnico</div><div>Recibí de conformidad (cliente)</div></div>
+  <div class="foot">{{org.branding.name}} · Generado {{now}} · Organización → Plantillas</div>
+</body>
+</html>

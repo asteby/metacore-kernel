@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="https://cdn.example.test/logo.png?v=1&amp;w=2" alt="" />
+    <div class="biz-name">Brand legal_name &amp; Co &lt;x&gt;</div>
+    <div class="muted">Brand name &amp; Co &lt;x&gt;</div>
+    <div class="muted">Brand tax_id &amp; Co &lt;x&gt;</div>
+    <div class="muted">Brand address &amp; Co &lt;x&gt;</div>
+    <div class="muted">Brand phone &amp; Co &lt;x&gt;</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="https://example.test/x?a=1&amp;b=2" alt="" />
+    <div class="mono">3.75</div>
+  </div>
+
+  <div class="center doc-title">TICKET DE VENTA</div>
+  <div class="center status">folio-82</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Folio:</span> folio-47<br />
+    <span class="bold">Fecha:</span> 2026-03-14 18:30<br />
+    <span class="bold">Cliente:</span> Línea 1 &gt; línea 2 (customer)<br />
+    <span class="bold">Vendedor:</span> Name of seller<br />
+    <span class="bold">Vehículo:</span> Taller &#34;El Güero&#34; S.A.
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <thead>
+      <tr>
+        <th class="col-qty">Cant</th>
+        <th>Descripción</th>
+        <th class="col-price">P.U.</th>
+        <th class="col-amt">Importe</th>
+      </tr>
+    </thead>
+    <tbody>
+      
+      <tr>
+        <td class="col-qty">Línea 1 &gt; línea 2</td>
+        <td class="item-name">true</td>
+        <td class="col-price" data-money>1234.5</td>
+        <td class="col-amt" data-money>999999.995</td>
+      </tr>
+      
+      <tr>
+        <td class="col-qty">42</td>
+        <td class="item-name">3.75</td>
+        <td class="col-price" data-money>12</td>
+        <td class="col-amt" data-money>1.23e-05</td>
+      </tr>
+      
+      <tr>
+        <td class="col-qty">folio-32</td>
+        <td class="item-name">Línea 1 &gt; línea 2</td>
+        <td class="col-price" data-money>0.3</td>
+        <td class="col-amt" data-money>1,234.50</td>
+      </tr>
+      
+      <tr>
+        <td class="col-qty">true</td>
+        <td class="item-name">42</td>
+        <td class="col-price" data-money>1e+21</td>
+        <td class="col-amt" data-money>7</td>
+      </tr>
+      
+    </tbody>
+  </table>
+
+  <hr class="hr" />
+
+  <table class="totes">
+    <tr><td>Subtotal</td><td class="right" data-money>999999.995</td></tr>
+    <tr><td>IVA 16%</td><td class="right" data-money>1234.5</td></tr>
+    <tr class="grand"><td>TOTAL</td><td class="right" data-money>0.3</td></tr>
+  </table>
+
+  <div class="center hint">Escanea el código en Caja para cobrar</div>
+
+  <hr class="hr" />
+
+  <div class="center foot">
+    <div>42</div>
+    <div class="bold">¡Gracias por su compra!</div>
+    <div class="muted">Brand name &amp; Co &lt;x&gt;</div>
+  </div>
+  <script>
+    document.querySelectorAll("[data-money]").forEach(function (el) {
+      var n = parseFloat(String(el.textContent || "").replace(",", "."));
+      if (isFinite(n)) el.textContent = n.toFixed(2);
+    });
+  </script>
+</body>
+</html>
