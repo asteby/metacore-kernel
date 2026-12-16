@@ -13,6 +13,7 @@ import (
 
 	"github.com/asteby/metacore-kernel/auth"
 	"github.com/asteby/metacore-kernel/bundle"
+	"github.com/asteby/metacore-kernel/hub"
 	"github.com/asteby/metacore-kernel/installer"
 	"github.com/asteby/metacore-kernel/manifest"
 	"github.com/asteby/metacore-kernel/marketplace"
@@ -1357,5 +1358,44 @@ func TestUninstall_NotInThirdTable_Returns404(t *testing.T) {
 	}
 	if resp.StatusCode != 404 {
 		t.Fatalf("expected 404 for addon absent from all tables, got %d", resp.StatusCode)
+	}
+}
+
+func TestUpgrade_RejectsRequiresNewerKernelBeforeDownload(t *testing.T) {
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"key":"com.example.addon","latest_version":"1.1.0","versions":[{"version":"1.1.0","runtime_range":">=0.343.0"}]}`))
+	}))
+	defer hubSrv.Close()
+	hc, err := hub.NewClient(hubSrv.URL, "", hub.WithHostRuntime("0.333.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := setupDB(t)
+	seedInstalled(t, db, "com.example.addon", "1.0.0")
+	h, err := marketplace.NewHandler(db, marketplace.WithHubClient(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := fiber.New()
+	h.Mount(app, func(c fiber.Ctx) error {
+		c.Locals(auth.LocalOrganizationID, testOrgID)
+		c.Locals(auth.LocalUserID, testUserID)
+		return c.Next()
+	})
+	req := makeJSONReq(t, "POST", "/marketplace/upgrade", map[string]any{
+		"addonKey":      "com.example.addon",
+		"targetVersion": "1.1.0",
+		"bundleURL":     "https://example.test/never-downloaded.tar.gz",
+	})
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 422 {
+		t.Fatalf("want 422, got %d", resp.StatusCode)
+	}
+	body := readBody(t, resp)
+	if body["code"] != "requires_newer_kernel" || body["min_kernel"] != "0.343.0" || body["host_runtime"] != "0.333.0" {
+		t.Fatalf("bad body: %v", body)
 	}
 }

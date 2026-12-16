@@ -32,6 +32,7 @@ import (
 
 	"github.com/asteby/metacore-kernel/auth"
 	"github.com/asteby/metacore-kernel/bundle"
+	"github.com/asteby/metacore-kernel/hub"
 	"github.com/asteby/metacore-kernel/installer"
 	"github.com/asteby/metacore-kernel/manifest"
 	v3 "github.com/asteby/metacore-kernel/manifest/v3"
@@ -158,6 +159,16 @@ type Handler struct {
 	bundleHosts map[string]bool
 	// allowLoopback opts in to http:// and loopback bundle hosts (tests/dev).
 	allowLoopback bool
+	// hubClient (optional) lets upgrade() consult the catalog's runtime range
+	// BEFORE downloading, answering `requires_newer_kernel` instead of failing
+	// midway in the installer.
+	hubClient *hub.Client
+}
+
+// WithHubClient wires the Hub catalog client used to pre-check that an upgrade
+// target runs on this host's kernel (see hub.CheckRuntime).
+func WithHubClient(c *hub.Client) HandlerOption {
+	return func(h *Handler) { h.hubClient = c }
 }
 
 // ErrNoBundleOrigin is returned when a handler that downloads bundles has no
@@ -1090,6 +1101,27 @@ func (h *Handler) upgrade(c fiber.Ctx) error {
 			"message": "cannot upgrade an uninstalled addon (reinstall instead)",
 			"data":    row,
 		})
+	}
+
+	// Reject BEFORE downloading when the catalog says the target needs a newer
+	// kernel than this host runs. A catalog outage never blocks the upgrade
+	// (the installer re-checks the bundle's own manifest).
+	if h.hubClient != nil {
+		if err := h.hubClient.CheckUpgradeCompat(c, req.AddonKey, req.TargetVersion); err != nil {
+			var rn *hub.RequiresNewerKernelError
+			if errors.As(err, &rn) {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
+					"success":      false,
+					"code":         hub.CodeRequiresNewerKernel,
+					"message":      rn.Error(),
+					"requires":     rn.Requires,
+					"min_kernel":   hub.MinRuntime(rn.Requires),
+					"host_runtime": rn.Host,
+					"addon_key":    rn.Addon,
+					"version":      rn.Version,
+				})
+			}
+		}
 	}
 
 	previousVersion := row.Version
