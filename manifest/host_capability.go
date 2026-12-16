@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"runtime/debug"
@@ -334,6 +335,71 @@ func (m *Manifest) CheckRuntime(hostRuntimeVersion string) error {
 		if iss.Field == "runtime" {
 			return fmt.Errorf("%s", iss.Detail)
 		}
+	}
+	return nil
+}
+
+// RuntimeIncompatibleError reports that an addon release targets a newer
+// metacore-kernel than the host runs. Raised BEFORE schema validation of the
+// manifest, whose older embedded schema would otherwise reject the unknown
+// properties with an opaque jsonschema dump.
+type RuntimeIncompatibleError struct {
+	Addon   string
+	Version string
+	Range   string // compatibility.requires[metacore-kernel]
+	Host    string // host kernel release
+}
+
+func (e *RuntimeIncompatibleError) Error() string {
+	return fmt.Sprintf("%s %s requiere kernel %s; este host tiene %s — actualiza el host (kernel) antes de actualizar el addon",
+		e.Addon, e.Version, e.Range, e.Host)
+}
+
+// RuntimeIncompatibility peeks the raw manifest.json for its metacore-kernel
+// requirement and returns a *RuntimeIncompatibleError when hostRuntime does
+// not satisfy it. nil when there is no range, the host version is unknown or
+// unparseable, the range is unparseable, or it is satisfied.
+func RuntimeIncompatibility(raw []byte, hostRuntime string) error {
+	hostRuntime = strings.TrimSpace(hostRuntime)
+	if hostRuntime == "" {
+		return nil
+	}
+	var m struct {
+		Metadata struct {
+			Key     string `json:"key"`
+			Version string `json:"version"`
+		} `json:"metadata"`
+		Key           string `json:"key"`
+		Version       string `json:"version"`
+		Compatibility struct {
+			Requires []struct {
+				Key     string `json:"key"`
+				Version string `json:"version"`
+			} `json:"requires"`
+		} `json:"compatibility"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	for _, r := range m.Compatibility.Requires {
+		if _, ok := runtimeRequirementKeys[r.Key]; !ok || strings.TrimSpace(r.Version) == "" {
+			continue
+		}
+		// Only a real mismatch is reported; unparseable ranges/versions fall
+		// through to the regular validation.
+		c, err := semver.NewConstraint(strings.TrimSpace(r.Version))
+		if err != nil {
+			return nil
+		}
+		v, err := semver.NewVersion(hostRuntime)
+		if err != nil || c.Check(v) {
+			return nil
+		}
+		addon, ver := m.Key, m.Version
+		if addon == "" {
+			addon, ver = m.Metadata.Key, m.Metadata.Version
+		}
+		return &RuntimeIncompatibleError{Addon: addon, Version: ver, Range: strings.TrimSpace(r.Version), Host: hostRuntime}
 	}
 	return nil
 }

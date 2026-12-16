@@ -46,13 +46,21 @@ import (
 // (which are deeply coupled to manifest.Manifest) keep working unchanged.
 // Otherwise the legacy unmarshal path is preserved verbatim.
 func parseManifest(data []byte, dst *manifest.Manifest) error {
-	_, err := parseManifestWith(data, dst, v3.Options{Strict: true})
+	_, err := parseManifestWith(data, dst, v3.Options{Strict: true}, "")
 	return err
 }
 
 // parseManifestWith is parseManifest with a validation strictness and the
 // legacy-tolerated warnings it produced.
-func parseManifestWith(data []byte, dst *manifest.Manifest, opts v3.Options) ([]string, error) {
+//
+// When the document fails validation and its compatibility.requires
+// "metacore-kernel" range excludes the host release (hostRuntime, default
+// manifest.HostRuntimeVersion()), the failure is reported as that
+// incompatibility (*manifest.RuntimeIncompatibleError) instead of the raw
+// schema dump: a manifest written for a newer kernel is rejected by an older
+// schema with "additional properties 'X' not allowed", which hides the real
+// cause. Valid manifests are untouched (CheckRuntime still runs later).
+func parseManifestWith(data []byte, dst *manifest.Manifest, opts v3.Options, hostRuntime string) ([]string, error) {
 	var probe struct {
 		APIVersion string `json:"apiVersion"`
 	}
@@ -62,6 +70,12 @@ func parseManifestWith(data []byte, dst *manifest.Manifest, opts v3.Options) ([]
 	if probe.APIVersion != "" {
 		m, warnings, err := v3.ParseWithOptions(data, opts)
 		if err != nil {
+			if hostRuntime == "" {
+				hostRuntime = manifest.HostRuntimeVersion()
+			}
+			if rerr := manifest.RuntimeIncompatibility(data, hostRuntime); rerr != nil {
+				return warnings, rerr
+			}
 			return warnings, err
 		}
 		*dst = manifest.FromV3(m)
@@ -147,6 +161,10 @@ type ReadOptions struct {
 	// Strict validates the manifest with every rule as a hard error (publish).
 	// When false, legacy-tolerated rules become warnings (install / upgrade).
 	Strict bool
+	// HostRuntimeVersion is the host's metacore-kernel release used to explain
+	// a manifest that fails validation because it targets a newer kernel.
+	// Empty = manifest.HostRuntimeVersion().
+	HostRuntimeVersion string
 }
 
 // ReadWithOptions is Read with a configurable validation strictness.
@@ -223,7 +241,7 @@ func ReadWithOptions(r io.Reader, maxBytes int64, ropts ReadOptions) (*Bundle, e
 		b.EntryDigests[h.Name] = hex.EncodeToString(sum[:])
 		switch {
 		case h.Name == "manifest.json":
-			warns, err := parseManifestWith(data, &b.Manifest, v3.Options{Strict: ropts.Strict})
+			warns, err := parseManifestWith(data, &b.Manifest, v3.Options{Strict: ropts.Strict}, ropts.HostRuntimeVersion)
 			if err != nil {
 				return nil, fmt.Errorf("bundle: manifest.json: %w", err)
 			}
