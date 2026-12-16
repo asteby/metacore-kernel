@@ -94,6 +94,48 @@ type Scheduler struct {
 	logger      *log.Logger
 	jobs        map[jobKey]*job
 	started     bool
+	gate        Gate
+	gateMu      sync.Mutex
+	skipLogged  map[jobKey]string // last skip reason already announced per job
+}
+
+// Gate decides, right before each fire, whether a schedule may run for the org.
+// ok=false skips the fire and reason says why (e.g. "addon inventory requires
+// metacore-kernel >=0.343.0, host runs 0.328.0" or "pending migration: table
+// supplier_returns missing"). The skip is announced ONCE per distinct reason
+// and the job keeps ticking, so it resumes by itself when the gate opens
+// (addon upgraded / migrated) instead of failing in a loop every interval.
+type Gate func(orgID uuid.UUID, key, do string) (ok bool, reason string)
+
+// SetGate installs the Gate (nil removes it: every fire runs, the previous
+// behaviour). Safe to call at any time.
+func (s *Scheduler) SetGate(g Gate) {
+	s.gateMu.Lock()
+	s.gate = g
+	s.gateMu.Unlock()
+}
+
+// allowed evaluates the gate for k and logs the skip once per reason. It
+// re-arms the notice when the gate opens again.
+func (s *Scheduler) allowed(k jobKey, do string) bool {
+	s.gateMu.Lock()
+	defer s.gateMu.Unlock()
+	if s.gate == nil {
+		return true
+	}
+	ok, reason := s.gate(k.org, k.key, do)
+	if ok {
+		delete(s.skipLogged, k)
+		return true
+	}
+	if s.skipLogged == nil {
+		s.skipLogged = map[jobKey]string{}
+	}
+	if s.skipLogged[k] != reason {
+		s.skipLogged[k] = reason
+		s.logger.Printf("schedule: %s/%s skipped (%s); will retry each tick without further notice", k.org, k.key, reason)
+	}
+	return false
 }
 
 // New constructs a Scheduler. A nil clock defaults to SystemClock; a nil logger
@@ -246,6 +288,9 @@ func (s *Scheduler) fire(ctx context.Context, k jobKey, do string) {
 	dispatcher, ok := s.dispatchers[prefix]
 	if !ok {
 		s.logger.Printf("schedule: no dispatcher for %q on %s/%s", do, k.org, k.key)
+		return
+	}
+	if !s.allowed(k, do) {
 		return
 	}
 	payload := map[string]any{
