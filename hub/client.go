@@ -78,6 +78,12 @@ type Client struct {
 	baseURL      string
 	licenseToken string
 	httpClient   *http.Client
+	// hostRuntime is the metacore-kernel release of the host ("0.333.0"). It
+	// rides on every catalog / addon / bundle request as `runtime=` so the Hub
+	// only offers versions this host can run (see runtime.go). "" = unknown:
+	// the parameter is omitted and the Hub answers with the newest, whatever
+	// it requires.
+	hostRuntime string
 }
 
 // Option configures a Client at construction time. Kept as functional
@@ -104,6 +110,12 @@ func WithTimeout(d time.Duration) Option {
 	}
 }
 
+// WithHostRuntime overrides the kernel release the client reports to the Hub
+// (default: manifest.HostRuntimeVersion()). Pass "" to stop sending it.
+func WithHostRuntime(v string) Option {
+	return func(c *Client) { c.hostRuntime = normalizeRuntime(v) }
+}
+
 // NewClient builds a hub Client. baseURL must be non-empty and a syntactically
 // valid URL.
 func NewClient(baseURL, licenseToken string, opts ...Option) (*Client, error) {
@@ -118,6 +130,7 @@ func NewClient(baseURL, licenseToken string, opts ...Option) (*Client, error) {
 		baseURL:      baseURL,
 		licenseToken: strings.TrimSpace(licenseToken),
 		httpClient:   &http.Client{Timeout: defaultTimeout},
+		hostRuntime:  detectHostRuntime(),
 	}
 	for _, o := range opts {
 		o(c)
@@ -172,6 +185,9 @@ type AddonVersion struct {
 	ReleasedAt   string `json:"released_at,omitempty"`
 	ReleaseNotes string `json:"release_notes,omitempty"`
 	RequiresCore string `json:"requires_core,omitempty"`
+	// RuntimeRange is the metacore-kernel range the release needs (">=0.343.0").
+	// "" = no requirement.
+	RuntimeRange string `json:"runtime_range,omitempty"`
 	BundleSHA256 string `json:"bundle_sha256,omitempty"`
 	SizeBytes    int64  `json:"size_bytes,omitempty"`
 	Prerelease   bool   `json:"prerelease,omitempty"`
@@ -243,6 +259,7 @@ func (c *Client) FetchCatalog(ctx context.Context, params CatalogParams) (Catalo
 	if params.Offset > 0 {
 		q.Set("offset", strconv.Itoa(params.Offset))
 	}
+	c.addRuntime(q)
 	if encoded := q.Encode(); encoded != "" {
 		u = u + "?" + encoded
 	}
@@ -283,6 +300,9 @@ func (c *Client) FetchAddon(ctx context.Context, key string) (*AddonDetail, erro
 		return nil, fmt.Errorf("hub: empty addon key")
 	}
 	u := c.buildURL("/v1/addons/" + url.PathEscape(key))
+	if q := c.runtimeQuery(); q != "" {
+		u += "?" + q
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -317,8 +337,13 @@ func (c *Client) DownloadBundle(ctx context.Context, key, version string) (io.Re
 		return nil, fmt.Errorf("hub: empty addon key")
 	}
 	u := c.buildURL("/v1/addons/" + url.PathEscape(key) + "/bundle")
+	q := url.Values{}
 	if v := strings.TrimSpace(version); v != "" {
-		u = u + "?version=" + url.QueryEscape(v)
+		q.Set("version", v)
+	}
+	c.addRuntime(q)
+	if encoded := q.Encode(); encoded != "" {
+		u = u + "?" + encoded
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
