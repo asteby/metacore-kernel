@@ -219,7 +219,7 @@ func TestSchedulerGateSkipsAndAnnouncesOnce(t *testing.T) {
 	})
 
 	for i := 0; i < 3; i++ {
-		s.fire(context.Background(), k, "wasm:reconcile_supplier_returns")
+		s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
 	}
 	if disp.count() != 0 {
 		t.Fatalf("gated schedule must not dispatch, got %d fires", disp.count())
@@ -229,11 +229,11 @@ func TestSchedulerGateSkipsAndAnnouncesOnce(t *testing.T) {
 	}
 
 	open = true
-	s.fire(context.Background(), k, "wasm:reconcile_supplier_returns")
+	s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
 	waitFire(t, disp, 1)
 
 	open = false
-	s.fire(context.Background(), k, "wasm:reconcile_supplier_returns")
+	s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
 	if n := strings.Count(buf.String(), "skipped"); n != 2 {
 		t.Fatalf("notice must re-arm after the gate reopens, got %d", n)
 	}

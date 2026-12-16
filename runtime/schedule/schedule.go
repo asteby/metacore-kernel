@@ -83,12 +83,24 @@ type job struct {
 	ticker Ticker
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	// Observability (guarded by Scheduler.mu): when the job was registered /
+	// started, and what its last fire did. Survives a same-spec re-Register.
+	registeredAt time.Time
+	startedAt    time.Time
+	lastStart    time.Time
+	lastFinish   time.Time
+	lastErr      string
+	running      bool
+	runs         int64
+	failures     int64
 }
 
 // Scheduler owns the registered cron jobs and their tickers. Safe for
 // concurrent use. Construct it with New.
 type Scheduler struct {
 	mu          sync.Mutex
+	statMu      sync.Mutex // guards job stats, now, fireTimeout; never held while waiting on a job
 	clock       Clock
 	dispatchers map[string]Dispatcher // keyed by the do prefix (wasm|webhook|compiled)
 	logger      *log.Logger
@@ -97,6 +109,8 @@ type Scheduler struct {
 	gate        Gate
 	gateMu      sync.Mutex
 	skipLogged  map[jobKey]string // last skip reason already announced per job
+	now         func() time.Time
+	fireTimeout time.Duration // 0 = no per-fire deadline
 }
 
 // Gate decides, right before each fire, whether a schedule may run for the org.
@@ -157,7 +171,32 @@ func New(clock Clock, dispatchers map[string]Dispatcher, logger *log.Logger) *Sc
 		dispatchers: dispatchers,
 		logger:      logger,
 		jobs:        map[jobKey]*job{},
+		now:         time.Now,
 	}
+}
+
+// SetFireTimeout bounds every fire: a handler that hangs is cancelled after d
+// instead of freezing its job's goroutine forever (the job fires serially, so a
+// stuck fire silently stops the schedule). d <= 0 disables the bound. The host
+// supplies the value (e.g. from config); there is no built-in default.
+func (s *Scheduler) SetFireTimeout(d time.Duration) {
+	s.statMu.Lock()
+	defer s.statMu.Unlock()
+	if d < 0 {
+		d = 0
+	}
+	s.fireTimeout = d
+}
+
+// SetNow injects the wall clock used for status/staleness (tests). nil restores
+// time.Now.
+func (s *Scheduler) SetNow(now func() time.Time) {
+	s.statMu.Lock()
+	defer s.statMu.Unlock()
+	if now == nil {
+		now = time.Now
+	}
+	s.now = now
 }
 
 // Register adds (or replaces) the schedule for (orgID, schedule.Key). Every must
@@ -183,9 +222,18 @@ func (s *Scheduler) Register(orgID uuid.UUID, sched Schedule) error {
 	defer s.mu.Unlock()
 	k := jobKey{org: orgID, key: sched.Key}
 	if existing, ok := s.jobs[k]; ok {
+		if existing.every == every && existing.do == sched.Do {
+			// Same spec: keep the running ticker. Replacing it would reset the
+			// period, so a host that re-registers on every install/upgrade/boot
+			// pass more often than `every` would starve the schedule forever.
+			if s.started {
+				s.startJob(k, existing)
+			}
+			return nil
+		}
 		s.stopJob(existing)
 	}
-	j := &job{every: every, do: sched.Do}
+	j := &job{every: every, do: sched.Do, registeredAt: s.clockNow()}
 	s.jobs[k] = j
 	if s.started {
 		s.startJob(k, j)
@@ -241,6 +289,7 @@ func (s *Scheduler) startJob(k jobKey, j *job) {
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel = cancel
 	j.ticker = s.clock.NewTicker(j.every)
+	j.startedAt = s.clockNow()
 	j.done = make(chan struct{})
 	go s.run(ctx, k, j)
 }
@@ -269,14 +318,15 @@ func (s *Scheduler) run(ctx context.Context, k jobKey, j *job) {
 		case <-ctx.Done():
 			return
 		case <-ch:
-			s.fire(ctx, k, j.do)
+			s.fire(ctx, k, j)
 		}
 	}
 }
 
 // fire dispatches a job's `do` once. Errors are logged, never propagated — a
 // failed fire must not stop the schedule (the cron is a backstop).
-func (s *Scheduler) fire(ctx context.Context, k jobKey, do string) {
+func (s *Scheduler) fire(ctx context.Context, k jobKey, j *job) {
+	do := j.do
 	prefix, target, found := strings.Cut(do, ":")
 	if !found {
 		s.logger.Printf("schedule: malformed do %q on %s/%s", do, k.org, k.key)
@@ -297,7 +347,38 @@ func (s *Scheduler) fire(ctx context.Context, k jobKey, do string) {
 		"org":      k.org.String(),
 		"schedule": k.key,
 	}
-	if err := dispatcher.Dispatch(ctx, k.org, target, payload); err != nil {
+	s.statMu.Lock()
+	timeout := s.fireTimeout
+	j.running = true
+	j.lastStart = s.now()
+	s.statMu.Unlock()
+	fctx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		fctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	err := dispatcher.Dispatch(fctx, k.org, target, payload)
+	s.statMu.Lock()
+	j.running = false
+	j.lastFinish = s.now()
+	j.runs++
+	if err != nil {
+		j.failures++
+		j.lastErr = err.Error()
+	} else {
+		j.lastErr = ""
+	}
+	s.statMu.Unlock()
+	if err != nil {
 		s.logger.Printf("schedule: fire %q on %s/%s failed: %v", do, k.org, k.key, err)
 	}
+}
+
+// clockNow reads the injectable wall clock.
+func (s *Scheduler) clockNow() time.Time {
+	s.statMu.Lock()
+	f := s.now
+	s.statMu.Unlock()
+	return f()
 }
