@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -66,5 +67,25 @@ func TestIsReservedRequirementKey(t *testing.T) {
 	}
 	if manifest.IsReservedRequirementKey("products") {
 		t.Error("products is a peer addon")
+	}
+}
+
+func TestRuntimeIncompatibility(t *testing.T) {
+	raw := []byte(`{"metadata":{"key":"products","version":"0.49.0"},"compatibility":{"requires":[{"key":"metacore-kernel","version":">=0.344.0"}]}}`)
+	err := manifest.RuntimeIncompatibility(raw, "0.333.0")
+	var ri *manifest.RuntimeIncompatibleError
+	if !errors.As(err, &ri) || ri.Addon != "products" || ri.Host != "0.333.0" {
+		t.Fatalf("got %v", err)
+	}
+	if want := "products 0.49.0 requiere kernel >=0.344.0; este host tiene 0.333.0"; !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("msg %q", err)
+	}
+	for _, host := range []string{"0.344.0", "0.400.1", "", "garbage"} {
+		if e := manifest.RuntimeIncompatibility(raw, host); e != nil {
+			t.Fatalf("host %q: %v", host, e)
+		}
+	}
+	if manifest.RuntimeIncompatibility([]byte(`{"x":`), "0.1.0") != nil || manifest.RuntimeIncompatibility([]byte(`{}`), "0.1.0") != nil {
+		t.Fatal("no range must be nil")
 	}
 }
