@@ -49,7 +49,7 @@ type RequiresNewerKernelError struct {
 }
 
 func (e *RequiresNewerKernelError) Error() string {
-	return fmt.Sprintf("%s %s requiere kernel %s; este host tiene %s — actualiza la plataforma antes de actualizar el módulo",
+	return fmt.Sprintf("%s %s requires kernel %s; this host has %s - update the platform before updating the module",
 		e.Addon, e.Version, e.Requires, e.Host)
 }
 
