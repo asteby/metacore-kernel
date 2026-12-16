@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -201,4 +202,39 @@ func TestSchedulerStartRegisterAfterStart(t *testing.T) {
 	}
 	clock.tickAll()
 	waitFire(t, disp, 1)
+}
+
+func TestSchedulerGateSkipsAndAnnouncesOnce(t *testing.T) {
+	var buf strings.Builder
+	disp := newRecordingDispatcher()
+	s := New(&fakeClock{}, map[string]Dispatcher{"wasm": disp}, log.New(&buf, "", 0))
+	org := uuid.New()
+	k := jobKey{org: org, key: "reconcile_supplier_returns"}
+	open := false
+	s.SetGate(func(uuid.UUID, string, string) (bool, string) {
+		if open {
+			return true, ""
+		}
+		return false, "pending migration: supplier_returns"
+	})
+
+	for i := 0; i < 3; i++ {
+		s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
+	}
+	if disp.count() != 0 {
+		t.Fatalf("gated schedule must not dispatch, got %d fires", disp.count())
+	}
+	if n := strings.Count(buf.String(), "skipped"); n != 1 {
+		t.Fatalf("skip must be announced once, got %d: %q", n, buf.String())
+	}
+
+	open = true
+	s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
+	waitFire(t, disp, 1)
+
+	open = false
+	s.fire(context.Background(), k, &job{do: "wasm:reconcile_supplier_returns"})
+	if n := strings.Count(buf.String(), "skipped"); n != 2 {
+		t.Fatalf("notice must re-arm after the gate reopens, got %d", n)
+	}
 }
