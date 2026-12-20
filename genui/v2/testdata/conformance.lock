@@ -1,3 +1,2 @@
-sdk_commit 70e9da4330feb79cbde664c1b54a9e4bda7be62e+kernel-local
-content_sha256 d2f363bd82fe52eaee899319356da18c3687846292126ef9794f9fafec570929
-note esquema y vectores ampliados en el kernel (feat/genui-v2-page-blocks; feat/genui-map-block-precision: map popup/precision/precision_field/area_field; feat/genui-map-image-field: map image_field/color_field/subtitle_field) sobre ese commit del SDK; el SDK debe sincronizarse con este esquema tras el release del kernel; tabs.icon acepta el enum base o un nombre de icono del host (^[A-Za-z][A-Za-z0-9]{0,63}$, $defs/iconName).
+sdk_commit 68d5278324c731e8a121b62ff8e8bd896de83bcf
+content_sha256 fc6c8cdc7cb8f8d30fc9322f2e8b51629e382bc8364a85c2ca9388da65dd545f
