@@ -2432,6 +2432,8 @@ type DashboardWidget struct {
 	Permission string `json:"permission,omitempty"`
 	// Empty is an optional i18n key for the widget's empty state.
 	Empty string `json:"empty,omitempty"`
+	// Presentation selects an optional renderer for the same authorized query.
+	Presentation *WidgetPresentation `json:"presentation,omitempty"`
 
 	// Query is the aggregation spec for declarative widgets (every kind but
 	// "custom"). Required for those kinds; ignored for "custom".
@@ -2478,6 +2480,13 @@ type DashboardWidget struct {
 	// serves it to organizations where the predicate holds (e.g. another addon
 	// is installed). Nil = always served. See Condition.
 	Condition *Condition `json:"condition,omitempty"`
+}
+
+// WidgetPresentation changes the view without changing query semantics.
+type WidgetPresentation struct {
+	Variant      string            `json:"variant,omitempty"`
+	SeriesLabels map[string]string `json:"series_labels,omitempty"`
+	StageOrder   []string          `json:"stage_order,omitempty"`
 }
 
 // Dashboard-filter vocabulary shared by WidgetParams.Compare, WidgetCompare.To

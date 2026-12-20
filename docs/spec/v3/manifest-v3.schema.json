@@ -3432,6 +3432,25 @@
           "type": "string",
           "description": "Optional lucide slug."
         },
+        "presentation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "variant": { "enum": ["funnel", "world-map"] },
+            "series_labels": {
+              "type": "object",
+              "maxProperties": 100,
+              "propertyNames": { "minLength": 1, "maxLength": 100 },
+              "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 180 }
+            },
+            "stage_order": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+            }
+          }
+        },
         "kind": {
           "type": "string",
           "enum": [
