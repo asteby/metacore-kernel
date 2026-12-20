@@ -303,6 +303,14 @@ func validateDashboard(m *Manifest) []string {
 			errs = append(errs, fmt.Sprintf("%s.refresh_s %d must be an integer >= %d (seconds)", where, w.RefreshS, MinWidgetRefreshS))
 		}
 		errs = append(errs, validateWidgetParams(where, w)...)
+		if p := w.Presentation; p != nil {
+			if w.Query == nil || w.Query.GroupBy == "" || (w.Kind != "list" && w.Kind != "donut" && w.Kind != "bar") {
+				errs = append(errs, where+".presentation requires a grouped list, donut or bar query")
+			}
+			if len(p.StageOrder) > 0 && p.Variant != "funnel" {
+				errs = append(errs, where+".presentation.stage_order requires the funnel variant")
+			}
+		}
 		if w.Kind != "block" && hasJSON(w.UI) {
 			errs = append(errs, fmt.Sprintf("%s.ui is only allowed for kind=block (got kind=%s)", where, w.Kind))
 		}
