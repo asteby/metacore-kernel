@@ -216,18 +216,24 @@ func noOptionsConfig() OptionsConfigResolver {
 	}
 }
 
-// TestSelfReferentialOptions: with EnableSelfOptions on and NO declared config
-// for the identity field, Options lists the model's own rows — value=id,
-// label auto-derived from the first name-like column ("name"). This is the
-// zero-config dynamic_select picker.
 func TestSelfReferentialOptionsMatchSKU(t *testing.T) {
+	type skuProduct struct {
+		TestProduct
+		SKU string `gorm:"column:sku"`
+	}
 	db := setupTestDB(t)
+	if err := db.Exec("ALTER TABLE test_products ADD COLUMN sku TEXT").Error; err != nil {
+		t.Fatal(err)
+	}
 	id := uuid.NewString()
 	if err := db.Exec("INSERT INTO test_products (id, name, sku) VALUES (?, 'Brake Pad', 'PA-00023')", id).Error; err != nil {
 		t.Fatal(err)
 	}
 	svc := newOptionsService(t, db, noOptionsConfig(), nil)
 	svc.selfOptions = true
+	svc.modelResolver = func(_ context.Context, model string) (any, bool) {
+		return &skuProduct{}, model == "test_products"
+	}
 	res, err := svc.Options(context.Background(), nil, OptionsQuery{
 		Model: "test_products",
 		Field: "id",
@@ -241,6 +247,10 @@ func TestSelfReferentialOptionsMatchSKU(t *testing.T) {
 	}
 }
 
+// TestSelfReferentialOptions: with EnableSelfOptions on and NO declared config
+// for the identity field, Options lists the model's own rows — value=id,
+// label auto-derived from the first name-like column ("name"). This is the
+// zero-config dynamic_select picker.
 func TestSelfReferentialOptions(t *testing.T) {
 	db := setupTestDB(t)
 	db.Exec(`INSERT INTO test_products (id, name, price) VALUES
