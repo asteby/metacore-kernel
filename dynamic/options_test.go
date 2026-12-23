@@ -219,7 +219,7 @@ func noOptionsConfig() OptionsConfigResolver {
 func TestSelfReferentialOptionsMatchSKU(t *testing.T) {
 	type skuProduct struct {
 		TestProduct
-		SKU string `gorm:"column:sku"`
+		SKU string `json:"sku" gorm:"column:sku"`
 	}
 	db := setupTestDB(t)
 	if err := db.Exec("ALTER TABLE test_products ADD COLUMN sku TEXT").Error; err != nil {
