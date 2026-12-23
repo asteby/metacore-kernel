@@ -22,6 +22,7 @@ import (
 type TestProduct struct {
 	modelbase.BaseUUIDModel
 	Name         string     `json:"name" gorm:"size:255"`
+	SKU          string     `json:"sku" gorm:"column:sku"`
 	Price        float64    `json:"price"`
 	ProductSpecs JSONBValue `json:"product_specs" gorm:"type:jsonb"`
 }
@@ -84,6 +85,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		updated_at DATETIME,
 		deleted_at DATETIME,
 		name TEXT,
+		sku TEXT,
 		price REAL,
 		product_specs TEXT
 	)`)

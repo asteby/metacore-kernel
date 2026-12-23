@@ -392,6 +392,15 @@ func (s *Service) queryDynamicOptions(ctx context.Context, user modelbase.AuthUs
 			if frag != "" {
 				conds, args = append(conds, "("+frag+")"), append(args, val)
 			}
+			// Identity pickers for catalog records also match their stock code,
+			// even when the displayed label is the name.
+			if q.Field == "id" && fieldCfg.Source == q.Model && labelCol != "sku" {
+				if _, hasSKU := structColumnSet(sourceInstance)["sku"]; hasSKU {
+					if frag, val := s.matchClause("sku", escaped); frag != "" {
+						conds, args = append(conds, "("+frag+")"), append(args, val)
+					}
+				}
+			}
 			// Extension search keys (v3 search_keys on a 1:1 extension of the
 			// source): the cashier types "205/55r16" in the product picker and
 			// reaches the tire whose normalized size key is 2055516.

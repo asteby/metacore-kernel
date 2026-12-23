@@ -220,6 +220,27 @@ func noOptionsConfig() OptionsConfigResolver {
 // for the identity field, Options lists the model's own rows — value=id,
 // label auto-derived from the first name-like column ("name"). This is the
 // zero-config dynamic_select picker.
+func TestSelfReferentialOptionsMatchSKU(t *testing.T) {
+	db := setupTestDB(t)
+	id := uuid.NewString()
+	if err := db.Exec("INSERT INTO test_products (id, name, sku) VALUES (?, 'Brake Pad', 'PA-00023')", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := newOptionsService(t, db, noOptionsConfig(), nil)
+	svc.selfOptions = true
+	res, err := svc.Options(context.Background(), nil, OptionsQuery{
+		Model: "test_products",
+		Field: "id",
+		Q:     "pa-00023",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Options) != 1 || res.Options[0].Label != "Brake Pad" {
+		t.Fatalf("expected brake pad by SKU, got %+v", res.Options)
+	}
+}
+
 func TestSelfReferentialOptions(t *testing.T) {
 	db := setupTestDB(t)
 	db.Exec(`INSERT INTO test_products (id, name, price) VALUES
