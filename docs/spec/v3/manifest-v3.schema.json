@@ -3436,7 +3436,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "variant": { "enum": ["funnel", "world-map"] },
+            "variant": { "enum": ["funnel", "world-map", "geo-country", "geo-region"] },
             "series_labels": {
               "type": "object",
               "maxProperties": 100,
