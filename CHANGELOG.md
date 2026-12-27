@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **legacybridge: `PendingStore.DuePending` y `Applier.RetryWaiting` son por
+  origen `(org, system)`.** La cola global ordenada por `next_attempt` dejaba al
+  frente los pendientes de un origen sin configuración y, con 200 o más, los de
+  las demás organizaciones no se reintentaban. Índice nuevo
+  `idx_bridge_pending_org_due (org_id, system, next_attempt)` en `Schema`.
+
 ### Added
 - `hub`, `marketplace` (**el cliente del Hub dice que kernel corre y el upgrade rechaza antes de descargar; aditivo, por eso minor**): `hub.Client` manda siempre `runtime=<manifest.HostRuntimeVersion()>` en catalogo, ficha del addon y bundle (`WithHostRuntime` lo fija; vacio = no se envia), asi el Hub solo ofrece la ultima version que ESE host puede correr (incidente 15/16-dic-2026: un OPS con kernel 0.333.0 listaba customers 0.110.0, que exige >=0.343, y «Actualizar todo» fallaba en cada modulo). `core`/`sdk` no se mandan: son del motor/SDK del host, no del kernel. `hub.AddonVersion.RuntimeRange`; `hub.CheckRuntime`, `Client.CheckUpgradeCompat`, `RuntimeSatisfied`, `MinRuntime` y el error tipado `*RequiresNewerKernelError` (`errors.Is(err, hub.ErrRequiresNewerKernel)`, codigo `requires_newer_kernel`). `marketplace.WithHubClient(c)`: `POST /marketplace/upgrade` consulta el requires del catalogo ANTES de bajar el bundle y contesta 422 `{code:"requires_newer_kernel", requires, min_kernel, host_runtime, addon_key, version}`; una caida del catalogo no bloquea el upgrade. Pruebas: `hub/runtime_test.go`, `marketplace/handler_test.go` (`TestUpgrade_RejectsRequiresNewerKernelBeforeDownload`).
 
