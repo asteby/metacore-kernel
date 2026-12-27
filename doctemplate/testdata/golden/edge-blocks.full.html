@@ -1,0 +1,7 @@
+A:3.75|folio-47|[flag in block];A:Plain name|folio-47|[flag in block];A:42|folio-47|[flag in block];A:folio-37|folio-47|[flag in block];
+{{#line_items}}mismatch {{/payments}}
+P:3.75P:Plain nameP:42Q:3.75Q:Plain nameQ:42
+{{#line_items}}outer{{#payments}}inner{{/payments}}{{/line_items}}
+
+outer flag 3.75,Plain name,42,folio-37,
+{{#record.show_totals}}{{#record.number}}nested flags{{/record.number}}{{/record.show_totals}}

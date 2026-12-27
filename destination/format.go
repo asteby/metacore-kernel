@@ -24,6 +24,8 @@ type numStyle struct {
 type timeStyle struct {
 	months [12]string
 	layout func(t time.Time, months [12]string) string
+	// date is the layout without the time of day (FormatDate).
+	date func(t time.Time, months [12]string) string
 }
 
 // localesJSON holds the locale tables, kept apart from the code like the other
@@ -47,11 +49,18 @@ var localSymbols map[string]string
 
 var timeStyles map[string]timeStyle
 
-var timeLayouts = map[string]func(t time.Time, m [12]string) string{
-	"mdy": func(t time.Time, m [12]string) string {
-		return fmt.Sprintf("%s %d, %d, %s", m[t.Month()-1], t.Day(), t.Year(), t.Format("3:04 PM MST"))
+type timeLayout struct{ full, date func(t time.Time, m [12]string) string }
+
+var timeLayouts = map[string]timeLayout{
+	"mdy": {
+		full: func(t time.Time, m [12]string) string {
+			return fmt.Sprintf("%s %d, %d, %s", m[t.Month()-1], t.Day(), t.Year(), t.Format("3:04 PM MST"))
+		},
+		date: func(t time.Time, m [12]string) string {
+			return fmt.Sprintf("%s %d, %d", m[t.Month()-1], t.Day(), t.Year())
+		},
 	},
-	"dmy": dayMonthYear,
+	"dmy": {full: dayMonthYear, date: dayMonthYearDate},
 }
 
 func init() { mustLoadLocales(localesJSON) }
@@ -101,7 +110,7 @@ func mustLoadLocales(data []byte) {
 		}
 		var m [12]string
 		copy(m[:], v.Months)
-		timeStyles[k] = timeStyle{months: m, layout: lay}
+		timeStyles[k] = timeStyle{months: m, layout: lay.full, date: lay.date}
 	}
 	if _, ok := timeStyles["en"]; !ok {
 		panic(`destination: locales.json: timeStyles needs the "en" fallback`)
@@ -222,4 +231,29 @@ func FormatTime(t time.Time, tz, locale string) (string, error) {
 		st = timeStyles["en"]
 	}
 	return st.layout(t.In(loc), st.months), nil
+}
+
+func dayMonthYearDate(t time.Time, m [12]string) string {
+	return fmt.Sprintf("%d de %s de %d", t.Day(), m[t.Month()-1], t.Year())
+}
+
+// FormatDate renders the calendar day of t in the IANA zone tz, without the
+// time of day, with the locale's long date ("en-US": "January 2, 2026";
+// "es-MX": "2 de enero de 2026"). Same zone, locale and fallback rules as
+// [FormatTime]: the zone decides the calendar day, unknown locales fall back
+// to "en", an invalid zone is an error.
+func FormatDate(t time.Time, tz, locale string) (string, error) {
+	if tz == "" || strings.EqualFold(tz, "local") {
+		return "", fmt.Errorf("%w: %q", ErrTimeZone, tz)
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return "", fmt.Errorf("%w: %q", ErrTimeZone, tz)
+	}
+	_, base, _ := splitLocale(locale)
+	st, ok := timeStyles[base]
+	if !ok {
+		st = timeStyles["en"]
+	}
+	return st.date(t.In(loc), st.months), nil
 }

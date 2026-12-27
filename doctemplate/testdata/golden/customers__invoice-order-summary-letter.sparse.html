@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="https://cdn.example.test/logo.png?v=1&amp;w=2" alt="" />
+      <div>
+        <div class="name">Brand legal_name &amp; Co &lt;x&gt;</div>
+        <div class="sub">Brand name &amp; Co &lt;x&gt; · RFC Brand tax_id &amp; Co &lt;x&gt;</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Resumen del pedido</h1>
+      <div class="folio">2026-12-01 04:05</div>
+    </div>
+  </div>
+
+  <table class="kv">
+    <tr><td class="k">Pedido</td><td>true</td></tr>
+    <tr><td class="k">Fecha pedido</td><td>2026-03-14 18:30</td></tr>
+    <tr><td class="k">Estado pedido</td><td></td></tr>
+    <tr><td class="k">Cliente</td><td>Línea 1 &gt; línea 2 (customer)</td></tr>
+    <tr><td class="k">RFC receptor</td><td>3.75</td></tr>
+    <tr><td class="k">Factura</td><td>folio-47</td></tr>
+    <tr><td class="k">UUID fiscal</td><td></td></tr>
+  </table>
+
+  <div class="amount-hero">
+    <span class="lbl">Total del pedido</span>
+    <span class="val"> </span>
+  </div>
+
+  <h2 class="sec">Productos</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>Producto</th>
+        <th class="center" style="width:18mm">Cantidad</th>
+        <th class="right" style="width:28mm">Precio</th>
+        <th class="right" style="width:28mm">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>
+      
+      <tr>
+        <td>42</td>
+        <td class="center">Línea 1 &gt; línea 2</td>
+        <td class="right">1234.5</td>
+        <td class="right">999999.995</td>
+      </tr>
+      
+      <tr>
+        <td>folio-12</td>
+        <td class="center">42</td>
+        <td class="right">12</td>
+        <td class="right">1.23e-05</td>
+      </tr>
+      
+    </tbody>
+  </table>
+
+  <div class="money">
+    <div class="row"><span>Subtotal</span><span>7</span></div>
+    <div class="row"><span>IVA</span><span>1234.5</span></div>
+    <div class="row"><span>Total factura</span><span></span></div>
+    <div class="row grand"><span>Saldo factura</span><span>12</span></div>
+  </div>
+
+  <h2 class="sec">Pagos</h2>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th style="width:36mm">Fecha</th>
+        <th>Método</th>
+        <th>Referencia</th>
+        <th class="right" style="width:28mm">Monto</th>
+      </tr>
+    </thead>
+    <tbody>
+      
+    </tbody>
+  </table>
+
+  <div class="fiscal-row">
+    <div class="meta">
+      <div><b>Folio fiscal (UUID)</b></div>
+      <div class="uuid"></div>
+      <div style="margin-top:6px"><b>Verificación SAT</b></div>
+      <div>https://example.test/x?a=1&amp;b=2</div>
+    </div>
+    <img src="data:image/png;base64,iVBORw0KGgo=" alt="QR SAT" />
+  </div>
+
+  <div class="foot">Brand name &amp; Co &lt;x&gt; · 2026-12-01 04:05 · Organización → Plantillas</div>
+</body>
+</html>

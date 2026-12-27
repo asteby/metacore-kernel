@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!--
+  Ticket de venta 80mm: branding, Code 128 del folio, estado mapeado, IVA.
+  No poner tokens mustache en este comentario: el abridor de line_items
+  se emparejaba con el cierre real y el tag salía impreso en el ticket.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+    <div class="muted">{{org.branding.tax_id}}</div>
+    <div class="muted">{{org.branding.address}}</div>
+    <div class="muted">{{org.branding.phone}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <div class="center doc-title">TICKET DE VENTA</div>
+  <div class="center status">{{record.state}}</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Folio:</span> {{record.number}}<br />
+    <span class="bold">Fecha:</span> {{record.order_date}}<br />
+    <span class="bold">Cliente:</span> {{record.customer}}<br />
+    <span class="bold">Vendedor:</span> {{record.seller}}<br />
+    <span class="bold">Vehículo:</span> {{record.subject_label}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <thead>
+      <tr>
+        <th class="col-qty">Cant</th>
+        <th>Descripción</th>
+        <th class="col-price">P.U.</th>
+        <th class="col-amt">Importe</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="col-qty">{{item.quantity}}</td>
+        <td class="item-name">{{item.product_name}}</td>
+        <td class="col-price" data-money>{{item.unit_price}}</td>
+        <td class="col-amt" data-money>{{item.subtotal}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <hr class="hr" />
+
+  <table class="totes">
+    <tr><td>Subtotal</td><td class="right" data-money>{{record.sub_total}}</td></tr>
+    <tr><td>IVA {{org.branding.tax_rate}}%</td><td class="right" data-money>{{record.tax_amount}}</td></tr>
+    <tr class="grand"><td>TOTAL</td><td class="right" data-money>{{record.total}}</td></tr>
+  </table>
+
+  <div class="center hint">Escanea el código en Caja para cobrar</div>
+
+  <hr class="hr" />
+
+  <div class="center foot">
+    <div>{{record.notes}}</div>
+    <div class="bold">¡Gracias por su compra!</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+  <script>
+    document.querySelectorAll("[data-money]").forEach(function (el) {
+      var n = parseFloat(String(el.textContent || "").replace(",", "."));
+      if (isFinite(n)) el.textContent = n.toFixed(2);
+    });
+  </script>
+</body>
+</html>

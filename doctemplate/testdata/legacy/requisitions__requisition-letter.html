@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- Requisición. Estándar ops: @print-theme letter -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · RFC {{org.branding.tax_id}}</div>
+        <div class="sub">{{org.branding.address}} · {{org.branding.phone}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Requisición</h1>
+      <div class="folio">Folio {{record.number}}</div>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div><b>Sucursal:</b> {{record.branch_id}}</div>
+    <div><b>Solicita:</b> {{record.requested_by}}</div>
+    <div><b>Fecha requerida:</b> {{record.needed_date}}</div>
+    <div><b>Estado:</b> <span class="badge badge-soft">{{record.status}}</span></div>
+  </div>
+
+  <table class="grid zebra">
+    <thead>
+      <tr>
+        <th class="col-qty">Cantidad</th>
+        <th>Unidad</th>
+        <th>Producto</th>
+        <th>Notas</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="col-qty num">{{item.quantity}}</td>
+        <td>{{item.unit}}</td>
+        <td>{{item.product_name}}</td>
+        <td>{{item.notes}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <div class="notes"><b>Notas:</b> {{record.notes}}</div>
+  <div class="sign"><div>Solicitó</div><div>Autorizó</div></div>
+  <div class="foot">{{org.branding.name}} · Generado {{now}} · Organización → Plantillas</div>
+</body>
+</html>

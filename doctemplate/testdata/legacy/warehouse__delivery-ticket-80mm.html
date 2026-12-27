@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Ticket de entrega / salida 80mm. Barcode del folio para confirmar entrega. -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <div class="center doc-title">ENTREGA / SALIDA</div>
+  <div class="center status">{{record.status}}</div>
+
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Folio almacén:</span> {{record.number}}<br />
+    <span class="bold">Venta:</span> {{record.sales_order_number}}<br />
+    <span class="bold">Cliente:</span> {{record.customer_name}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <thead>
+      <tr>
+        <th>Producto</th>
+        <th class="col-qty">Cant</th>
+        <th>Origen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="item-name">{{item.product_name}} {{item.variant_name}}</td>
+        <td class="col-qty">{{item.quantity}}</td>
+        <td>{{item.warehouse}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <div class="center hint">Documento de salida. Confirme entrega al cliente.</div>
+
+  <hr class="hr" />
+  <div class="center foot">
+    <div class="muted">Impreso: {{now}}</div>
+  </div>
+</body>
+</html>

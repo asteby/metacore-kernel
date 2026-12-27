@@ -330,3 +330,24 @@ func TestHostEmbedsPointerOmitempty(t *testing.T) {
 		t.Fatal("zero Destination value serialized")
 	}
 }
+
+func TestFormatDate(t *testing.T) {
+	at := time.Date(2026, 1, 1, 3, 30, 0, 0, time.UTC) // still Dec 31 in Mexico City
+	cases := []struct{ tz, locale, want string }{
+		{"America/Mexico_City", "es-MX", "31 de diciembre de 2025"},
+		{"America/New_York", "en-US", "December 31, 2025"},
+		{"UTC", "pt-BR", "1 de janeiro de 2026"},
+		{"UTC", "xx-YY", "January 1, 2026"}, // unknown locale falls back to en
+	}
+	for _, c := range cases {
+		got, err := FormatDate(at, c.tz, c.locale)
+		if err != nil || got != c.want {
+			t.Errorf("%s %s: got %q, %v want %q", c.tz, c.locale, got, err, c.want)
+		}
+	}
+	for _, tz := range []string{"", "local", "Mars/Olympus"} {
+		if _, err := FormatDate(at, tz, "en"); !errors.Is(err, ErrTimeZone) {
+			t.Errorf("tz %q: got %v", tz, err)
+		}
+	}
+}

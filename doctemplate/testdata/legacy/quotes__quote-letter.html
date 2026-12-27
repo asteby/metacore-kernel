@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<!-- Cotización. Estándar ops: @print-theme letter -->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="{{org.branding.logo_url}}" alt="" />
+      <div>
+        <div class="name">{{org.branding.legal_name}}</div>
+        <div class="sub">{{org.branding.name}} · {{org.branding.tax_id}}</div>
+        <div class="sub">{{org.branding.address}} · {{org.branding.phone}}</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Cotización</h1>
+      <div class="folio">Folio {{record.folio}}</div>
+      <div class="folio">{{now}}</div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div><b>Cliente:</b> {{record.customer}}</div>
+    <div><b>Sucursal:</b> {{record.branch}}</div>
+    <div><b>Vehículo:</b> {{record.vehicle_label}}</div>
+    {{#record.option_spec}}<div><b>Medida:</b> {{record.option_spec}}</div>{{/record.option_spec}}
+    {{#record.option_tier}}<div><b>Opción:</b> {{record.option_tier}}</div>{{/record.option_tier}}
+    <div><b>Moneda:</b> {{record.currency_code}}</div>
+    <div><b>Vigente hasta:</b> {{record.valid_until}}</div>
+    <div><b>Estado:</b> <span class="badge badge-soft">{{record.status}}</span></div>
+  </div>
+
+  <table class="grid zebra">
+    <thead>
+      <tr>
+        <th class="col-qty">Cant</th>
+        <th>Descripción</th>
+        <th class="num">P. Unitario</th>
+        <th class="col-qty num">Desc. %</th>
+        <th class="num">Importe</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#line_items}}
+      <tr>
+        <td class="col-qty num">{{item.qty}}</td>
+        <td>{{item.description}}</td>
+        <td class="num">{{item.unit_price}}</td>
+        <td class="num">{{item.discount_percent}}</td>
+        <td class="num">{{item.sub_total}}</td>
+      </tr>
+      {{/line_items}}
+    </tbody>
+  </table>
+
+  <table class="totes">
+    <tr><td>Subtotal</td><td class="num">{{record.sub_total}}</td></tr>
+    <tr><td>Impuestos</td><td class="num">{{record.tax_amount}}</td></tr>
+    <tr class="grand"><td>TOTAL</td><td class="num">{{record.total}}</td></tr>
+  </table>
+
+  <div class="validity"><b>Vigencia:</b> válida hasta {{record.valid_until}}</div>
+  <div class="notes"><b>Notas:</b> {{record.notes}}</div>
+  <div class="sign"><div>Elaboró</div><div>Aceptó el cliente</div></div>
+  <div class="foot">{{org.branding.name}} · Generado {{now}} · Organización → Plantillas</div>
+</body>
+</html>

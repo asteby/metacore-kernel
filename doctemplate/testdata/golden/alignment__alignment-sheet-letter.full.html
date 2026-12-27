@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: letter -->
+<style>
+  /* within_spec llega como true/false: se pinta como Sí / No sin depender del motor de plantillas. */
+  td.spec { text-align: center; font-size: 0; }
+  td.spec::after { font-size: 11px; font-weight: 600; }
+  td.spec[data-v="true"]::after { content: "Sí"; color: #15803d; }
+  td.spec[data-v="false"]::after { content: "No"; color: #b91c1c; }
+  .before { background: #f8fafc; }
+  .after { background: #f0fdf4; }
+  .legend { font-size: 10px; color: #64748b; margin-top: 4px; }
+  .lead { font-size: 11px; color: #475569; margin: 6px 0 10px; }
+</style>
+</head>
+<body>
+  <div class="head-commercial">
+    <div class="brand">
+      <img src="https://cdn.example.test/logo.png?v=1&amp;w=2" alt="" />
+      <div>
+        <div class="name">Brand legal_name &amp; Co &lt;x&gt;</div>
+        <div class="sub">Brand name &amp; Co &lt;x&gt; · Brand tax_id &amp; Co &lt;x&gt;</div>
+        <div class="sub">Brand address &amp; Co &lt;x&gt; · Brand phone &amp; Co &lt;x&gt;</div>
+      </div>
+    </div>
+    <div class="doc-title">
+      <h1>Hoja de alineación</h1>
+      <div class="folio">Orden Name of work_order</div>
+      <div class="folio">2026-03-14 18:30</div>
+    </div>
+  </div>
+
+  <div class="meta-row">
+    <div><b>Vehículo:</b> O&#39;Brien &amp; Sons &lt;b&gt; (vehicle)</div>
+    <div><b>Fecha del servicio:</b> 2026-03-14 18:30</div>
+    <div><b>Estatus:</b> <span class="badge badge-soft">true</span></div>
+  </div>
+
+  <div class="lead">Lecturas de caster, camber y toe (en grados) de cada rueda, antes y después de la alineación.</div>
+
+  <table class="grid zebra">
+    <thead>
+      <tr>
+        <th rowspan="2">Rueda</th>
+        <th colspan="2" class="num">Caster</th>
+        <th colspan="2" class="num">Camber</th>
+        <th colspan="2" class="num">Toe</th>
+        <th rowspan="2">En especificación</th>
+      </tr>
+      <tr>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+        <th class="num before">Antes</th>
+        <th class="num after">Después</th>
+      </tr>
+    </thead>
+    <tbody>
+      
+      <tr>
+        <td><b>folio-27</b></td>
+        <td class="num before">42</td>
+        <td class="num after">Taller &#34;El Güero&#34; S.A.</td>
+        <td class="num before">3.75</td>
+        <td class="num after">true</td>
+        <td class="num before">true</td>
+        <td class="num after">folio-37</td>
+        <td class="spec" data-v="3.75">3.75</td>
+      </tr>
+      
+      <tr>
+        <td><b>true</b></td>
+        <td class="num before">folio-7</td>
+        <td class="num after">42</td>
+        <td class="num before">Taller &#34;El Güero&#34; S.A.</td>
+        <td class="num after">3.75</td>
+        <td class="num before">3.75</td>
+        <td class="num after">true</td>
+        <td class="spec" data-v="Taller &#34;El Güero&#34; S.A.">Taller &#34;El Güero&#34; S.A.</td>
+      </tr>
+      
+      <tr>
+        <td><b>3.75</b></td>
+        <td class="num before">true</td>
+        <td class="num after">folio-7</td>
+        <td class="num before">42</td>
+        <td class="num after">Taller &#34;El Güero&#34; S.A.</td>
+        <td class="num before">O&#39;Brien &amp; Sons &lt;b&gt;</td>
+        <td class="num after">3.75</td>
+        <td class="spec" data-v="42">42</td>
+      </tr>
+      
+      <tr>
+        <td><b>Línea 1 &gt; línea 2</b></td>
+        <td class="num before">3.75</td>
+        <td class="num after">true</td>
+        <td class="num before">folio-7</td>
+        <td class="num after">42</td>
+        <td class="num before">42</td>
+        <td class="num after">O&#39;Brien &amp; Sons &lt;b&gt;</td>
+        <td class="spec" data-v="folio-47">folio-47</td>
+      </tr>
+      
+    </tbody>
+  </table>
+  <div class="legend">FL: delantera izquierda · FR: delantera derecha · RL: trasera izquierda · RR: trasera derecha.</div>
+
+  <div class="notes"><b>Observaciones:</b> 42</div>
+  <div class="sign"><div>Técnico</div><div>Recibí de conformidad (cliente)</div></div>
+  <div class="foot">Brand name &amp; Co &lt;x&gt; · Generado 2026-03-14 18:30 · Organización → Plantillas</div>
+</body>
+</html>

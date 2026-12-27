@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!--
+  Volante de autofactura 80mm: se imprime junto al ticket. El QR abre la página
+  pública donde el cliente captura los datos de su constancia y recibe su CFDI.
+  Sólo se imprime el QR si el enlace está vivo (sin token, vencido o apagado el
+  documento llega sin imagen).
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+<style>
+  .qr { width: 44mm; height: 44mm; margin: 2mm auto; display: block; }
+  .link { word-break: break-all; font-size: 7pt; }
+</style>
+</head>
+<body>
+  <div class="center">
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+
+  <hr class="hr" />
+
+  <div class="center doc-title">¿NECESITAS FACTURA?</div>
+  <div class="center">Escanea el código, captura los datos de tu constancia de situación fiscal y recibe tu CFDI por correo.</div>
+
+  <img class="qr" src="{{qr.record.public_url_autofactura}}" alt="" />
+
+  <div class="center link">{{record.public_url_autofactura}}</div>
+
+  <hr class="hr" />
+
+  <div class="center">
+    <span class="bold">Ticket:</span> {{record.folio}}<br />
+    <span class="bold">Total:</span> <span data-money>{{record.total}}</span> {{record.currency_code}}
+  </div>
+  {{#record.expires_at}}
+  <div class="center muted">Disponible hasta {{record.expires_at}}</div>
+  {{/record.expires_at}}
+
+  <hr class="hr" />
+  <div class="center muted">Ten a la mano tu RFC, tu régimen fiscal y tu código postal fiscal.</div>
+  <script>
+    document.querySelectorAll("[data-money]").forEach(function (el) {
+      var n = parseFloat(String(el.textContent || "").replace(",", "."));
+      if (isFinite(n)) el.textContent = n.toFixed(2);
+    });
+  </script>
+</body>
+</html>

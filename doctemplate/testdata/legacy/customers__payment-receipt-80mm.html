@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!--
+  Comprobante de pago 80mm. Método mapeado (efectivo/tarjeta/…), barcode de
+  la referencia o id para reimpresión / arqueo.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<!-- @print-theme: ticket -->
+</head>
+<body>
+  <div class="center">
+    <img class="logo" src="{{org.branding.logo_url}}" alt="" />
+    <div class="biz-name">{{org.branding.legal_name}}</div>
+    <div class="muted">{{org.branding.name}}</div>
+    <div class="muted">{{org.branding.tax_id}}</div>
+    <div class="muted">{{org.branding.phone}}</div>
+  </div>
+
+  <div class="center barcode">
+    <img src="{{record.barcode_img}}" alt="" />
+    <div class="mono">{{record.barcode}}</div>
+  </div>
+
+  <hr class="hr" />
+  <div class="center doc-title">COMPROBANTE DE PAGO</div>
+  <hr class="hr" />
+
+  <div>
+    <span class="bold">Referencia:</span> {{record.reference}}<br />
+    <span class="bold">Fecha:</span> {{record.payment_date}}<br />
+    <span class="bold">Cliente:</span> {{record.customer}}<br />
+    <span class="bold">Método:</span> {{record.method}}
+  </div>
+
+  <hr class="hr" />
+
+  <table>
+    <tr class="grand">
+      <td>MONTO</td>
+      <td class="right">{{record.amount}} {{record.currency_code}}</td>
+    </tr>
+  </table>
+
+  <hr class="hr" />
+
+  <div class="center foot">
+    <div>{{record.notes}}</div>
+    <div class="bold">¡Gracias por su pago!</div>
+    <div class="muted">{{org.branding.name}}</div>
+  </div>
+</body>
+</html>

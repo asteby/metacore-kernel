@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cotizacion</title>
+<style>
+@page { size: A4; margin: 14mm; }
+:root { --accent: #1d4ed8; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #111; font-family: Georgia, "Times New Roman", Times, serif; font-size: 10.5pt; line-height: 1.4; }
+.doc { width: auto; margin: 0 auto; }
+.doc-header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; border-bottom: 2px solid var(--accent); padding-bottom: 8px; }
+.logo { max-height: 64px; max-width: 160px; }
+.company-name { margin: 0; font-weight: 700; font-size: 1.2em; }
+.company-line { margin: 0; color: #444; }
+.doc-title { flex-basis: 100%; margin: 4px 0 0; font-size: 1.4em; color: var(--accent); }
+table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+caption { text-align: left; font-weight: 700; padding-bottom: 4px; }
+th, td { padding: 4px 6px; text-align: left; vertical-align: top; }
+.lines thead th { background: var(--accent); color: #fff; }
+.lines tbody td { border-bottom: 1px solid #ddd; }
+.fields th { width: 35%; font-weight: 600; color: #444; }
+.cols-2 { display: flex; gap: 16px; }
+.cols-2 table { flex: 1; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.totals { width: auto; margin-left: auto; min-width: 45%; }
+.totals th { font-weight: 600; text-align: right; }
+.totals .emph th, .totals .emph td { font-weight: 700; border-top: 2px solid var(--accent); }
+.text { margin: 8px 0; }
+.text-small { font-size: 0.85em; color: #444; }
+.text-heading { margin: 12px 0 4px; color: var(--accent); }
+.qr { margin: 8px 0; text-align: center; }
+.qr img { display: block; margin: 0 auto; }
+.spacer-sm { height: 6px; } .spacer-md { height: 14px; } .spacer-lg { height: 28px; }
+.doc-footer { margin-top: 16px; border-top: 1px solid #ccc; padding-top: 6px; font-size: 0.85em; color: #444; }
+.legal-text { margin: 4px 0 0; }
+</style>
+</head>
+<body class="paper-a4">
+<main class="doc">
+<header class="doc-header"><img class="logo" src="data:image/png;base64,iVBORw0KGgo=" alt="Taller &lt;Norte&gt; &amp; Hijos"><div class="company"><p class="company-name">Taller &lt;Norte&gt; &amp; Hijos</p><p class="company-line">Taller Norte SA de CV</p><p class="company-line">Tax ID TNO010101AA1</p><p class="company-line">Av. Principal 100, Leon</p><p class="company-line">+52 477 000 0000</p><p class="company-line">ventas@example.test</p></div><h1 class="doc-title">Cotizacion</h1></header>
+<div class="cols-2"><table class="fields"><tbody><tr><th scope="row">Folio</th><td>Q-0042</td></tr><tr><th scope="row">Fecha</th><td>31 de diciembre de 2025</td></tr><tr><th scope="row">Cliente</th><td>Ana &#34;La Jefa&#34; Perez</td></tr></tbody></table><table class="fields"><tbody><tr><th scope="row">Vigencia</th><td>31 de enero de 2026, 12:00 CST</td></tr><tr><th scope="row">Anticipo</th><td class="num">$500.00</td></tr></tbody></table></div>
+<div class="spacer spacer-md" aria-hidden="true"></div>
+<table class="lines"><caption>Conceptos</caption><thead><tr><th scope="col">Descripcion</th><th scope="col">Cant.</th><th scope="col" class="num">Precio</th><th scope="col" class="num">Importe</th></tr></thead><tbody><tr><td>Alineacion &lt;4 ruedas&gt;</td><td>1</td><td class="num">$450.00</td><td class="num">$450.00</td></tr><tr><td>Balanceo &#123;&#123;record.number}}</td><td>4</td><td class="num">$137.63</td><td class="num">$550.50</td></tr></tbody></table>
+<table class="totals"><tbody><tr><th scope="row">Subtotal</th><td class="num">$1,000.50</td></tr><tr><th scope="row">IVA</th><td class="num">$160.08</td></tr><tr class="emph"><th scope="row">Total</th><td class="num">$1,160.58</td></tr></tbody></table>
+<p class="text text-small">Precios en pesos mexicanos.<br>Vigente 30 dias.</p>
+<p class="text">Clausula para Mexico.</p>
+<figure class="qr"><img src="data:image/png;base64,QR(https://quotes.example.test/q/42?x=1&amp;y=2)" alt="Ver en linea" width="120" height="120"><figcaption>Ver en linea</figcaption></figure>
+<footer class="doc-footer"><p class="company-line">Taller Norte SA de CV</p><p class="company-line">Tax ID TNO010101AA1</p><p class="company-line">Av. Principal 100, Leon</p><p class="legal-text">Documento sin validez fiscal.</p></footer>
+</main>
+</body>
+</html>
