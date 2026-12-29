@@ -159,6 +159,56 @@ A host that cannot resolve a predicate (an older host that does not know
 `connector_connected`) treats it as **met**: an upgrade must never make every
 button vanish. See `v3.Condition.SatisfiedBy` and `UnmetPolicy`.
 
+## Organization-level fields: `visible_for`
+
+A column (`models[].columns[]`) or a form section
+(`models[].form_layout.sections[]`) may declare `visible_for`: it is relevant
+only when the organization has **any** of the listed addons enabled **or any**
+of the listed capabilities provided. Example: a catalog addon keeps the parcel
+dimensions of a product in one section, useful only to organizations that ship.
+
+```json
+"columns": [
+  { "name": "ships_alone", "type": "boolean", "default": false, "section": "shipping",
+    "visible_when": { "field": "kind", "equals": "physical" } },
+  { "name": "weight_kg", "type": "numeric", "section": "shipping" },
+  { "name": "bin_location", "type": "text",
+    "visible_for": { "addons": ["warehouse"] } }
+],
+"form_layout": {
+  "mode": "sections",
+  "sections": [
+    { "key": "shipping", "title": "products.sections.shipping", "collapsed": true,
+      "visible_for": { "addons": ["warehouse"], "capabilities": ["commerce.shipping.rates"] } }
+  ]
+}
+```
+
+A field is shown when its own `visible_for` **and** its section's `visible_for`
+**and** its own `visible_when` **and** its section's `visible_when` all hold.
+Each layer resolves a different part:
+
+| layer | what it does |
+| --- | --- |
+| manifest | declares the predicate; keys are soft references, so an addon or capability this manifest does not declare is allowed |
+| kernel | validates it and carries it to `manifest.ColumnDef` / `manifest.FormSectionDef` under the same key; it does **not** evaluate it nor add it to the served metadata. The DDL and write planes ignore it: the column always exists |
+| host | resolves it per organization with `v3.VisibleFor.SatisfiedBy` and marks the served fields. If it cannot answer (no resolver, lookup error) the predicate counts as **met** |
+| client (SDK) | never evaluates `visible_for`; it only honours the host's mark. It does evaluate `visible_when`, against the live form values |
+
+Existing data is never hidden by it: a field that already holds a value stays
+visible in an organization that does not meet the predicate.
+
+The validator rejects `visible_for` when it is empty or has blank or repeated
+keys; on a `not_null` column without `default` (unless `readonly`), and on a
+section containing one, because hiding it would block the create form; in
+`connectors[].form_layout` and `edge_devices[].form_layout`; on a section of a
+`form_layout` with `mode: "steps"`; and on the columns or sections of a model
+with `extends` and on `models[].extensions[].columns[]`, which already appear
+only when their addon is enabled.
+
+A kernel that predates this key rejects the whole manifest, so an addon that
+uses it must raise its `kernel` floor in `compatibility.requires`.
+
 ## Tenancy
 
 ```json
@@ -282,6 +332,7 @@ release added:
 | unreleased | `frontend.pages[]` (federated pages: key, path, expose, layout `shell`\|`immersive`, title, permission, requires, shares, budget_kb, breadcrumbs) + `frontend.sdk`; `NavItem.view_type` gains `map`\|`timeline`\|`calendar`\|`chart`\|`split` configured by `NavItem.view`; `models[].detail.panels[]`; `compatibility.host_capabilities`. UI host capabilities (`ui.pages`, `ui.embedded_pages`, `ui.views.*`, `ui.detail_panels`, `ui.maps`, `ui.charts`) are implied by use. See [`docs/ui-pages-and-views.md`](../../ui-pages-and-views.md). New `FrontendPage` / `PageBreadcrumb` / `NavView` / `MapView` / `MapPoint` / `MapLayer` / `MapRoute` / `TimelineView` / `TimelineSource` / `CalendarView` / `ChartView` / `SplitView` / `ModelDetail` / `DetailPanel` / `RelationPanel` / `StatsPanel` / `StatItem` types. |
 | unreleased | `models[].option_display` + top-level `option_metrics[]` — declarative picker presentation (title, subtitle, image, trailing metrics with format and tone, badges) and computed values other addons contribute to it (see [Option display](#option-display)). New `OptionDisplay` / `OptionTrailing` / `OptionTone` / `OptionDisplayCondition` / `OptionBadge` / `OptionMetric` types. |
 | next | Mail-platform wave 0 (one schema release, all optional): `contributions.setup[]` (guided resumable setup flows: `SetupFlow`/`SetupStep` kind `check\|form\|action\|records\|custom`, `depends_on`, `skip_when`, `poll`), `contributions.health` (`HealthProbe`), `settings[].visible_when` + `settings[].write_only` (also on `connectors[].credentials[]`), `runtime.native_service.ingress.kind: "tcp"` + `ingress.listeners[]` (public TCP ports, `proxy_protocol`), `network.egress` `*:<port>` for ports 25/110/143/465/587/993/995, capability kind `domain:manage`. See `docs/setup-flows.md`, `docs/org-domains.md`, `docs/rfcs/002-native-service-runtime.md`. Example: `examples/addon-setup-example.json`. |
+| unreleased | `models[].columns[].visible_for` + `models[].form_layout.sections[].visible_for` — organization-level visibility by enabled addon or provided capability, resolved by the host (see [Organization-level fields](#organization-level-fields-visible_for)). New `VisibleFor` type. |
 
 `metadata.i18n` and `metadata.countries` slot into the `metadata` block:
 

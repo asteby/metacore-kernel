@@ -2052,6 +2052,8 @@ func validateDoc(raw []byte, opts Options, warnings *[]string) error {
 	errs = append(errs, validatePipelineRuntime(&m)...)
 	// Connector setup blocks (webhook_url / instructions / action).
 	errs = append(errs, validateFormBlocks(&m)...)
+	// Org-level visibility of columns and form sections (visible_for_validate.go).
+	errs = append(errs, validateVisibleFor(&m)...)
 	// Per-user desktop agents (distinct from edge_devices hardware pairing).
 	errs = append(errs, validateDesktopClients(&m)...)
 
