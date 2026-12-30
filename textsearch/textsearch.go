@@ -36,13 +36,13 @@ func Widen(q string) string {
 	return q[:i+1] + Singular(q[i+1:])
 }
 
-// Synonyms maps a word the user types to the word the catalog uses.
+// Synonyms maps a word or phrase the user types to what the catalog uses.
 type Synonyms map[string]string
 
 // ParseSynonyms reads "typed = catalog" pairs separated by new lines, commas or
-// semicolons. fold normalizes both sides (lowercase, accents); nil lowercases.
-// Keys are stored singular, so one pair covers both forms. Malformed pairs are
-// skipped.
+// semicolons. The typed side may be a phrase ("pastillas de freno = balatas").
+// fold normalizes both sides (lowercase, accents); nil lowercases. Keys are
+// stored singular, so one pair covers both forms. Malformed pairs are skipped.
 func ParseSynonyms(text string, fold func(string) string) Synonyms {
 	if fold == nil {
 		fold = strings.ToLower
@@ -50,17 +50,26 @@ func ParseSynonyms(text string, fold func(string) string) Synonyms {
 	out := Synonyms{}
 	for _, pair := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == ',' || r == ';' }) {
 		from, to, ok := strings.Cut(pair, "=")
-		from, to = fold(strings.TrimSpace(from)), fold(strings.TrimSpace(to))
-		if !ok || from == "" || to == "" || strings.ContainsAny(from, " \t") {
+		key, to := synonymKey(strings.Fields(from), fold), fold(strings.TrimSpace(to))
+		if !ok || key == "" || to == "" {
 			continue
 		}
-		out[Singular(from)] = to
+		out[key] = to
 	}
 	return out
 }
 
-// Apply replaces each word of q that has a synonym (singular or plural). Words
-// without one are kept as typed. fold must match the one given to ParseSynonyms.
+func synonymKey(words []string, fold func(string) string) string {
+	key := make([]string, len(words))
+	for i, w := range words {
+		key[i] = Singular(fold(w))
+	}
+	return strings.Join(key, " ")
+}
+
+// Apply replaces each word or phrase of q that has a synonym (singular or
+// plural), longest phrase first. The rest is kept as typed. fold must match the
+// one given to ParseSynonyms.
 func (s Synonyms) Apply(q string, fold func(string) string) string {
 	if len(s) == 0 {
 		return q
@@ -68,11 +77,25 @@ func (s Synonyms) Apply(q string, fold func(string) string) string {
 	if fold == nil {
 		fold = strings.ToLower
 	}
-	words := strings.Fields(q)
-	for i, w := range words {
-		if to, ok := s[Singular(fold(w))]; ok {
-			words[i] = to
-		}
+	longest := 1
+	for key := range s {
+		longest = max(longest, strings.Count(key, " ")+1)
 	}
-	return strings.Join(words, " ")
+	words := strings.Fields(q)
+	out := make([]string, 0, len(words))
+	for i := 0; i < len(words); {
+		n := min(longest, len(words)-i)
+		for ; n > 0; n-- {
+			if to, ok := s[synonymKey(words[i:i+n], fold)]; ok {
+				out = append(out, to)
+				break
+			}
+		}
+		if n == 0 {
+			out = append(out, words[i])
+			n = 1
+		}
+		i += n
+	}
+	return strings.Join(out, " ")
 }
