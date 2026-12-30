@@ -1591,6 +1591,9 @@ type FormSectionDef struct {
 	Description string          `json:"description,omitempty"`
 	Collapsed   bool            `json:"collapsed,omitempty"`
 	VisibleWhen *VisibleWhenDef `json:"visible_when,omitempty"`
+	// VisibleFor carries the v3 FormSection.visible_for org-level predicate for
+	// the HOST to resolve; the kernel does not serve it. Nil = every org.
+	VisibleFor *v3.VisibleFor `json:"visible_for,omitempty"`
 	// Assist is the AI-assisted step declaration (v3 FormSection.Assist),
 	// carried through to the served form_layout.
 	Assist *FormAssistDef `json:"assist,omitempty"`
@@ -2102,6 +2105,12 @@ type ColumnDef struct {
 	// SDK shows/hides the field against the live form values. Pure UI metadata;
 	// the DDL plane ignores it. Nil = always visible.
 	VisibleWhen *VisibleWhenDef `json:"visible_when,omitempty"`
+
+	// VisibleFor carries the v3 Column.visible_for org-level predicate for the
+	// HOST to resolve against its enabled addons and capabilities; the kernel
+	// does not project it onto modelbase nor serve it, and the DDL/write planes
+	// ignore it. Nil = relevant for every organization.
+	VisibleFor *v3.VisibleFor `json:"visible_for,omitempty"`
 
 	// Section carries the v3 Column.section through the v3 → host conversion so
 	// form derivation (DeriveFormFields) projects it onto the served

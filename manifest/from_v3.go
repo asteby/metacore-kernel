@@ -626,6 +626,7 @@ func mapModels(in []v3.Model) []ModelDefinition {
 						Description: c.Description, Tooltip: c.Tooltip,
 						CellStyle: c.Display, StyleConfig: c.DisplayConfig,
 						Visibility: c.Visibility, ReadPermission: c.ReadPermission,
+						VisibleFor: c.VisibleFor,
 					})
 				}
 				continue
@@ -722,6 +723,9 @@ func mapModels(in []v3.Model) []ModelDefinition {
 				// conditional-visibility predicate onto the served FieldDef and the
 				// SDK shows/hides the field against the live form values. Pure UI.
 				VisibleWhen: mapVisibleWhen(c.VisibleWhen),
+				// VisibleFor rides through as declared: the host resolves it per
+				// organization (the kernel never serves it).
+				VisibleFor: c.VisibleFor,
 				// Section rides through so form derivation projects the field's
 				// form_layout section/step key onto the served FieldDef. Pure UI.
 				Section: c.Section,
@@ -1515,6 +1519,7 @@ func mapFormLayout(fl *v3.FormLayout) *FormLayoutDef {
 			Description: s.Description,
 			Collapsed:   s.Collapsed,
 			VisibleWhen: mapVisibleWhen(s.VisibleWhen),
+			VisibleFor:  s.VisibleFor,
 			Assist:      mapFormAssist(s.Assist),
 		})
 	}

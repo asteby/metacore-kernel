@@ -1791,6 +1791,10 @@
         "visible_when": {
           "$ref": "#/$defs/VisibleWhen"
         },
+        "visible_for": {
+          "$ref": "#/$defs/VisibleFor",
+          "description": "ORG-LEVEL relevance of the column. Combined by AND with visible_when and with the predicates of its section. Not allowed on a not_null column without default (unless readonly), nor on extension columns."
+        },
         "searchable": {
           "type": "boolean",
           "description": "Index this column (btree) and offer it as a list filter/facet. Scalar column types only."
@@ -1857,6 +1861,10 @@
         "visible_when": {
           "$ref": "#/$defs/VisibleWhen",
           "description": "CONDITIONAL VISIBILITY for the whole section: the SDK hides the entire block (all its fields) when the predicate is false against the live form values, using the same {field, equals?, in?} shape as a column's visible_when. Pure UI metadata."
+        },
+        "visible_for": {
+          "$ref": "#/$defs/VisibleFor",
+          "description": "ORG-LEVEL relevance of the whole section. Combined by AND with visible_when. Only valid in models[].form_layout with mode 'sections', on a model without extends, and when the section holds no not_null column without default (unless readonly)."
         },
         "assist": {
           "$ref": "#/$defs/FormAssist",
@@ -1964,6 +1972,34 @@
             "$ref": "#/$defs/FormSection"
           },
           "description": "Ordered list of sections (mode 'sections') or steps (mode 'steps')."
+        }
+      }
+    },
+    "VisibleFor": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "ORG-LEVEL visibility predicate for a column or a form section: relevant only when the organization has ANY of the listed addons enabled OR ANY of the listed capabilities provided. Resolved by the host, never by the client; existing data is never hidden by it; the DDL and write planes ignore it. Keys are soft references: they need not be declared by this manifest.",
+      "properties": {
+        "addons": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "description": "Addon keys; any one enabled in the organization is enough (e.g. 'warehouse')."
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Capability keys; any one provided by an enabled addon is enough (e.g. 'commerce.shipping.rates')."
         }
       }
     },

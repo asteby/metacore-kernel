@@ -11,6 +11,7 @@ package v3
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/asteby/metacore-kernel/runtime/native"
@@ -1513,6 +1514,17 @@ type Column struct {
 	// Empty = always visible. Optional.
 	VisibleWhen *VisibleWhen `json:"visible_when,omitempty"`
 
+	// VisibleFor declares ORG-LEVEL relevance for this column: it only matters
+	// to organizations that have any of the listed addons enabled or any of the
+	// listed capabilities provided (see VisibleFor). It combines with
+	// VisibleWhen, and with both predicates of the column's section, by AND.
+	// The host resolves it, never the client; existing data is never hidden by
+	// it; the DDL and write planes ignore it. Not allowed on a not_null column
+	// without default (unless readonly) nor on extension columns. Shape:
+	//   "visible_for": {"addons": ["warehouse"], "capabilities": ["commerce.shipping.rates"]}
+	// Nil = relevant for every organization. Optional.
+	VisibleFor *VisibleFor `json:"visible_for,omitempty"`
+
 	// Searchable asks the installer for a btree index on this column and makes
 	// it a list filter / facet candidate. Meant for extension characteristics
 	// (a tire's rim diameter) that are searched by value. Scalar types only.
@@ -1669,6 +1681,46 @@ type VisibleWhen struct {
 	Class string `json:"class,omitempty"`
 }
 
+// VisibleFor is an ORG-level visibility predicate for a column or a form
+// section: relevant only when the organization has ANY of the listed addons
+// enabled OR ANY of the listed capabilities provided.
+//
+//   - It is organization-level: it says nothing about the record being edited
+//     (that is VisibleWhen). The two combine by AND: visible_for AND the
+//     field's visible_when AND the section's visible_when.
+//   - The HOST resolves it against its own installation state, never the
+//     client; the kernel carries it through the v3 → host conversion
+//     (manifest.ColumnDef / manifest.FormSectionDef) and does not serve it.
+//   - Existing data is never hidden by it: a field that holds a value stays
+//     visible even when the predicate is not met.
+//   - The DDL and write planes ignore it: the column always exists and accepts
+//     writes.
+//
+// Keys are SOFT references: an addon or capability this manifest does not
+// declare is allowed.
+type VisibleFor struct {
+	// Addons lists addon keys; any one enabled in the organization is enough.
+	Addons []string `json:"addons,omitempty"`
+	// Capabilities lists capability keys (e.g. "commerce.shipping.rates"); any
+	// one provided by an enabled addon is enough.
+	Capabilities []string `json:"capabilities,omitempty"`
+}
+
+// SatisfiedBy reports whether the predicate holds for an organization. addon
+// answers "is this addon enabled", capability "is this capability provided".
+// A nil or empty predicate always holds. It FAILS OPEN: a non-empty list whose
+// resolver is nil (a host that cannot answer it) counts as met, so an upgrade
+// never makes fields vanish.
+func (v *VisibleFor) SatisfiedBy(addon func(string) bool, capability func(string) bool) bool {
+	if v == nil || (len(v.Addons) == 0 && len(v.Capabilities) == 0) {
+		return true
+	}
+	if (len(v.Addons) > 0 && addon == nil) || (len(v.Capabilities) > 0 && capability == nil) {
+		return true
+	}
+	return slices.ContainsFunc(v.Addons, addon) || slices.ContainsFunc(v.Capabilities, capability)
+}
+
 // FormLayout declares declarative GROUPING for the model's native create/edit
 // form. Mode "sections" renders the Sections as titled, collapsible blocks on a
 // single scroll; mode "steps" renders them as a step-by-step wizard (the SDK
@@ -1711,6 +1763,13 @@ type FormSection struct {
 	// the v3 → host conversion onto the served form_layout; the SDK does the
 	// actual show/hide. Nil = always visible.
 	VisibleWhen *VisibleWhen `json:"visible_when,omitempty"`
+	// VisibleFor declares ORG-LEVEL relevance for the whole section, with the
+	// SAME shape and rules as Column.VisibleFor: combined with VisibleWhen by
+	// AND, resolved by the host and never by the client, never hides existing
+	// data, ignored by the DDL and write planes. Only valid in a model's
+	// form_layout with mode "sections" (not in steps, connectors[],
+	// edge_devices[] or a model with extends). Nil = every organization.
+	VisibleFor *VisibleFor `json:"visible_for,omitempty"`
 	// Assist declares an AI-ASSISTED step: the SDK renders a provider-driven
 	// panel inside this section (button or auto-run) that sends the listed
 	// input fields to the host's assist provider and merges the returned
