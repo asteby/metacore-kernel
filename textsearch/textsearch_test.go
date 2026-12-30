@@ -33,3 +33,19 @@ func TestSynonyms(t *testing.T) {
 		t.Errorf("malformed pairs kept: %v", s)
 	}
 }
+
+func TestPhraseSynonyms(t *testing.T) {
+	s := ParseSynonyms("pastillas = balatas\npastillas de freno = balatas\nbalatas de freno=balatas", nil)
+	for in, want := range map[string]string{
+		"pastillas de freno":             "balatas",
+		"Pastilla de frenos delanteras": "balatas delanteras",
+		"balatas de freno versa":        "balatas versa",
+		"pastillas versa":               "balatas versa",
+		"discos de freno":               "discos de freno",
+		"pastillas de":                  "balatas de",
+	} {
+		if got := s.Apply(in, nil); got != want {
+			t.Errorf("Apply(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
