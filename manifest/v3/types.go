@@ -173,6 +173,12 @@ type Manifest struct {
 	// metric" — never to an error — without it. See OptionMetric.
 	OptionMetrics []OptionMetric `json:"option_metrics,omitempty"`
 
+	// ViewProfiles are this addon's presentation templates, keyed by kind of
+	// business ("standard" = the base): which fields of its models are shown,
+	// one tap away or off. Only valid on kind=Addon. Pure UI metadata: the host
+	// resolves it per organization. See ViewProfile. Empty = none (the default).
+	ViewProfiles map[string]ViewProfile `json:"view_profiles,omitempty"`
+
 	Signature *Signature `json:"signature,omitempty"`
 }
 

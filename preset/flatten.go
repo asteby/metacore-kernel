@@ -290,6 +290,7 @@ var MergeStrategies = map[string]Strategy{
 	"terminology":        {Kind: MergePatch},
 	"settings":           {Kind: MergePatch},
 	"appliance":          {Kind: MergePatch},
+	"view_profile":       {Kind: MergePatch},
 	"onboarding":         {Kind: MergeReplace},
 	"roles":              {Kind: MergeKeyed, KeyFields: []string{"key"}, AltKeyFields: [][]string{{"name"}, {"slug"}}, UnionFields: []string{"permissions"}},
 	"categories":         {Kind: MergeKeyed, KeyFields: []string{"name"}},

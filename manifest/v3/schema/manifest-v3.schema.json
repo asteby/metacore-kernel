@@ -193,6 +193,16 @@
         "$ref": "#/$defs/OptionCatalog"
       }
     },
+    "view_profiles": {
+      "type": "object",
+      "description": "Presentation templates of an Addon, keyed by kind of business: which fields of its models are shown (main), one tap away (secondary) or off. 'standard' is the base that applies to every organization; 'complete' is reserved for the host; every other key is open. Presentation only: it never deletes data nor grants access. Resolved by the host per organization.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{1,39}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ViewProfile"
+      }
+    },
     "signature": {
       "$ref": "#/$defs/Signature"
     }
@@ -1972,6 +1982,109 @@
             "$ref": "#/$defs/FormSection"
           },
           "description": "Ordered list of sections (mode 'sections') or steps (mode 'steps')."
+        }
+      }
+    },
+    "ViewProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "models"
+      ],
+      "description": "One presentation template.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "i18n key of the addon, or text."
+        },
+        "description": {
+          "type": "string",
+          "description": "i18n key of the addon, or text."
+        },
+        "models": {
+          "type": "object",
+          "description": "Keyed by '<addon_key>.<ModelKey>': an own model, or one this manifest extends (then only the fields it contributes, by their own name).",
+          "additionalProperties": {
+            "$ref": "#/$defs/ViewModel"
+          }
+        }
+      }
+    },
+    "ViewModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Blocks per surface. A surface takes a field from the first block that names it: table = table, all; card = card, table, all; form = form, all; detail = detail, form, all.",
+      "properties": {
+        "all": {
+          "$ref": "#/$defs/ViewSurface",
+          "description": "Every surface that does not name the field itself."
+        },
+        "table": {
+          "$ref": "#/$defs/ViewSurface",
+          "description": "The list."
+        },
+        "card": {
+          "$ref": "#/$defs/ViewSurface",
+          "description": "The phone card."
+        },
+        "form": {
+          "$ref": "#/$defs/ViewSurface",
+          "description": "The create/edit form."
+        },
+        "detail": {
+          "$ref": "#/$defs/ViewSurface",
+          "description": "The record view."
+        }
+      }
+    },
+    "ViewSurface": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Field lists of one surface. A name is a column, 'relation:<name>' for an embedded relation, or the key of a relation summary.",
+      "properties": {
+        "main": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Shown."
+        },
+        "secondary": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "One tap away."
+        },
+        "off": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Not offered to the organization. Not allowed in the 'standard' profile, nor for a not_null column without default in the form."
+        },
+        "order": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Fields that go first, in this order; the others keep their current one."
+        },
+        "rest": {
+          "type": "string",
+          "enum": [
+            "main",
+            "secondary"
+          ],
+          "description": "Level of the fields nobody names. Default 'main'."
         }
       }
     },

@@ -201,6 +201,41 @@ func TestMergeDefaults(t *testing.T) {
 	}
 }
 
+// The overlay's view_profile is a merge patch: lists are replaced whole, null
+// drops a block, and an overlay that changes the profile clears the base's
+// models with null (they were written for the base's profile).
+func TestMergeDefaultsViewProfile(t *testing.T) {
+	const base = `{"view_profile": {"profile": "retail", "models": {
+		"shop.Product": {"all": {"off": ["weight", "color"]}, "form": {"main": ["sku"]}},
+		"shop.Order": {"table": {"rest": "secondary"}}
+	}}}`
+	for _, tc := range []struct{ name, base, overlay, want string }{
+		{"base only", base, `{}`, base},
+		{"overlay only", `{}`, `{"view_profile": {"profile": "web"}}`, `{"view_profile": {"profile": "web"}}`},
+		{"lists replaced, blocks dropped", base,
+			`{"view_profile": {"models": {"shop.Product": {"all": {"off": ["color"]}, "form": null}, "shop.Lot": {"all": {"secondary": ["code"]}}}}}`,
+			`{"view_profile": {"profile": "retail", "models": {
+				"shop.Product": {"all": {"off": ["color"]}},
+				"shop.Order": {"table": {"rest": "secondary"}},
+				"shop.Lot": {"all": {"secondary": ["code"]}}
+			}}}`},
+		{"another profile", base, `{"view_profile": {"profile": "web", "models": null}}`, `{"view_profile": {"profile": "web"}}`},
+		{"removed", base, `{"view_profile": null}`, `{}`},
+	} {
+		b := decode(t, tc.base)
+		if got := MergeDefaults(b, decode(t, tc.overlay)); !reflect.DeepEqual(got, decode(t, tc.want)) {
+			g, _ := json.MarshalIndent(got, "", " ")
+			t.Errorf("%s:\n%s", tc.name, g)
+		}
+		if !reflect.DeepEqual(b, decode(t, tc.base)) {
+			t.Errorf("%s: base mutated", tc.name)
+		}
+	}
+	if st := MergeStrategies["view_profile"]; st.Kind != MergePatch {
+		t.Errorf("strategy = %q", st.Kind)
+	}
+}
+
 func TestInlineFiles(t *testing.T) {
 	files := map[string]string{
 		"defaults/roles.json": `[{"name": "cajero"}]`,
