@@ -163,6 +163,7 @@ Reglas:
 | `records` | filas semilla de modelos de addon: `{"kiosk.KioskProfile": {"key": "code", "rows": [...]}}` | por `(modelo, valor de key)` | genérico, igual que `Model.Seed` |
 | `onboarding` | contexto, chips y preguntas | **reemplazo** completo si el overlay lo trae | wizard |
 | `appliance` | perfil del appliance | merge-patch | `cmd/appliance` |
+| `view_profile` | `{profile, models?}`: giro elegido y ajustes de campos (`docs/spec/v3/README.md`, "View profiles") | merge-patch; las listas se reemplazan enteras; si el overlay cambia `profile`, `models: null` quita los ajustes de la base | `org_view_settings` |
 | `*_file` | ruta a un JSON del bundle | se **inlinea** antes del merge; si ya hay inline, gana el inline | kernel (§3.3) |
 
 Detalles:

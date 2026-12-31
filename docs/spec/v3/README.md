@@ -209,6 +209,95 @@ only when their addon is enabled.
 A kernel that predates this key rejects the whole manifest, so an addon that
 uses it must raise its `kernel` floor in `compatibility.requires`.
 
+## View profiles: `view_profiles`
+
+An addon may ship **presentation templates**, one per kind of business, so an
+organization opens short lists and short forms without configuring anything.
+Each field of each model has one of three levels per surface:
+
+| level | meaning |
+| ----- | ------- |
+| `main` | shown |
+| `secondary` | one tap away ("more fields", the column chooser) |
+| `off` | not offered to the organization, not even in the column chooser; only the configuration brings it back |
+
+```jsonc
+"view_profiles": {
+  "standard": {                               // base: applies to every organization
+    "label": "shop.view_profile.standard",    // i18n key or text
+    "models": {
+      "shop.Product": {                       // always "<addon_key>.<ModelKey>"
+        "table": { "main": ["name", "sku", "price"], "rest": "secondary", "order": ["name", "sku", "price"] },
+        "form":  { "main": ["name", "sku", "price"], "rest": "secondary" }
+      }
+    }
+  },
+  "online_store": {                           // on top of "standard", only for that kind of business
+    "models": { "shop.Product": { "all": { "off": ["shelf", "relation:packs"] }, "form": { "main": ["published"] } } }
+  }
+}
+```
+
+**Keys.** The profile key matches `^[a-z][a-z0-9_]{1,39}$` and is open: a new
+kind of business needs no kernel or host change. `standard` is the base and
+`complete` ("everything, as without profiles") is reserved for the host. By
+convention addons use `grocery`, `retail_pos`, `online_store`, `workshop` and
+`messaging`, so one choice reaches every addon.
+
+**Surfaces and blocks.** A model has the optional blocks `all`, `table`, `card`,
+`form` and `detail`; a block has the optional keys `main`, `secondary`, `off`
+(lists of fields), `order` (fields that go first) and `rest` (`main` by default,
+or `secondary`: the level of the fields nobody names). Within one document a
+surface uses the first block that names the field:
+
+| surface | looks in |
+| ------- | -------- |
+| `table` | `table`, `all` |
+| `card` | `card`, `table`, `all` |
+| `form` | `form`, `all` |
+| `detail` | `detail`, `form`, `all` |
+
+**Field names.** A column of the model by its `name`; an embedded relation
+(`embed: true`) as `relation:<name>`, which only counts in `form` and `detail`;
+a relation summary by its `key`, which only counts in `table` and `card`. For a
+model of another addon that this one extends (`models[].extends` or
+`models[].extensions[]`), only the fields this manifest contributes, by their own
+name and without `rest` or `order`.
+
+**Who does what.**
+
+| Layer | Role |
+| ----- | ---- |
+| manifest | ships the templates |
+| kernel | validates them and resolves them in the pure package `viewprofile` (`Resolve`, `ValidateModels`); it does not serve them |
+| preset | chooses one with `preset.defaults.view_profile` = `{ "profile": "...", "models": { ... } }`; `models` is optional and has the same shape. An overlay is applied as a merge patch (lists are replaced whole); an overlay that changes `profile` sets `models: null` to drop the adjustments of its base |
+| host | picks the profile of each organization and applies, later wins: `standard` -> the chosen profile -> preset -> organization |
+| client (SDK) | draws the levels it receives |
+
+**Guarantees.** It is presentation only: it never deletes or clears data and
+never grants access (permissions, `visibility` and `hidden` win); a `not_null`
+column without `default` (unless `readonly`) is always `main` in the form; a
+field that shows or feeds others (`visible_when`, `depends_on`) is at least as
+visible as they are; a column with `card_role: "hidden"` enters the card only
+when a `card` block names it. An unknown profile, model or field is ignored.
+
+**Validation.** Always an error, in every mode:
+
+| rule | when |
+| ---- | ---- |
+| `view_profiles.key` | malformed profile key, `complete`, or the block on a manifest that is not an `Addon` |
+| `view_profiles.model` | neither a model of the addon nor one it extends |
+| `view_profiles.field` | the field does not exist there; `id`, `organization_id` and `deleted_at` are never allowed |
+| `view_profiles.duplicate` | the same field in two lists of a block, or twice in one |
+| `view_profiles.standard_off` | `standard` uses `off` |
+| `view_profiles.required` | a `not_null` column without `default` that the form shows is named `secondary` or `off` there, directly or through `all`. To turn it off elsewhere, also name it in `form.main` |
+| `view_profiles.foreign_block` | `rest` or `order` on a model of another addon |
+| `view_profiles.rest` | a value other than `main` or `secondary` |
+
+A kernel that predates this key rejects the whole manifest, so the addon must
+raise its kernel floor in `compatibility.requires`, and the marketplace must run
+this kernel before the addon is published.
+
 ## Tenancy
 
 ```json
@@ -333,6 +422,7 @@ release added:
 | unreleased | `models[].option_display` + top-level `option_metrics[]` — declarative picker presentation (title, subtitle, image, trailing metrics with format and tone, badges) and computed values other addons contribute to it (see [Option display](#option-display)). New `OptionDisplay` / `OptionTrailing` / `OptionTone` / `OptionDisplayCondition` / `OptionBadge` / `OptionMetric` types. |
 | next | Mail-platform wave 0 (one schema release, all optional): `contributions.setup[]` (guided resumable setup flows: `SetupFlow`/`SetupStep` kind `check\|form\|action\|records\|custom`, `depends_on`, `skip_when`, `poll`), `contributions.health` (`HealthProbe`), `settings[].visible_when` + `settings[].write_only` (also on `connectors[].credentials[]`), `runtime.native_service.ingress.kind: "tcp"` + `ingress.listeners[]` (public TCP ports, `proxy_protocol`), `network.egress` `*:<port>` for ports 25/110/143/465/587/993/995, capability kind `domain:manage`. See `docs/setup-flows.md`, `docs/org-domains.md`, `docs/rfcs/002-native-service-runtime.md`. Example: `examples/addon-setup-example.json`. |
 | unreleased | `models[].columns[].visible_for` + `models[].form_layout.sections[].visible_for` — organization-level visibility by enabled addon or provided capability, resolved by the host (see [Organization-level fields](#organization-level-fields-visible_for)). New `VisibleFor` type. |
+| unreleased | Top-level `view_profiles` — presentation templates per kind of business: which fields are shown, one tap away or off, per surface (see [View profiles](#view-profiles-view_profiles)). New `ViewProfile` / `ViewModel` / `ViewSurface` types; kernel package `viewprofile`; `preset.defaults.view_profile` merges as a patch. |
 
 `metadata.i18n` and `metadata.countries` slot into the `metadata` block:
 
