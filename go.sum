@@ -341,6 +341,8 @@ github.com/valyala/fasthttp v1.83.0 h1:ItCR+a6Ul1dmWRHUGK5qMREcYcndRc8lRZTy6ygwG
 github.com/valyala/fasthttp v1.83.0/go.mod h1:cETsIctHKkn3rHp09ALVAfIVRzwtygQG2PetssxPwOw=
 github.com/valyala/fasthttp v1.84.0 h1:+GAQnGlmI7E00qoE9H71dEPC2OZxjz7LLxCQPIxCeBo=
 github.com/valyala/fasthttp v1.84.0/go.mod h1:447gLsZvQhIKIZef6gCivezjC4aQg8z0K2g4DeZLYqc=
+github.com/valyala/fasthttp v1.85.0 h1:SylVpFNRRbhs7IQNls4SIOnDNpo1Pht84YMTpvKMAUE=
+github.com/valyala/fasthttp v1.85.0/go.mod h1:kZIQch/uUu/NSVWak2tL9SHLS0O8kIAqWrrHmtmeic4=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 github.com/xuri/efp v0.0.1 h1:fws5Rv3myXyYni8uwj2qKjVaRP30PdjeYe2Y6FDsCL8=
